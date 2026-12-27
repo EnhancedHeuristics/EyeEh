@@ -852,4 +852,26 @@ describe("Canadian entity breaches & cyber advisories (Schema v4)", () => {
     assert.equal(pickBreachAiCandidate([claim, opc[0]])?.source, "opc_ca");
     assert.equal(pickBreachAiCandidate([claim, gn[0]])?.source, "globalnews_ca");
   });
+
+  it("uses latest breach-feed sync timestamp for generated_at while ignoring adv:*/net_* sync rows", () => {
+    const oldReportedMs = Date.parse("2026-12-26T18:44:19.755Z");
+    const breachSyncMs = Date.parse("2026-12-27T03:04:33.000Z");
+    const unrelatedSyncMs = Date.parse("2026-12-27T03:22:33.000Z");
+    const row = parseRansomfeedCanadaJson(
+      JSON.stringify([{ id: 92001, date: "2026-12-26 18:44:19", victim: "Quiet Co", gang: "x", country: "Canada" }]),
+      oldReportedMs,
+    )[0];
+    row.reported_at_ms = oldReportedMs;
+
+    const doc = buildBreachesJson({
+      breaches: [row],
+      feedSyncStates: [
+        { feed_key: "oipc_ab", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: breachSyncMs, last_status: 200 },
+        { feed_key: "adv:github", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: unrelatedSyncMs, last_status: 200 },
+        { feed_key: "net_dns_cf", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: unrelatedSyncMs, last_status: 200 },
+      ],
+    }) as { generated_at: string };
+
+    assert.equal(doc.generated_at, "2026-12-27T03:04:33.000Z");
+  });
 });

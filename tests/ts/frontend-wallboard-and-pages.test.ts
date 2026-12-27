@@ -247,6 +247,7 @@ describe("Network & Breaches pure helpers plus mobile/wallboard HTML & CSS contr
       parseHashString: (h: string) => Record<string, unknown>;
       countActiveSecondaryFilters: (f: Record<string, unknown>) => number;
       csvCell: (v: unknown) => string;
+      resolveEffectiveGeneratedAt: (iso: string | null, fh: Array<{ last_synced_at?: string | null }> | null) => string | null;
       computeStale: (iso: string, nowMs: number) => { stale: boolean };
       safeHttpsUrl: (u: unknown) => string | null;
       el: (tag: string, attrs?: Record<string, unknown> | null, children?: unknown) => unknown;
@@ -271,6 +272,14 @@ describe("Network & Breaches pure helpers plus mobile/wallboard HTML & CSS contr
     assert.equal(breachesPure.safeHttpsUrl("https://cyber.gc.ca/en/alerts"), "https://cyber.gc.ca/en/alerts");
     assert.equal(breachesPure.computeStale("2026-12-22T12:00:00Z", Date.parse("2026-12-22T12:15:00Z")).stale, false);
     assert.equal(breachesPure.computeStale("2026-12-22T05:00:00Z", Date.parse("2026-12-22T12:15:00Z")).stale, true);
+    const effective = breachesPure.resolveEffectiveGeneratedAt("2026-12-26T18:44:19.755Z", [
+      { last_synced_at: "2026-12-27T00:00:33.000Z" },
+      { last_synced_at: "2026-12-27T03:04:33.000Z" },
+      { last_synced_at: "not-a-date" },
+    ]);
+    assert.equal(effective, "2026-12-27T03:04:33.000Z");
+    assert.equal(breachesPure.computeStale(effective!, Date.parse("2026-12-27T03:23:00.000Z")).stale, false);
+    assert.equal(breachesPure.resolveEffectiveGeneratedAt("2026-12-27T04:00:00.000Z", [{ last_synced_at: "2026-12-27T03:00:00.000Z" }]), "2026-12-27T04:00:00.000Z");
 
     assert.throws(() => breachesPure.el("script", null, "x"), /Forbidden tag/);
     assert.throws(() => breachesPure.el("div", { style: "color:red" }, "x"), /Disallowed attribute/);

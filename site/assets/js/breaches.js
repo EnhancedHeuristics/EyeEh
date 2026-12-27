@@ -627,6 +627,28 @@
     return lang === "fr" ? "il y a " + days + " j" : days + "d ago";
   }
 
+  function resolveEffectiveGeneratedAt(generatedAtIso, feedHealth) {
+    var bestIso = typeof generatedAtIso === "string" && generatedAtIso.trim() ? generatedAtIso.trim() : null;
+    var bestMs = bestIso ? Date.parse(bestIso) : NaN;
+    if (!Number.isFinite(bestMs) || bestMs <= 0) {
+      bestIso = null;
+      bestMs = 0;
+    }
+    if (Array.isArray(feedHealth)) {
+      for (var i = 0; i < feedHealth.length; i += 1) {
+        var entry = feedHealth[i];
+        var iso = entry && typeof entry.last_synced_at === "string" ? entry.last_synced_at.trim() : "";
+        if (!iso) continue;
+        var ms = Date.parse(iso);
+        if (Number.isFinite(ms) && ms > bestMs) {
+          bestMs = ms;
+          bestIso = iso;
+        }
+      }
+    }
+    return bestIso;
+  }
+
   function computeStale(generatedAtIso, nowMs, lang) {
     var now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
     if (typeof generatedAtIso !== "string" || !generatedAtIso.trim()) {
@@ -734,6 +756,7 @@
     safeHttpsUrl: safeHttpsUrl,
     csvCell: csvCell,
     formatAge: formatAge,
+    resolveEffectiveGeneratedAt: resolveEffectiveGeneratedAt,
     computeStale: computeStale,
     defaultFilters: defaultFilters,
     parseHashString: parseHashString,
@@ -1540,7 +1563,10 @@
         state.items = data && Array.isArray(data.breaches) ? data.breaches : [];
         state.counts = data && data.counts && typeof data.counts === "object" ? data.counts : {};
         state.feedHealth = data && data.feed_health ? data.feed_health : null;
-        state.generatedAt = data && data.generated_at ? data.generated_at : null;
+        state.generatedAt = resolveEffectiveGeneratedAt(
+          data && data.generated_at ? data.generated_at : null,
+          state.feedHealth
+        );
         state.error = false;
         state.loaded = true;
         render();

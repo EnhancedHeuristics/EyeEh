@@ -488,7 +488,7 @@ describe("src/accuracy/correlation.ts (budget, vantage hold, clustering, CA acce
     for (let minute = 0; minute < 60; minute += 2) {
       const shard = (minute / 2) % 3;
       const prof = shardProfile[shard];
-      const needBreaches = minute <= 5;
+      const needBreaches = minute <= 9;
       const isQuarterHour = minute % 15 <= 1;
       const isNetworkWindow = !needBreaches && minute >= 12 && !isQuarterHour;
       const breachSubrequests = needBreaches ? (minute === 0 ? 10 : 12) : 0;

@@ -807,6 +807,10 @@ export function deduplicateBreaches(breaches: readonly BreachRow[]): Deduplicate
   }));
 }
 
+const BREACH_SOURCE_KEYS: ReadonlySet<string> = new Set<string>(
+  BREACH_SOURCES.map((s) => s.key),
+);
+
 /**
  * Builds public Canadian entity breaches & cyber advisories feed (/v1/breaches.json).
  * Deduplicates overlapping incidents across sources while recording corroborated_by.
@@ -814,10 +818,16 @@ export function deduplicateBreaches(breaches: readonly BreachRow[]): Deduplicate
  */
 export function buildBreachesJson(input: BreachesJsonInput): Record<string, unknown> {
   const { breaches, generatedAtMs, feedSyncStates } = input;
-  const maxUpdatedMs = breaches.reduce(
+  const maxReportedMs = breaches.reduce(
     (max, b) => (b.reported_at_ms > max ? b.reported_at_ms : max),
     0,
   );
+  // Consider breach-feed sync times only (ignore adv:* / net_*) so quiet hours stay fresh without spurious R2 PUTs.
+  const maxSyncMs = (feedSyncStates ?? []).reduce((max, s) => {
+    if (!BREACH_SOURCE_KEYS.has(s.feed_key)) return max;
+    return s.last_synced_at_ms > max ? s.last_synced_at_ms : max;
+  }, 0);
+  const maxUpdatedMs = Math.max(maxReportedMs, maxSyncMs);
   const generatedAt =
     generatedAtMs !== undefined
       ? toIsoStrict(generatedAtMs)
