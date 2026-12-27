@@ -18,7 +18,7 @@
   var MIN_POLL_MS = 60 * 1000;
   var COPY_FEEDBACK_MS = 1800;
   var MAX_CUSTOM_HASH_LEN = 1800;
-  var ERROR_BACKOFF_MS = [30000, 60000, 120000, 300000];
+  var ERROR_BACKOFF_MS = [60000, 120000, 240000, 300000];
 
   var THEME_STORAGE_KEY = "eyeeh-theme";
   var LANG_STORAGE_KEY = "eyeeh-lang";
@@ -620,6 +620,12 @@
     });
   }
 
+  function createTimeoutSignal(ms) {
+    return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(ms)
+      : undefined;
+  }
+
   function createPoller(opts) {
     var cfg = opts && typeof opts === "object" ? opts : {};
     var url = String(cfg.url || STATUS_URL);
@@ -636,6 +642,8 @@
     var paused = false;
     var stopped = false;
     var consecutiveErrors = 0;
+    var lastAttemptAtMs = 0;
+    var nextAllowedPollAtMs = 0;
 
     function clearTimer() {
       if (timerId !== null && typeof globalThis.clearTimeout === "function") {
@@ -645,23 +653,27 @@
     }
 
     function nextDelayMs() {
+      var jitter = jitterMs > 0 ? Math.floor(Math.random() * jitterMs) : 0;
       if (consecutiveErrors > 0) {
         var idx = Math.min(consecutiveErrors - 1, ERROR_BACKOFF_MS.length - 1);
-        return Math.max(MIN_POLL_MS, ERROR_BACKOFF_MS[idx]);
+        return Math.max(MIN_POLL_MS, ERROR_BACKOFF_MS[idx] + jitter);
       }
-      var jitter = jitterMs > 0 ? Math.floor(Math.random() * jitterMs) : 0;
       return baseMs + jitter;
     }
 
-    function schedule() {
+    function schedule(overrideDelayMs) {
       clearTimer();
       if (stopped || paused) {
         return;
       }
+      var delay = typeof overrideDelayMs === "number" && overrideDelayMs >= 0
+        ? Math.max(1000, Math.round(overrideDelayMs))
+        : nextDelayMs();
+      nextAllowedPollAtMs = Date.now() + delay;
       if (typeof document !== "undefined" && document.hidden) {
         return;
       }
-      timerId = globalThis.setTimeout(runOnce, nextDelayMs());
+      timerId = globalThis.setTimeout(runOnce, delay);
     }
 
     function runOnce() {
@@ -669,9 +681,15 @@
         return Promise.resolve(null);
       }
       inFlight = true;
+      lastAttemptAtMs = Date.now();
+      var fetchOpts = { method: "GET" };
+      var timeoutSig = createTimeoutSignal(10000);
+      if (timeoutSig) {
+        fetchOpts.signal = timeoutSig;
+      }
       return Promise.resolve()
         .then(function () {
-          return fetchFn(url, { method: "GET" });
+          return fetchFn(url, fetchOpts);
         })
         .then(function (res) {
           if (!res || !res.ok) {
@@ -681,6 +699,7 @@
         })
         .then(function (data) {
           consecutiveErrors = 0;
+          nextAllowedPollAtMs = 0;
           inFlight = false;
           onData(data);
           schedule();
@@ -702,7 +721,16 @@
       if (typeof document !== "undefined" && document.hidden) {
         clearTimer();
       } else {
-        runOnce();
+        var nowMs = Date.now();
+        var minNextMs = consecutiveErrors > 0 && nextAllowedPollAtMs > 0
+          ? nextAllowedPollAtMs
+          : (lastAttemptAtMs > 0 ? lastAttemptAtMs + baseMs : 0);
+        var remainingMs = minNextMs - nowMs;
+        if (remainingMs <= 0) {
+          runOnce();
+        } else {
+          schedule(remainingMs);
+        }
       }
     }
 
@@ -730,6 +758,13 @@
       },
       isPaused: function () {
         return paused;
+      },
+      getState: function () {
+        return {
+          consecutiveErrors: consecutiveErrors,
+          lastAttemptAtMs: lastAttemptAtMs,
+          nextAllowedPollAtMs: nextAllowedPollAtMs
+        };
       },
       stop: function () {
         stopped = true;
@@ -2110,14 +2145,17 @@
     return out;
   }
 
-  function matchBreachesForSector(breachesList, breachProfile) {
+  function matchBreachesForSector(breachesList, breachProfile, serviceSlugs) {
     var list = Array.isArray(breachesList) ? breachesList : [];
     var profile = breachProfile && typeof breachProfile === "object" ? breachProfile : {};
     var tags = Object.create(null);
     var rawTags = Array.isArray(profile.sector_tags) ? profile.sector_tags : [];
     for (var t = 0; t < rawTags.length; t += 1) {
       var tk = String(rawTags[t] || "").trim().toLowerCase();
-      if (tk) tags[tk] = true;
+      if (tk) {
+        tags[tk] = true;
+        tags[tk.replace(/[-_]+/g, " ")] = true;
+      }
     }
 
     var keywords = [];
@@ -2125,6 +2163,21 @@
     for (var k = 0; k < rawKws.length; k += 1) {
       var kw = String(rawKws[k] || "").trim().toLowerCase();
       if (kw.length >= 2) keywords.push(kw);
+    }
+
+    var svcPatterns = [];
+    var rawSvcs = Array.isArray(serviceSlugs) ? serviceSlugs : [];
+    for (var sv = 0; sv < rawSvcs.length; sv += 1) {
+      var rawSlug = String(rawSvcs[sv] || "").trim().toLowerCase();
+      var spaceSlug = rawSlug.replace(/[-_]+/g, " ");
+      if (spaceSlug.length >= 3) {
+        var escaped = spaceSlug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        svcPatterns.push(new RegExp("(?:^|[^a-z0-9])" + escaped + "(?:$|[^a-z0-9])"));
+        if (rawSlug !== spaceSlug) {
+          var escapedRaw = rawSlug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          svcPatterns.push(new RegExp("(?:^|[^a-z0-9])" + escapedRaw + "(?:$|[^a-z0-9])"));
+        }
+      }
     }
 
     var taggedMatches = [];
@@ -2136,32 +2189,69 @@
         continue;
       }
       var isTagged = false;
-      var itemSectors = Array.isArray(item.sectors) ? item.sectors : [];
-      for (var s = 0; s < itemSectors.length; s += 1) {
-        if (tags[String(itemSectors[s] || "").trim().toLowerCase()]) {
+      var candidateTags = [];
+      if (Array.isArray(item.sectors)) candidateTags = candidateTags.concat(item.sectors);
+      if (Array.isArray(item.tags)) candidateTags = candidateTags.concat(item.tags);
+      if (typeof item.sector === "string" && item.sector.trim()) {
+        candidateTags.push(item.sector.trim());
+        var sectorParts = item.sector.toLowerCase().split(/[,;/|]+/);
+        for (var sp = 0; sp < sectorParts.length; sp += 1) {
+          if (sectorParts[sp].trim()) candidateTags.push(sectorParts[sp].trim());
+        }
+      }
+      for (var s = 0; s < candidateTags.length; s += 1) {
+        var normTag = String(candidateTags[s] || "").trim().toLowerCase();
+        var spaceTag = normTag.replace(/[-_]+/g, " ");
+        if (normTag && (tags[normTag] || tags[spaceTag])) {
           isTagged = true;
           break;
+        }
+      }
+      if (!isTagged && typeof item.sector === "string" && item.sector.trim()) {
+        var sectorLower = item.sector.toLowerCase();
+        for (var tagKey in tags) {
+          if (Object.prototype.hasOwnProperty.call(tags, tagKey) && tagKey.length >= 4 && sectorLower.indexOf(tagKey) !== -1) {
+            isTagged = true;
+            break;
+          }
         }
       }
       if (isTagged) {
         taggedMatches.push({ entry: item, matchKind: "tagged" });
         continue;
       }
-      if (keywords.length === 0) {
+      if (keywords.length === 0 && svcPatterns.length === 0) {
         continue;
       }
       var haystack = [
-        item.entity_name || item.title || "",
+        item.entity_name || item.entity || item.title || "",
+        item.title || "",
         item.summary || "",
-        item.domain || "",
+        item.ai_summary || "",
+        item.domain || item.entity_domain || "",
+        item.sector || "",
+        item.source || "",
+        Array.isArray(item.tags) ? item.tags.join(" ") : "",
         Array.isArray(item.data_classes) ? item.data_classes.join(" ") : ""
       ].join(" ").toLowerCase();
 
+      var matchedHeuristic = false;
       for (var j = 0; j < keywords.length; j += 1) {
         if (haystack.indexOf(keywords[j]) !== -1) {
-          heuristicMatches.push({ entry: item, matchKind: "heuristic" });
+          matchedHeuristic = true;
           break;
         }
+      }
+      if (!matchedHeuristic) {
+        for (var spIdx = 0; spIdx < svcPatterns.length; spIdx += 1) {
+          if (svcPatterns[spIdx].test(haystack)) {
+            matchedHeuristic = true;
+            break;
+          }
+        }
+      }
+      if (matchedHeuristic) {
+        heuristicMatches.push({ entry: item, matchKind: "heuristic" });
       }
     }
 
@@ -3702,8 +3792,13 @@
       }
     }
 
-    var rawBreaches = app.breachesSnap && Array.isArray(app.breachesSnap.entries) ? app.breachesSnap.entries : [];
-    var matchedBreaches = matchBreachesForSector(rawBreaches, sector.breach_profile);
+    var rawBreaches = [];
+    if (app.breachesSnap && Array.isArray(app.breachesSnap.breaches)) {
+      rawBreaches = app.breachesSnap.breaches;
+    } else if (app.breachesSnap && Array.isArray(app.breachesSnap.entries)) {
+      rawBreaches = app.breachesSnap.entries;
+    }
+    var matchedBreaches = matchBreachesForSector(rawBreaches, sector.breach_profile, Object.keys(slugSet));
 
     if (brListEl) {
       clearNode(brListEl);
@@ -3714,9 +3809,10 @@
         for (var k = 0; k < Math.min(12, matchedBreaches.items.length); k += 1) {
           var rec = matchedBreaches.items[k];
           var b = rec.entry;
-          var vMeta = VERIFICATION_META[b.verification_status] || VERIFICATION_META.news_report;
+          var vMeta = VERIFICATION_META[b.verification || b.verification_status] || VERIFICATION_META.news_report;
           var corrobCount = Array.isArray(b.corroborated_by) ? b.corroborated_by.length : 0;
-          var srcUrl = safeHttpsUrl(b.source_url || b.url || "");
+          var srcUrl = safeHttpsUrl(b.reference_url || b.source_url || b.url || "");
+          var bSummary = b.summary || b.ai_summary || "";
 
           bUl.appendChild(
             el("li", { class: "ed-feed-item" }, [
@@ -3729,8 +3825,8 @@
                   ? el("span", { class: "heuristic-pill" }, tr("breaches_heuristic"))
                   : null
               ]),
-              el("p", { class: "ed-feed-item-title" }, String(b.entity_name || b.title || "")),
-              b.summary ? el("p", { class: "ed-feed-item-summary" }, String(b.summary).slice(0, 260)) : null,
+              el("p", { class: "ed-feed-item-title" }, String(b.entity_name || b.entity || b.title || "")),
+              bSummary ? el("p", { class: "ed-feed-item-summary" }, String(bSummary).slice(0, 260)) : null,
               el("div", { class: "ed-feed-item-meta" }, [
                 el("span", null, formatTimestamp(b.reported_at || b.breach_date, app.lang)),
                 srcUrl
@@ -4128,7 +4224,12 @@
   }
 
   function fetchStaticJson(url) {
-    return window.fetch(url, { method: "GET" }).then(function (res) {
+    var fetchOpts = { method: "GET" };
+    var timeoutSig = createTimeoutSignal(10000);
+    if (timeoutSig) {
+      fetchOpts.signal = timeoutSig;
+    }
+    return window.fetch(url, fetchOpts).then(function (res) {
       if (!res.ok) throw new Error("HTTP " + res.status);
       return res.json();
     });

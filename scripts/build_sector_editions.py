@@ -16,8 +16,10 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -54,7 +56,11 @@ CANONICAL_REGION_CODES = (
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
 CODE_RE = re.compile(r"^[A-Z]{2}$")
 FORBIDDEN_TITLE_RE = re.compile(
-    r"\b" + "eng" + r"ineer\w*|ing[e\u00e9]nieur|ing[e\u00e9]nierie",
+    r"\b(?:"
+    + "eng"
+    + r"ineer\w*|ing"
+    + r"[e\u00e9]nieur\w*|ing"
+    + r"[e\u00e9]nierie\w*)",
     re.IGNORECASE,
 )
 UUID_RE = re.compile(
@@ -154,15 +160,12 @@ def validate_configs(
 
 
 def render_primary_nav(active_mode: str) -> str:
-    """Render exact 5-item native popover nav matching site/index.html."""
+    """Render exact 8-item native popover nav matching site/index.html."""
     sectors_attr = ""
-    builder_attr = ""
     if active_mode == "hub":
         sectors_attr = ' aria-current="page"'
-    elif active_mode == "edition":
+    elif active_mode in ("edition", "custom"):
         sectors_attr = ' aria-current="true"'
-    elif active_mode == "custom":
-        builder_attr = ' aria-current="true"'
 
     return f"""      <nav id="primary-nav" class="site-nav" aria-label="Primary" data-i18n-aria="nav_primary">
         <button type="button" id="nav-menu-btn" class="nav-menu-btn" popovertarget="nav-menu" aria-controls="nav-menu">
@@ -176,7 +179,7 @@ def render_primary_nav(active_mode: str) -> str:
           <li><a id="nav-breaches" href="/breaches/" class="nav-link" data-i18n="nav_breaches">Breaches</a></li>
           <li><a id="nav-knowledge" href="/knowledge/" class="nav-link" data-i18n="nav_knowledge">Knowledge</a></li>
           <li><a id="nav-intelligence" href="/intelligence/" class="nav-link" data-i18n="nav_intelligence">Intelligence</a></li>
-          <li><a id="nav-builder" href="/builder/" class="nav-link" data-i18n="nav_builder"{builder_attr}>Custom Builder</a></li>
+          <li><a id="nav-builder" href="/builder/" class="nav-link" data-i18n="nav_builder">Custom Builder</a></li>
         </ul>
       </nav>"""
 
@@ -228,7 +231,7 @@ def render_edition_bar(sectors: list[dict], active_slug: str | None) -> str:
         )
     if active_slug == "custom":
         items.append(
-            '          <li><a class="edition-chip" href="/sectors/custom/" aria-current="page" data-i18n="bc_custom">Custom Edition</a></li>'
+            '          <li><a class="edition-chip" href="/sectors/custom/" data-i18n="bc_custom">Custom Edition</a></li>'
         )
     items.append(
         '          <li><a class="edition-chip edition-chip--custom" href="/builder/" data-i18n="edition_custom_cta">+ Custom</a></li>'
@@ -313,6 +316,8 @@ def render_footer() -> str:
           <a href="/breaches/" data-i18n="nav_breaches">Breaches</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>
@@ -753,6 +758,30 @@ def check_mirrors_and_sitemap(repo_root: Path, sectors: list[dict]) -> list[str]
     return drifts
 
 
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(data)
+            handle.flush()
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build or check EyeEh Sector Edition HTML pages.")
     parser.add_argument(
@@ -797,15 +826,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     for path, content in sorted(outputs.items()):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content.encode("utf-8"))
+        _atomic_write_bytes(path, content.encode("utf-8"))
 
     if args.write_mirrors:
         for name in ("sectors.json", "regions-ca.json"):
             src = repo_root / "config" / name
             dst = repo_root / "site" / "assets" / "data" / name
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(src.read_bytes())
+            _atomic_write_bytes(dst, src.read_bytes())
 
     print(f"Generated {len(outputs)} sector edition HTML pages.")
     return 0

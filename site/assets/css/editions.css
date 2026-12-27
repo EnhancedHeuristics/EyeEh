@@ -64,6 +64,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    --ed-band-ready-border: #10b981;
     --ed-meter-track: #2e2925;
     --ed-meter-good: #7bd8b1;
     --ed-meter-warn: #fef08a;
@@ -72,6 +73,7 @@
 }
 
 html[data-theme="dark"] {
+  --ed-band-ready-border: #10b981;
   --ed-meter-track: #2e2925;
   --ed-meter-good: #7bd8b1;
   --ed-meter-warn: #fef08a;

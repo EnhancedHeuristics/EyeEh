@@ -634,5 +634,195 @@ describe("Sector Editions & EYEEH-SHELL-CORE Parity (sector.js)", () => {
     assert.equal(customHtml.includes('<meta name="robots" content="noindex">'), true);
     assertSingleDeferredScript(customHtml, "sector.js", "sectors/custom/index.html");
   });
+
+  it("enforces Cycle 8 /v1/breaches.json schema matching, poller hidden-backoff & AbortSignal.timeout, editions dark border contrast, and builder form reset", async () => {
+    const sectorPure = loadPureFromFile(SECTOR_JS_PATH, "__EYEEH_SECTOR_PURE__") as {
+      matchBreachesForSector: (
+        breachesList: unknown[],
+        breachProfile: Record<string, unknown>,
+        serviceSlugs?: string[],
+      ) => {
+        items: Array<{ entry: Record<string, unknown>; matchKind: string }>;
+        taggedCount: number;
+        heuristicCount: number;
+        total: number;
+      };
+    };
+
+    const profile = {
+      sector_tags: ["financial-services", "banking"],
+      keywords: ["desjardins", "credit union"],
+    };
+    const matched = sectorPure.matchBreachesForSector(
+      [
+        {
+          breach_id: "b-tagged",
+          source: "cccs",
+          entity_name: "Acme Clearing Corp",
+          sector: "Financial Services",
+          verification: "confirmed_breach",
+          reference_url: "https://cyber.gc.ca/en/alerts/1",
+          reported_at: "2026-12-26T10:00:00Z",
+        },
+        {
+          breach_id: "b-kw",
+          source: "hibp",
+          entity_name: "Desjardins Partner Portal",
+          domain: "partner.example.ca",
+          sector: "Indexed Data Leak (Canada)",
+          verification: "data_leak",
+          reference_url: "https://haveibeenpwned.com/",
+          reported_at: "2026-12-25T10:00:00Z",
+        },
+        {
+          breach_id: "b-svc",
+          source: "ransomlook_leaks",
+          title: "Interac gateway credential exposure",
+          sector: "Ransomware Leak Claim (Canada)",
+          verification: "ransomware_claim",
+          reference_url: "https://www.ransomlook.io/",
+          reported_at: "2026-12-24T10:00:00Z",
+        },
+        {
+          breach_id: "b-unrelated",
+          source: "globalnews_ca",
+          title: "Privacy laws update in Europe",
+          summary: "Overview of new privacy laws",
+          sector: "Regulatory",
+          verification: "news_report",
+          reference_url: "https://globalnews.ca/",
+          reported_at: "2026-12-27T10:00:00Z",
+        },
+      ],
+      profile,
+      ["interac", "aws"],
+    );
+
+    assert.equal(matched.total, 3);
+    assert.equal(matched.taggedCount, 1);
+    assert.equal(matched.heuristicCount, 2);
+    assert.deepEqual(
+      Array.from(matched.items, (x) => x.entry.breach_id),
+      ["b-tagged", "b-kw", "b-svc"],
+    );
+
+    // Behavioral poller test (with AbortSignal.timeout + hidden-tab backoff preservation)
+    const runPollerBehavior = async (absPath: string, exportKey: string) => {
+      const code = readFileSync(absPath, "utf8");
+      const listeners: Record<string, Array<() => void>> = {};
+      const timers: Array<{ id: number; delay: number }> = [];
+      let nextTimerId = 1;
+      const doc = {
+        ...createStubDocument(),
+        hidden: false,
+        addEventListener: (ev: string, fn: () => void) => {
+          listeners[ev] = listeners[ev] || [];
+          listeners[ev].push(fn);
+        },
+        removeEventListener: () => {},
+      };
+      const sandbox: Record<string, unknown> = {
+        URL,
+        URLSearchParams,
+        AbortSignal,
+        Date,
+        Number,
+        Math,
+        String,
+        Array,
+        Object,
+        Boolean,
+        RegExp,
+        Error,
+        Intl,
+        JSON,
+        Promise,
+        TextEncoder,
+        TextDecoder,
+        Uint8Array,
+        Uint32Array,
+        DataView,
+        encodeURIComponent,
+        decodeURIComponent,
+        parseInt,
+        parseFloat,
+        isFinite,
+        setTimeout: (_fn: () => void, delay: number) => {
+          const id = nextTimerId++;
+          timers.push({ id, delay });
+          return id;
+        },
+        clearTimeout: () => {},
+        window: {
+          location: { hash: "", search: "", pathname: "/builder/", origin: "https://eyeeh.ca" },
+          matchMedia: () => ({ matches: false }),
+        },
+        document: doc,
+        navigator: {},
+      };
+      (sandbox.window as Record<string, unknown>).window = sandbox.window;
+      (sandbox.window as Record<string, unknown>).document = doc;
+      sandbox.globalThis = sandbox;
+      vm.runInNewContext(code, sandbox, { filename: absPath });
+      const api = sandbox[exportKey] as {
+        createPoller: (opts: Record<string, unknown>) => {
+          start: () => Promise<unknown>;
+          getState: () => { consecutiveErrors: number; nextAllowedPollAtMs: number };
+          stop: () => void;
+        };
+      };
+
+      const fetchCalls: Array<{ url: string; hasAbortSignal: boolean }> = [];
+      const poller = api.createPoller({
+        url: "https://data.eyeeh.ca/v1/status.json",
+        baseMs: 60000,
+        jitterMs: 5000,
+        fetchFn: (url: string, init: { signal?: unknown }) => {
+          fetchCalls.push({ url, hasAbortSignal: init?.signal instanceof AbortSignal });
+          // Switch tab hidden while fetch is in flight, then reject
+          doc.hidden = true;
+          return Promise.reject(new Error("network down"));
+        },
+      });
+
+      const startedAt = Date.now();
+      await poller.start();
+      const st = poller.getState();
+      assert.equal(fetchCalls.length, 1);
+      assert.equal(fetchCalls[0].hasAbortSignal, true);
+      assert.equal(st.consecutiveErrors, 1);
+      assert.ok(st.nextAllowedPollAtMs >= startedAt + 60_000, "backoff deadline preserved while hidden");
+
+      // Unhiding while inside backoff window must NOT fire an immediate fetch
+      doc.hidden = false;
+      for (const fn of listeners.visibilitychange || []) fn();
+      assert.equal(fetchCalls.length, 1);
+      assert.ok(timers.length >= 1 && timers[timers.length - 1].delay >= 55_000);
+      poller.stop();
+    };
+
+    await runPollerBehavior(SECTOR_JS_PATH, "__EYEEH_SECTOR_PURE__");
+    await runPollerBehavior(BUILDER_JS_PATH, "__EYEEH_BUILDER_PURE__");
+
+    // Source contracts across sector.js, builder.js, editions.css
+    const sectorJs = readFileSync(SECTOR_JS_PATH, "utf8");
+    const builderJs = readFileSync(BUILDER_JS_PATH, "utf8");
+    const editionsCss = readFileSync(EDITIONS_CSS_PATH, "utf8");
+
+    assert.equal(sectorJs.includes("app.breachesSnap.breaches"), true);
+    assert.equal(sectorJs.includes("b.verification || b.verification_status"), true);
+    assert.equal(sectorJs.includes("b.reference_url || b.source_url || b.url"), true);
+    assert.equal(sectorJs.includes("createTimeoutSignal(10000)"), true);
+
+    assert.equal(editionsCss.includes("--ed-band-ready-border: #10b981;"), true);
+    assert.equal(builderJs.includes("if (slugEl) slugEl.value = \"\";"), true);
+    assert.equal(builderJs.includes("if (catEl) catEl.value = \"\";"), true);
+    assert.equal(builderJs.includes("if (offUrlEl) offUrlEl.value = \"\";"), true);
+    assert.equal(builderJs.includes("if (ctEl) ctEl.value = \"\";"), true);
+    assert.equal(builderJs.includes("if (bodyEl) bodyEl.value = \"\";"), true);
+    assert.equal(builderJs.includes("if (statusEl) statusEl.value = \"200\";"), true);
+    assert.equal(builderJs.includes('t(" (opens in new tab)", " (s\'ouvre dans un nouvel onglet)")'), true);
+    assert.equal(builderJs.includes("createTimeoutSignal(10000)"), true);
+  });
 });
 

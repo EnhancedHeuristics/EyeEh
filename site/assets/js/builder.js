@@ -18,7 +18,7 @@
   var MIN_POLL_MS = 60 * 1000;
   var COPY_FEEDBACK_MS = 1800;
   var MAX_CUSTOM_HASH_LEN = 1800;
-  var ERROR_BACKOFF_MS = [30000, 60000, 120000, 300000];
+  var ERROR_BACKOFF_MS = [60000, 120000, 240000, 300000];
 
   var THEME_STORAGE_KEY = "eyeeh-theme";
   var LANG_STORAGE_KEY = "eyeeh-lang";
@@ -620,6 +620,12 @@
     });
   }
 
+  function createTimeoutSignal(ms) {
+    return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(ms)
+      : undefined;
+  }
+
   function createPoller(opts) {
     var cfg = opts && typeof opts === "object" ? opts : {};
     var url = String(cfg.url || STATUS_URL);
@@ -636,6 +642,8 @@
     var paused = false;
     var stopped = false;
     var consecutiveErrors = 0;
+    var lastAttemptAtMs = 0;
+    var nextAllowedPollAtMs = 0;
 
     function clearTimer() {
       if (timerId !== null && typeof globalThis.clearTimeout === "function") {
@@ -645,23 +653,27 @@
     }
 
     function nextDelayMs() {
+      var jitter = jitterMs > 0 ? Math.floor(Math.random() * jitterMs) : 0;
       if (consecutiveErrors > 0) {
         var idx = Math.min(consecutiveErrors - 1, ERROR_BACKOFF_MS.length - 1);
-        return Math.max(MIN_POLL_MS, ERROR_BACKOFF_MS[idx]);
+        return Math.max(MIN_POLL_MS, ERROR_BACKOFF_MS[idx] + jitter);
       }
-      var jitter = jitterMs > 0 ? Math.floor(Math.random() * jitterMs) : 0;
       return baseMs + jitter;
     }
 
-    function schedule() {
+    function schedule(overrideDelayMs) {
       clearTimer();
       if (stopped || paused) {
         return;
       }
+      var delay = typeof overrideDelayMs === "number" && overrideDelayMs >= 0
+        ? Math.max(1000, Math.round(overrideDelayMs))
+        : nextDelayMs();
+      nextAllowedPollAtMs = Date.now() + delay;
       if (typeof document !== "undefined" && document.hidden) {
         return;
       }
-      timerId = globalThis.setTimeout(runOnce, nextDelayMs());
+      timerId = globalThis.setTimeout(runOnce, delay);
     }
 
     function runOnce() {
@@ -669,9 +681,15 @@
         return Promise.resolve(null);
       }
       inFlight = true;
+      lastAttemptAtMs = Date.now();
+      var fetchOpts = { method: "GET" };
+      var timeoutSig = createTimeoutSignal(10000);
+      if (timeoutSig) {
+        fetchOpts.signal = timeoutSig;
+      }
       return Promise.resolve()
         .then(function () {
-          return fetchFn(url, { method: "GET" });
+          return fetchFn(url, fetchOpts);
         })
         .then(function (res) {
           if (!res || !res.ok) {
@@ -681,6 +699,7 @@
         })
         .then(function (data) {
           consecutiveErrors = 0;
+          nextAllowedPollAtMs = 0;
           inFlight = false;
           onData(data);
           schedule();
@@ -702,7 +721,16 @@
       if (typeof document !== "undefined" && document.hidden) {
         clearTimer();
       } else {
-        runOnce();
+        var nowMs = Date.now();
+        var minNextMs = consecutiveErrors > 0 && nextAllowedPollAtMs > 0
+          ? nextAllowedPollAtMs
+          : (lastAttemptAtMs > 0 ? lastAttemptAtMs + baseMs : 0);
+        var remainingMs = minNextMs - nowMs;
+        if (remainingMs <= 0) {
+          runOnce();
+        } else {
+          schedule(remainingMs);
+        }
       }
     }
 
@@ -730,6 +758,13 @@
       },
       isPaused: function () {
         return paused;
+      },
+      getState: function () {
+        return {
+          consecutiveErrors: consecutiveErrors,
+          lastAttemptAtMs: lastAttemptAtMs,
+          nextAllowedPollAtMs: nextAllowedPollAtMs
+        };
       },
       stop: function () {
         stopped = true;
@@ -2924,6 +2959,7 @@
     safeHttpsUrl: safeHttpsUrl,
     safeInternalPath: safeInternalPath,
     el: el,
+    createPoller: createPoller,
     csvCell: csvCell,
     csvEscape: csvEscape,
     formatAge: formatAge,
@@ -3801,7 +3837,10 @@
                     target: "_blank",
                     rel: "noopener noreferrer",
                     class: "net-mono ext-link"
-                  }, ep.probe_endpoint || ep.official_status_url)
+                  }, [
+                    ep.probe_endpoint || ep.official_status_url,
+                    el("span", { class: "visually-hidden" }, t(" (opens in new tab)", " (s'ouvre dans un nouvel onglet)"))
+                  ])
                 ]),
                 el("div", { class: "tier-row-meta" }, metaNodes)
               ])
@@ -4244,8 +4283,11 @@
     if (addEpBtn) {
       addEpBtn.addEventListener("click", function () {
         var lblEl = getEl("ep-label-input");
+        var slugEl = getEl("ep-slug-input");
+        var catEl = getEl("ep-category-input");
         var urlEl = getEl("ep-url-input");
         var offUrlEl = getEl("ep-official-url-input");
+        var statusEl = getEl("ep-status-input");
         var ctEl = getEl("ep-ct-input");
         var bodyEl = getEl("ep-body-input");
         var errEl = getEl("ep-form-err");
@@ -4258,15 +4300,15 @@
         };
         var res = validateCustomEndpoint({
           label: lblEl ? lblEl.value : "",
-          slug: getEl("ep-slug-input") ? getEl("ep-slug-input").value : "",
-          category: getEl("ep-category-input") ? getEl("ep-category-input").value : "Custom Services",
+          slug: slugEl ? slugEl.value : "",
+          category: catEl ? catEl.value : "Custom Services",
           tier: getEl("ep-tier-select") ? getEl("ep-tier-select").value : "high",
           adapter: getEl("ep-adapter-select") ? getEl("ep-adapter-select").value : "platform_probe",
           probe_type: getEl("ep-type-select") ? getEl("ep-type-select").value : "api_health",
           method: getEl("ep-method-select") ? getEl("ep-method-select").value : "GET",
           probe_endpoint: urlEl ? urlEl.value : "",
           official_status_url: offUrlEl ? offUrlEl.value : "",
-          expect_status: getEl("ep-status-input") ? getEl("ep-status-input").value : "200",
+          expect_status: statusEl ? statusEl.value : "200",
           expect_content_type: ctEl ? ctEl.value : "",
           expect_body_contains: bodyEl ? bodyEl.value : ""
         });
@@ -4311,7 +4353,13 @@
         clearAllEpErrors();
         state.config.customEndpoints.push(res.normalized);
         if (lblEl) lblEl.value = "";
+        if (slugEl) slugEl.value = "";
+        if (catEl) catEl.value = "";
         if (urlEl) urlEl.value = "";
+        if (offUrlEl) offUrlEl.value = "";
+        if (statusEl) statusEl.value = "200";
+        if (ctEl) ctEl.value = "";
+        if (bodyEl) bodyEl.value = "";
         saveDraft();
         renderStep2DisplayAndEndpoints();
         renderSummary();
@@ -4400,10 +4448,14 @@
     state.lang = readSavedLang();
     applyTheme(readSavedTheme(), false);
 
+    var initFetchOpts = { method: "GET" };
+    var initSig = createTimeoutSignal(10000);
+    if (initSig) initFetchOpts.signal = initSig;
+
     Promise.all([
-      window.fetch(SECTORS_DATA_URL, { method: "GET" }).then(function (r) { return r.ok ? r.json() : { sectors: [] }; }).catch(function () { return { sectors: [] }; }),
-      window.fetch(REGIONS_DATA_URL, { method: "GET" }).then(function (r) { return r.ok ? r.json() : { regions: [] }; }).catch(function () { return { regions: [] }; }),
-      window.fetch(FALLBACK_CATALOG_URL, { method: "GET" }).then(function (r) { return r.ok ? r.json() : { services: [] }; }).catch(function () { return { services: [] }; })
+      window.fetch(SECTORS_DATA_URL, initFetchOpts).then(function (r) { return r.ok ? r.json() : { sectors: [] }; }).catch(function () { return { sectors: [] }; }),
+      window.fetch(REGIONS_DATA_URL, initFetchOpts).then(function (r) { return r.ok ? r.json() : { regions: [] }; }).catch(function () { return { regions: [] }; }),
+      window.fetch(FALLBACK_CATALOG_URL, initFetchOpts).then(function (r) { return r.ok ? r.json() : { services: [] }; }).catch(function () { return { services: [] }; })
     ]).then(function (results) {
       state.sectors = Array.isArray(results[0] && results[0].sectors) ? results[0].sectors : [];
       state.regions = Array.isArray(results[1] && results[1].regions) ? results[1].regions : [];
@@ -4457,7 +4509,10 @@
       });
       state.poller.start();
 
-      window.fetch(NETWORK_CA_URL, { method: "GET" })
+      var netFetchOpts = { method: "GET" };
+      var netSig = createTimeoutSignal(10000);
+      if (netSig) netFetchOpts.signal = netSig;
+      window.fetch(NETWORK_CA_URL, netFetchOpts)
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (netSnap) {
           if (netSnap && Array.isArray(netSnap.networks)) {

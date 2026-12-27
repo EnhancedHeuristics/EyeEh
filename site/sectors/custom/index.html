@@ -51,13 +51,13 @@
         </button>
         <ul id="nav-menu" class="nav-list" popover="auto">
           <li><a id="nav-status" href="/" class="nav-link" data-i18n="nav_status">Status</a></li>
-          <li><a id="nav-sectors" href="/sectors/" class="nav-link" data-i18n="nav_sectors">Sectors</a></li>
+          <li><a id="nav-sectors" href="/sectors/" class="nav-link" data-i18n="nav_sectors" aria-current="true">Sectors</a></li>
           <li><a id="nav-network" href="/network/" class="nav-link" data-i18n="nav_network">Network (CA)</a></li>
           <li><a id="nav-atlas" href="/atlas/" class="nav-link" data-i18n="nav_atlas">Atlas</a></li>
           <li><a id="nav-breaches" href="/breaches/" class="nav-link" data-i18n="nav_breaches">Breaches</a></li>
           <li><a id="nav-knowledge" href="/knowledge/" class="nav-link" data-i18n="nav_knowledge">Knowledge</a></li>
           <li><a id="nav-intelligence" href="/intelligence/" class="nav-link" data-i18n="nav_intelligence">Intelligence</a></li>
-          <li><a id="nav-builder" href="/builder/" class="nav-link" data-i18n="nav_builder" aria-current="true">Custom Builder</a></li>
+          <li><a id="nav-builder" href="/builder/" class="nav-link" data-i18n="nav_builder">Custom Builder</a></li>
         </ul>
       </nav>
 
@@ -89,7 +89,7 @@
           <li><a class="edition-chip" href="/sectors/education-research/" data-sector="education-research"><span class="edition-chip-code" aria-hidden="true">ER</span><span class="edition-chip-name">Education &amp; Research</span><span class="edition-chip-state" data-band="unknown"><span aria-hidden="true">?</span><span class="visually-hidden">: status pending</span></span></a></li>
           <li><a class="edition-chip" href="/sectors/energy-utilities/" data-sector="energy-utilities"><span class="edition-chip-code" aria-hidden="true">EU</span><span class="edition-chip-name">Energy, Resources &amp; Utilities</span><span class="edition-chip-state" data-band="unknown"><span aria-hidden="true">?</span><span class="visually-hidden">: status pending</span></span></a></li>
           <li><a class="edition-chip" href="/sectors/saas-digital-commerce/" data-sector="saas-digital-commerce"><span class="edition-chip-code" aria-hidden="true">SD</span><span class="edition-chip-name">SaaS, Cloud &amp; Digital Commerce</span><span class="edition-chip-state" data-band="unknown"><span aria-hidden="true">?</span><span class="visually-hidden">: status pending</span></span></a></li>
-          <li><a class="edition-chip" href="/sectors/custom/" aria-current="page" data-i18n="bc_custom">Custom Edition</a></li>
+          <li><a class="edition-chip" href="/sectors/custom/" data-i18n="bc_custom">Custom Edition</a></li>
           <li><a class="edition-chip edition-chip--custom" href="/builder/" data-i18n="edition_custom_cta">+ Custom</a></li>
       </ul>
     </div>
@@ -271,6 +271,8 @@
           <a href="/breaches/" data-i18n="nav_breaches">Breaches</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>

@@ -12,8 +12,10 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlparse
@@ -85,6 +87,7 @@ STATUS_PAGE_HOST_SUBSTRINGS = (
 )
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
+CA_CLOUD_REGION_RE = re.compile(r"^[a-z0-9-]+:[a-z0-9-]+$")
 SECRET_QUERY_KEY_RE = re.compile(
     r"(?:^|[_-])(token|key|secret|sig|signature|auth|pass|password|apikey|bearer)(?:$|[_-])",
     re.IGNORECASE,
@@ -96,7 +99,11 @@ SECRET_QUERY_SUBSTR_RE = re.compile(
 IPV4_LABEL_RE = re.compile(r"^(?:\d+|0x[0-9a-f]+)$", re.IGNORECASE)
 DISALLOWED_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".home.arpa")
 FORBIDDEN_TITLE_RE = re.compile(
-    r"(?:\b" + "eng" + r"ineer\w*|ing" + r"[ée]nieur\w*|ing" + r"[ée]nierie\w*)",
+    r"\b(?:"
+    + "eng"
+    + r"ineer\w*|ing"
+    + r"[e\u00e9]nieur\w*|ing"
+    + r"[e\u00e9]nierie\w*)",
     re.IGNORECASE,
 )
 UUID_RE = re.compile(
@@ -113,6 +120,7 @@ CATALOG_INTERNAL_FIELDS = frozenset(
 MAX_BYOS_SERVICES = 45
 MAX_SERVICES_PER_SHARD = 15
 MAX_EXTERNAL_FETCHES_PER_SHARD = 30
+MAX_WORST_CASE_SHARD_FETCHES = 40
 MAX_WAF_EXPR_LEN = 4096
 DEFAULT_SHARD_COUNT = 3
 
@@ -264,9 +272,12 @@ def _normalize_network_metadata(raw_net: Any, primary_host: str, slug: str) -> d
         dns_targets = [primary_host]
 
     asns_out: list[dict[str, Any]] = []
-    for entry in net.get("asns") or []:
+    raw_asns = net.get("asns") or []
+    if not isinstance(raw_asns, list):
+        raise EditionValidationError(f"{slug}.network.asns must be a list")
+    for entry in raw_asns:
         if not isinstance(entry, dict):
-            continue
+            raise EditionValidationError(f"{slug}.network.asns entry must be an object")
         asn = entry.get("asn")
         if not isinstance(asn, int) or isinstance(asn, bool) or asn <= 0:
             raise EditionValidationError(f"{slug}.network.asns invalid ASN {asn!r}")
@@ -315,6 +326,133 @@ def _normalize_network_metadata(raw_net: Any, primary_host: str, slug: str) -> d
     }
 
 
+def _validate_probe_confirm(
+    confirm_in: Any,
+    official_url: str,
+    allowed_hosts: list[str],
+    slug: str,
+) -> dict[str, Any]:
+    if not isinstance(confirm_in, dict):
+        raise EditionValidationError(f"{slug}.probe_config.confirm must be an object")
+
+    confirm_url = validate_probe_url(
+        confirm_in.get("url"),
+        official_url,
+        allowed_hosts,
+        f"{slug}.probe_config.confirm.url",
+    )
+    confirm_method = str(confirm_in.get("method") or "").upper()
+    if confirm_method not in ALLOWED_PROBE_METHODS:
+        raise EditionValidationError(
+            f"{slug}.probe_config.confirm.method invalid {confirm_in.get('method')!r}"
+        )
+    if confirm_method == "HEAD" and any(
+        confirm_in.get(k) is not None
+        for k in (
+            "expect_body_contains",
+            "expect_json_keys",
+            "expect_json_nonempty",
+            "expect_json_equals",
+        )
+    ):
+        raise EditionValidationError(
+            f"{slug}.probe_config.confirm HEAD method must not define body or JSON assertions"
+        )
+
+    confirm_status = confirm_in.get("expect_status")
+    if (
+        not isinstance(confirm_status, list)
+        or not confirm_status
+        or not all(
+            isinstance(st, int) and not isinstance(st, bool) and 100 <= st <= 599
+            for st in confirm_status
+        )
+    ):
+        raise EditionValidationError(
+            f"{slug}.probe_config.confirm.expect_status must be non-empty HTTP status list"
+        )
+
+    confirm_ct = confirm_in.get("expect_content_type")
+    if confirm_ct is not None:
+        confirm_ct = _clean_text(confirm_ct, 80, f"{slug}.probe_config.confirm.expect_content_type")
+
+    confirm_body = confirm_in.get("expect_body_contains")
+    if confirm_body is not None:
+        if not isinstance(confirm_body, str) or not confirm_body:
+            raise EditionValidationError(
+                f"{slug}.probe_config.confirm.expect_body_contains must be non-empty string"
+            )
+        _check_hygiene(confirm_body, f"{slug}.probe_config.confirm.expect_body_contains")
+
+    confirm_loc = confirm_in.get("expect_location_contains")
+    if confirm_loc is not None:
+        if not isinstance(confirm_loc, str) or not confirm_loc:
+            raise EditionValidationError(
+                f"{slug}.probe_config.confirm.expect_location_contains must be non-empty string"
+            )
+        _check_hygiene(confirm_loc, f"{slug}.probe_config.confirm.expect_location_contains")
+
+    confirm_headers = confirm_in.get("expect_headers")
+    if confirm_headers is not None:
+        if not isinstance(confirm_headers, dict) or not all(
+            isinstance(k, str) and k and isinstance(v, str) for k, v in confirm_headers.items()
+        ):
+            raise EditionValidationError(
+                f"{slug}.probe_config.confirm.expect_headers must be string map"
+            )
+        for k, v in confirm_headers.items():
+            _check_hygiene(k + ":" + v, f"{slug}.probe_config.confirm.expect_headers")
+
+    if any(st in (401, 403) for st in confirm_status):
+        if not confirm_ct and not confirm_body and not confirm_headers:
+            raise EditionValidationError(
+                f"{slug}.probe_config.confirm accepting 401/403 must set expect_content_type, expect_body_contains, or expect_headers (E10)"
+            )
+
+    confirm_out: dict[str, Any] = {
+        "url": confirm_url,
+        "method": confirm_method,
+        "expect_status": confirm_status,
+    }
+    if confirm_in.get("label"):
+        confirm_out["label"] = _clean_text(
+            confirm_in["label"], 64, f"{slug}.probe_config.confirm.label"
+        )
+    if confirm_ct:
+        confirm_out["expect_content_type"] = confirm_ct
+    if confirm_body:
+        confirm_out["expect_body_contains"] = confirm_body
+    if confirm_loc:
+        confirm_out["expect_location_contains"] = confirm_loc
+    if confirm_headers:
+        confirm_out["expect_headers"] = confirm_headers
+    for json_key in ("expect_json_keys", "expect_json_nonempty"):
+        val = confirm_in.get(json_key)
+        if val is not None:
+            if not isinstance(val, list) or not all(isinstance(x, str) and x for x in val):
+                raise EditionValidationError(
+                    f"{slug}.probe_config.confirm.{json_key} must be list of strings"
+                )
+            for x in val:
+                _check_hygiene(x, f"{slug}.probe_config.confirm.{json_key}")
+            confirm_out[json_key] = val
+    eq_val = confirm_in.get("expect_json_equals")
+    if eq_val is not None:
+        if not isinstance(eq_val, dict) or not all(
+            isinstance(k, str) and k and isinstance(v, (str, int, float, bool))
+            for k, v in eq_val.items()
+        ):
+            raise EditionValidationError(
+                f"{slug}.probe_config.confirm.expect_json_equals must be primitive map"
+            )
+        for k, v in eq_val.items():
+            _check_hygiene(k, f"{slug}.probe_config.confirm.expect_json_equals")
+            if isinstance(v, str):
+                _check_hygiene(v, f"{slug}.probe_config.confirm.expect_json_equals")
+        confirm_out["expect_json_equals"] = eq_val
+    return confirm_out
+
+
 def validate_and_normalize_service(raw: Any, default_latency_ms: int = 2500) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise EditionValidationError("Service definition must be a JSON object")
@@ -339,7 +477,10 @@ def validate_and_normalize_service(raw: Any, default_latency_ms: int = 2500) -> 
         f"{slug}.category",
     )
     canadian_focus = _clean_text(
-        raw.get("canadian_focus") or raw.get("focus") or "Custom monitored endpoint",
+        raw.get("canadian_focus")
+        or raw.get("canadian_focus_en")
+        or raw.get("focus")
+        or "Custom monitored endpoint",
         160,
         f"{slug}.canadian_focus",
     )
@@ -530,6 +671,12 @@ def validate_and_normalize_service(raw: Any, default_latency_ms: int = 2500) -> 
             probe_config_out["expect_content_type"] = expect_ct
         if expect_body:
             probe_config_out["expect_body_contains"] = expect_body
+        expect_loc = pc.get("expect_location_contains") or raw.get("expect_location_contains")
+        if expect_loc is not None:
+            if not isinstance(expect_loc, str) or not expect_loc:
+                raise EditionValidationError(f"{slug}.expect_location_contains must be non-empty string")
+            _check_hygiene(expect_loc, f"{slug}.expect_location_contains")
+            probe_config_out["expect_location_contains"] = expect_loc
         if expect_headers:
             probe_config_out["expect_headers"] = expect_headers
         for json_key in ("expect_json_keys", "expect_json_nonempty"):
@@ -547,7 +694,18 @@ def validate_and_normalize_service(raw: Any, default_latency_ms: int = 2500) -> 
                 for k, v in eq_val.items()
             ):
                 raise EditionValidationError(f"{slug}.expect_json_equals must be primitive map")
+            for k, v in eq_val.items():
+                _check_hygiene(k, f"{slug}.expect_json_equals")
+                if isinstance(v, str):
+                    _check_hygiene(v, f"{slug}.expect_json_equals")
             probe_config_out["expect_json_equals"] = eq_val
+        if pc.get("confirm") is not None:
+            probe_config_out["confirm"] = _validate_probe_confirm(
+                pc["confirm"],
+                official_url,
+                allowed_hosts,
+                slug,
+            )
 
     region_filters = [
         _clean_text(r, 64, f"{slug}.region_filters")
@@ -555,10 +713,18 @@ def validate_and_normalize_service(raw: Any, default_latency_ms: int = 2500) -> 
         if isinstance(r, str) and r.strip()
     ]
     notes = _clean_text(
-        raw.get("notes") or f"Custom EyeEh probe for {display_name}.",
+        raw.get("notes")
+        or raw.get("notes_en")
+        or f"Custom EyeEh probe for {display_name}.",
         240,
         f"{slug}.notes",
     )
+
+    raw_net_in: dict[str, Any] = dict(raw["network"]) if isinstance(raw.get("network"), dict) else {}
+    if not raw_net_in.get("asns") and raw.get("asns") is not None:
+        if not isinstance(raw["asns"], list):
+            raise EditionValidationError(f"{slug}.asns must be a list")
+        raw_net_in["asns"] = raw["asns"]
 
     out: dict[str, Any] = {
         "slug": slug,
@@ -573,21 +739,49 @@ def validate_and_normalize_service(raw: Any, default_latency_ms: int = 2500) -> 
         "probe_type": probe_type,
         "probe_docs_url": probe_docs_url,
         "probe_config": probe_config_out,
-        "network": _normalize_network_metadata(raw.get("network"), primary_host, slug),
+        "network": _normalize_network_metadata(raw_net_in, primary_host, slug),
         "region_filters": region_filters,
         "notes": notes,
         "advisory_config": advisory_out,
     }
+    raw_sector_tags = raw.get("sector_tags")
+    if raw_sector_tags is not None:
+        if not isinstance(raw_sector_tags, list):
+            raise EditionValidationError(f"{slug}.sector_tags must be a list of sector slugs")
+        sector_tags_out: list[str] = []
+        for tag in raw_sector_tags:
+            if not isinstance(tag, str) or not SLUG_RE.match(tag):
+                raise EditionValidationError(f"{slug}.sector_tags invalid slug {tag!r}")
+            _check_hygiene(tag, f"{slug}.sector_tags")
+            if tag not in sector_tags_out:
+                sector_tags_out.append(tag)
+        out["sector_tags"] = sector_tags_out
+    raw_ca_regions = raw.get("ca_cloud_regions")
+    if raw_ca_regions is not None:
+        if not isinstance(raw_ca_regions, list):
+            raise EditionValidationError(f"{slug}.ca_cloud_regions must be a list of strings")
+        ca_regions_out: list[str] = []
+        for region_key in raw_ca_regions:
+            if not isinstance(region_key, str) or not CA_CLOUD_REGION_RE.match(region_key):
+                raise EditionValidationError(
+                    f"{slug}.ca_cloud_regions invalid region key {region_key!r}"
+                )
+            _check_hygiene(region_key, f"{slug}.ca_cloud_regions")
+            if region_key not in ca_regions_out:
+                ca_regions_out.append(region_key)
+        out["ca_cloud_regions"] = ca_regions_out
     if isinstance(raw.get("tier"), str) and raw["tier"] in ("critical", "high", "supporting"):
         out["tier"] = raw["tier"]
     return out
 
 
-def _estimate_subrequests(svc: dict[str, Any]) -> int:
+def _estimate_subrequests(svc: dict[str, Any], *, include_confirm: bool = False) -> int:
     count = 0
     if svc.get("adapter") == "platform_probe" and isinstance(svc.get("probe_config"), dict):
         count += 1
         if svc["probe_config"].get("secondary_url"):
+            count += 1
+        if include_confirm and isinstance(svc["probe_config"].get("confirm"), dict):
             count += 1
     if svc.get("advisory_config") is not None:
         count += 2
@@ -603,29 +797,47 @@ def assign_balanced_shards(services: list[dict[str, Any]], shard_count: int = DE
         )
 
     counts = [0] * shard_count
-    fetches = [0] * shard_count
+    baseline_fetches = [0] * shard_count
+    worst_case_fetches = [0] * shard_count
     indexed = sorted(
         enumerate(services),
-        key=lambda item: (-_estimate_subrequests(item[1]), item[0]),
+        key=lambda item: (
+            -_estimate_subrequests(item[1], include_confirm=True),
+            -_estimate_subrequests(item[1], include_confirm=False),
+            item[0],
+        ),
     )
     for idx, svc in indexed:
-        cost = _estimate_subrequests(svc)
+        base_cost = _estimate_subrequests(svc, include_confirm=False)
+        worst_cost = _estimate_subrequests(svc, include_confirm=True)
         best_shard = min(
             range(shard_count),
-            key=lambda sh: (counts[sh] >= MAX_SERVICES_PER_SHARD, fetches[sh] + cost, counts[sh], sh),
+            key=lambda sh: (
+                counts[sh] >= MAX_SERVICES_PER_SHARD,
+                baseline_fetches[sh] + base_cost > MAX_EXTERNAL_FETCHES_PER_SHARD,
+                worst_case_fetches[sh] + worst_cost,
+                baseline_fetches[sh] + base_cost,
+                counts[sh],
+                sh,
+            ),
         )
         services[idx]["shard"] = best_shard
         counts[best_shard] += 1
-        fetches[best_shard] += cost
+        baseline_fetches[best_shard] += base_cost
+        worst_case_fetches[best_shard] += worst_cost
 
     for sh in range(shard_count):
         if counts[sh] > MAX_SERVICES_PER_SHARD:
             raise EditionValidationError(
                 f"Shard {sh} has {counts[sh]} services (> {MAX_SERVICES_PER_SHARD})"
             )
-        if fetches[sh] > MAX_EXTERNAL_FETCHES_PER_SHARD:
+        if baseline_fetches[sh] > MAX_EXTERNAL_FETCHES_PER_SHARD:
             raise EditionValidationError(
-                f"Shard {sh} worst-case fetches {fetches[sh]} exceed {MAX_EXTERNAL_FETCHES_PER_SHARD} (E3)"
+                f"Shard {sh} baseline fetches {baseline_fetches[sh]} exceed {MAX_EXTERNAL_FETCHES_PER_SHARD} (E3)"
+            )
+        if worst_case_fetches[sh] > MAX_WORST_CASE_SHARD_FETCHES:
+            raise EditionValidationError(
+                f"Shard {sh} worst-case fetches (incl. confirm) {worst_case_fetches[sh]} exceed {MAX_WORST_CASE_SHARD_FETCHES} (E3)"
             )
 
 
@@ -677,8 +889,28 @@ def _find_sector(sectors_cfg: dict[str, Any], sector_slug: str) -> dict[str, Any
 
 def _write_lf(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="\n",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(text)
+            handle.flush()
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
 
 
 def _strip_internal_service(svc: dict[str, Any]) -> dict[str, Any]:
@@ -836,7 +1068,16 @@ def generate_edition_bundle(
 
     extra_endpoints: list[dict[str, Any]] = []
     if include_sector_byos_presets and sector_obj and isinstance(sector_obj.get("byos_presets"), list):
-        extra_endpoints.extend(sector_obj["byos_presets"])
+        for preset in sector_obj["byos_presets"]:
+            if isinstance(preset, dict):
+                preset_copy = dict(preset)
+                if eff_sector_slug and preset_copy.get("sector_tags") is None:
+                    preset_copy["sector_tags"] = [eff_sector_slug]
+                if preset_copy.get("ca_cloud_regions") is None:
+                    preset_copy["ca_cloud_regions"] = []
+                extra_endpoints.append(preset_copy)
+            else:
+                extra_endpoints.append(preset)
     if profile and isinstance(profile.get("custom_endpoints"), list):
         for ep in profile["custom_endpoints"]:
             if isinstance(ep, dict):

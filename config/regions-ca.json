@@ -17,7 +17,7 @@
       "backhaul_ixps": [],
       "cloud_regions": [
         { "provider_slug": "aws", "region_code": "ca-west-1", "label": "AWS Calgary (ca-west-1)", "local": false },
-        { "provider_slug": "microsoft-azure", "region_code": "Canada Central", "label": "Azure Canada Central", "local": false },
+        { "provider_slug": "microsoft-azure", "region_code": "canadacentral", "label": "Azure Canada Central", "local": false },
         { "provider_slug": "google-cloud", "region_code": "northamerica-northeast2", "label": "GCP Toronto (northamerica-northeast2)", "local": false }
       ],
       "cf_pops": ["YVR"],
@@ -41,7 +41,7 @@
       "backhaul_ixps": [],
       "cloud_regions": [
         { "provider_slug": "aws", "region_code": "ca-west-1", "label": "AWS Calgary (ca-west-1)", "local": true },
-        { "provider_slug": "microsoft-azure", "region_code": "Canada Central", "label": "Azure Canada Central", "local": false },
+        { "provider_slug": "microsoft-azure", "region_code": "canadacentral", "label": "Azure Canada Central", "local": false },
         { "provider_slug": "google-cloud", "region_code": "northamerica-northeast2", "label": "GCP Toronto (northamerica-northeast2)", "local": false }
       ],
       "cf_pops": ["YYC"],
@@ -65,7 +65,7 @@
       "backhaul_ixps": ["YYCIX", "MBIX"],
       "cloud_regions": [
         { "provider_slug": "aws", "region_code": "ca-west-1", "label": "AWS Calgary (ca-west-1)", "local": false },
-        { "provider_slug": "microsoft-azure", "region_code": "Canada Central", "label": "Azure Canada Central", "local": false }
+        { "provider_slug": "microsoft-azure", "region_code": "canadacentral", "label": "Azure Canada Central", "local": false }
       ],
       "cf_pops": ["YXE"],
       "dns_resolvers": ["cira_shield", "cf_1111", "google_8888", "quad9_9999"],
@@ -89,7 +89,7 @@
       "cloud_regions": [
         { "provider_slug": "aws", "region_code": "ca-west-1", "label": "AWS Calgary (ca-west-1)", "local": false },
         { "provider_slug": "aws", "region_code": "ca-central-1", "label": "AWS Montréal (ca-central-1)", "local": false },
-        { "provider_slug": "microsoft-azure", "region_code": "Canada Central", "label": "Azure Canada Central", "local": false }
+        { "provider_slug": "microsoft-azure", "region_code": "canadacentral", "label": "Azure Canada Central", "local": false }
       ],
       "cf_pops": ["YWG"],
       "dns_resolvers": ["cira_shield", "cf_1111", "google_8888", "quad9_9999"],
@@ -111,7 +111,7 @@
       "ixps": ["TorIX", "ONIX", "CANIX Ottawa", "Equinix Toronto", "MegaIX Toronto", "CANIX Toronto"],
       "backhaul_ixps": [],
       "cloud_regions": [
-        { "provider_slug": "microsoft-azure", "region_code": "Canada Central", "label": "Azure Canada Central (Toronto)", "local": true },
+        { "provider_slug": "microsoft-azure", "region_code": "canadacentral", "label": "Azure Canada Central (Toronto)", "local": true },
         { "provider_slug": "google-cloud", "region_code": "northamerica-northeast2", "label": "GCP Toronto (northamerica-northeast2)", "local": true },
         { "provider_slug": "aws", "region_code": "ca-central-1", "label": "AWS Montréal (ca-central-1)", "local": false }
       ],
@@ -136,7 +136,7 @@
       "backhaul_ixps": [],
       "cloud_regions": [
         { "provider_slug": "aws", "region_code": "ca-central-1", "label": "AWS Montréal (ca-central-1)", "local": true },
-        { "provider_slug": "microsoft-azure", "region_code": "Canada East", "label": "Azure Canada East (Québec City)", "local": true },
+        { "provider_slug": "microsoft-azure", "region_code": "canadaeast", "label": "Azure Canada East (Québec City)", "local": true },
         { "provider_slug": "google-cloud", "region_code": "northamerica-northeast1", "label": "GCP Montréal (northamerica-northeast1)", "local": true }
       ],
       "cf_pops": ["YUL"],
@@ -160,7 +160,8 @@
       "backhaul_ixps": ["CANIX Halifax", "CANIX Montreal"],
       "cloud_regions": [
         { "provider_slug": "aws", "region_code": "ca-central-1", "label": "AWS Montréal (ca-central-1)", "local": false },
-        { "provider_slug": "microsoft-azure", "region_code": "Canada East", "label": "Azure Canada East (Québec City)", "local": false }
+        { "provider_slug": "microsoft-azure", "region_code": "canadaeast", "label": "Azure Canada East (Québec City)", "local": false },
+        { "provider_slug": "google-cloud", "region_code": "northamerica-northeast1", "label": "GCP Montréal (northamerica-northeast1)", "local": false }
       ],
       "cf_pops": ["YHZ", "YUL"],
       "dns_resolvers": ["cira_shield", "cf_1111", "google_8888", "quad9_9999"],
@@ -183,7 +184,8 @@
       "backhaul_ixps": ["CANIX Montreal"],
       "cloud_regions": [
         { "provider_slug": "aws", "region_code": "ca-central-1", "label": "AWS Montréal (ca-central-1)", "local": false },
-        { "provider_slug": "microsoft-azure", "region_code": "Canada East", "label": "Azure Canada East (Québec City)", "local": false }
+        { "provider_slug": "microsoft-azure", "region_code": "canadaeast", "label": "Azure Canada East (Québec City)", "local": false },
+        { "provider_slug": "google-cloud", "region_code": "northamerica-northeast1", "label": "GCP Montréal (northamerica-northeast1)", "local": false }
       ],
       "cf_pops": ["YHZ"],
       "dns_resolvers": ["cira_shield", "cf_1111", "google_8888", "quad9_9999"],
@@ -206,7 +208,8 @@
       "backhaul_ixps": ["CANIX Moncton", "CANIX Halifax"],
       "cloud_regions": [
         { "provider_slug": "aws", "region_code": "ca-central-1", "label": "AWS Montréal (ca-central-1)", "local": false },
-        { "provider_slug": "microsoft-azure", "region_code": "Canada East", "label": "Azure Canada East (Québec City)", "local": false }
+        { "provider_slug": "microsoft-azure", "region_code": "canadaeast", "label": "Azure Canada East (Québec City)", "local": false },
+        { "provider_slug": "google-cloud", "region_code": "northamerica-northeast1", "label": "GCP Montréal (northamerica-northeast1)", "local": false }
       ],
       "cf_pops": ["YHZ"],
       "dns_resolvers": ["cira_shield", "cf_1111", "google_8888", "quad9_9999"],
@@ -229,7 +232,8 @@
       "backhaul_ixps": ["CANIX Halifax", "CANIX Montreal"],
       "cloud_regions": [
         { "provider_slug": "aws", "region_code": "ca-central-1", "label": "AWS Montréal (ca-central-1)", "local": false },
-        { "provider_slug": "microsoft-azure", "region_code": "Canada East", "label": "Azure Canada East (Québec City)", "local": false }
+        { "provider_slug": "microsoft-azure", "region_code": "canadaeast", "label": "Azure Canada East (Québec City)", "local": false },
+        { "provider_slug": "google-cloud", "region_code": "northamerica-northeast1", "label": "GCP Montréal (northamerica-northeast1)", "local": false }
       ],
       "cf_pops": ["YHZ", "YUL"],
       "dns_resolvers": ["cira_shield", "cf_1111", "google_8888", "quad9_9999"],
@@ -252,7 +256,7 @@
       "backhaul_ixps": ["VANIX", "YEGIX"],
       "cloud_regions": [
         { "provider_slug": "aws", "region_code": "ca-west-1", "label": "AWS Calgary (ca-west-1)", "local": false },
-        { "provider_slug": "microsoft-azure", "region_code": "Canada Central", "label": "Azure Canada Central", "local": false }
+        { "provider_slug": "microsoft-azure", "region_code": "canadacentral", "label": "Azure Canada Central", "local": false }
       ],
       "cf_pops": ["YVR", "YYC"],
       "dns_resolvers": ["cira_shield", "cf_1111", "google_8888", "quad9_9999"],
@@ -275,7 +279,7 @@
       "backhaul_ixps": ["YEGIX", "YYCIX"],
       "cloud_regions": [
         { "provider_slug": "aws", "region_code": "ca-west-1", "label": "AWS Calgary (ca-west-1)", "local": false },
-        { "provider_slug": "microsoft-azure", "region_code": "Canada Central", "label": "Azure Canada Central", "local": false }
+        { "provider_slug": "microsoft-azure", "region_code": "canadacentral", "label": "Azure Canada Central", "local": false }
       ],
       "cf_pops": ["YYC"],
       "dns_resolvers": ["cira_shield", "cf_1111", "google_8888", "quad9_9999"],
@@ -298,7 +302,7 @@
       "backhaul_ixps": ["CANIX Ottawa", "TorIX", "CANIX Montreal"],
       "cloud_regions": [
         { "provider_slug": "aws", "region_code": "ca-central-1", "label": "AWS Montréal (ca-central-1)", "local": false },
-        { "provider_slug": "microsoft-azure", "region_code": "Canada Central", "label": "Azure Canada Central", "local": false }
+        { "provider_slug": "microsoft-azure", "region_code": "canadacentral", "label": "Azure Canada Central", "local": false }
       ],
       "cf_pops": ["YOW", "YUL", "YYZ"],
       "dns_resolvers": ["cira_shield", "cf_1111", "google_8888", "quad9_9999"],

@@ -102,7 +102,7 @@
       "breach_profile": {
         "sector_tags": ["financial-services", "finance", "banking", "insurance"],
         "keywords": ["bank", "credit union", "desjardins", "rbc", "td bank", "scotiabank", "bmo", "cibc", "wealthsimple", "manulife", "sun life", "canada life", "fintech", "insurance", "mortgage", "interac", "moneris", "payment"],
-        "priority_sources": ["cccs", "hibp", "ransomfeed", "ransomware_live", "cisa_kev"]
+        "priority_sources": ["cccs", "opc_ca", "hibp", "ransomfeed", "ransomware_live", "ransomlook_leaks", "globalnews_ca", "ctvnews_ca", "cisa_kev"]
       },
       "wallboard_preset": {
         "noc": true,
@@ -378,7 +378,7 @@
       "breach_profile": {
         "sector_tags": ["healthcare", "health", "medical"],
         "keywords": ["hospital", "health", "clinic", "medical", "pharma", "dental", "lifelabs", "radiologie", "patient", "emr", "long-term care", "ahs", "phsa", "ciusss", "cisss"],
-        "priority_sources": ["cccs", "oipc_ab", "ransomfeed", "ransomware_live", "databreaches", "cisa_kev"]
+        "priority_sources": ["cccs", "opc_ca", "oipc_ab", "ransomfeed", "ransomware_live", "ransomlook_leaks", "databreaches", "globalnews_ca", "ctvnews_ca", "cisa_kev"]
       },
       "wallboard_preset": {
         "noc": true,
@@ -557,7 +557,7 @@
       "breach_profile": {
         "sector_tags": ["retail-hospitality", "retail", "hospitality", "ecommerce"],
         "keywords": ["retail", "pos", "store", "restaurant", "hotel", "hospitality", "sobeys", "loblaws", "london drugs", "canadian tire", "indigo", "tim hortons", "giant tiger", "lululemon", "aritzia", "cineplex", "shopify", "ecommerce"],
-        "priority_sources": ["hibp", "ransomfeed", "ransomware_live", "xposedornot", "databreaches"]
+        "priority_sources": ["hibp", "opc_ca", "ransomfeed", "ransomware_live", "ransomlook_leaks", "xposedornot", "databreaches", "globalnews_ca", "ctvnews_ca", "mobilesyrup"]
       },
       "wallboard_preset": {
         "noc": true,
@@ -675,7 +675,7 @@
       "breach_profile": {
         "sector_tags": ["public-sector", "government", "municipal"],
         "keywords": ["government", "municipality", "city of", "town of", "ministry", "cra", "canada.ca", "gov.", "police", "transit", "public sector", "federal", "provincial", "icbc", "saaq", "metrolinx", "library"],
-        "priority_sources": ["cccs", "oipc_ab", "ransomfeed", "ransomware_live", "therecord", "cisa_kev"]
+        "priority_sources": ["cccs", "opc_ca", "oipc_ab", "ransomfeed", "ransomware_live", "ransomlook_leaks", "therecord", "globalnews_ca", "ctvnews_ca", "cisa_kev"]
       },
       "wallboard_preset": {
         "noc": true,
@@ -908,7 +908,7 @@
       "breach_profile": {
         "sector_tags": ["logistics-supply-chain", "logistics", "transportation"],
         "keywords": ["logistics", "freight", "shipping", "courier", "airline", "airport", "westjet", "air canada", "port of", "rail", "trucking", "warehouse", "canada post", "purolator", "customs", "supply chain", "translink", "metrolinx"],
-        "priority_sources": ["cccs", "ransomfeed", "ransomware_live", "therecord", "cisa_kev"]
+        "priority_sources": ["cccs", "opc_ca", "ransomfeed", "ransomware_live", "ransomlook_leaks", "therecord", "globalnews_ca", "ctvnews_ca", "cisa_kev"]
       },
       "wallboard_preset": {
         "noc": true,
@@ -1103,7 +1103,7 @@
       "breach_profile": {
         "sector_tags": ["professional-services", "legal", "accounting"],
         "keywords": ["law firm", "legal", "llp", "barrister", "accounting", "cpa", "audit", "tax", "payroll", "notary", "consulting", "real estate", "stantec", "brokerage"],
-        "priority_sources": ["oipc_ab", "ransomfeed", "ransomware_live", "databreaches", "hibp"]
+        "priority_sources": ["opc_ca", "oipc_ab", "ransomfeed", "ransomware_live", "ransomlook_leaks", "databreaches", "hibp", "globalnews_ca"]
       },
       "wallboard_preset": {
         "noc": true,
@@ -1285,7 +1285,7 @@
       "breach_profile": {
         "sector_tags": ["telecom-msp", "telecom", "technology", "msp"],
         "keywords": ["msp", "telecom", "isp", "firewall", "vpn", "fortinet", "ivanti", "cisco", "ubiquiti", "n-able", "connectwise", "rmm", "rogers", "bell", "telus", "hosting", "datacenter", "cloudflare", "dns"],
-        "priority_sources": ["cccs", "cisa_kev", "therecord", "ransomfeed", "ransomware_live"]
+        "priority_sources": ["cccs", "opc_ca", "cisa_kev", "therecord", "mobilesyrup", "globalnews_ca", "ctvnews_ca", "ransomfeed", "ransomware_live", "ransomlook_leaks"]
       },
       "wallboard_preset": {
         "noc": true,
@@ -1467,7 +1467,7 @@
       "breach_profile": {
         "sector_tags": ["education-research", "education", "research"],
         "keywords": ["university", "college", "school", "district", "board of education", "polytechnic", "cegep", "cégep", "campus", "student", "research", "powerschool", "brightspace", "d2l", "library"],
-        "priority_sources": ["cccs", "oipc_ab", "ransomfeed", "ransomware_live", "databreaches", "therecord"]
+        "priority_sources": ["cccs", "opc_ca", "oipc_ab", "ransomfeed", "ransomware_live", "ransomlook_leaks", "databreaches", "therecord", "globalnews_ca", "ctvnews_ca"]
       },
       "wallboard_preset": {
         "noc": true,
@@ -1594,7 +1594,7 @@
       "breach_profile": {
         "sector_tags": ["energy-utilities", "energy", "utilities", "mining"],
         "keywords": ["hydro", "energy", "utility", "power", "pipeline", "mining", "oil", "gas", "enbridge", "suncor", "cenovus", "bc hydro", "hydro-québec", "hydro-quebec", "ieso", "aeso", "saskpower", "scada", "ics", "nuclear", "forestry"],
-        "priority_sources": ["cccs", "cisa_kev", "ransomfeed", "ransomware_live", "therecord"]
+        "priority_sources": ["cccs", "cisa_kev", "ransomfeed", "ransomware_live", "ransomlook_leaks", "therecord", "globalnews_ca", "ctvnews_ca"]
       },
       "wallboard_preset": {
         "noc": true,
@@ -1786,7 +1786,7 @@
       "breach_profile": {
         "sector_tags": ["saas-digital-commerce", "technology", "saas"],
         "keywords": ["saas", "cloud", "github", "api", "breach", "credential", "shopify", "npm", "supply chain", "startup", "software", "opentext", "hootsuite", "wattpad", "blackberry", "cve"],
-        "priority_sources": ["cisa_kev", "cccs", "hibp", "therecord", "databreaches"]
+        "priority_sources": ["cisa_kev", "cccs", "opc_ca", "hibp", "therecord", "databreaches", "mobilesyrup", "globalnews_ca", "ransomlook_leaks"]
       },
       "wallboard_preset": {
         "noc": true,

@@ -1,10 +1,11 @@
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from scripts import generate_edition, verify_repo
+from scripts import build_sector_editions, generate_edition, verify_repo
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -317,13 +318,236 @@ class TestGenerateEditionCli(unittest.TestCase):
         builder_script = REPO_ROOT / "scripts" / "build_sector_editions.py"
         if builder_script.is_file():
             proc = subprocess.run(
-                ["python3", str(builder_script), "--check"],
+                [sys.executable, str(builder_script), "--check"],
                 cwd=str(REPO_ROOT),
                 capture_output=True,
                 text=True,
                 check=False,
             )
             self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
+    def test_preserves_confirm_sector_tags_and_ca_cloud_regions(self) -> None:
+        base_services = _load_base_services()
+        base_networks = _load_base_networks()
+        bundle = generate_edition.generate_edition_bundle(
+            base_services_cfg=base_services,
+            base_networks_cfg=base_networks,
+        )
+
+        orig_by_slug = {s["slug"]: s for s in base_services["services"]}
+        gen_by_slug = {s["slug"]: s for s in bundle["services_json"]["services"]}
+        fb_by_slug = {s["slug"]: s for s in bundle["fallback_json"]["services"]}
+
+        confirm_count = 0
+        for slug, orig in orig_by_slug.items():
+            gen = gen_by_slug[slug]
+            fb = fb_by_slug[slug]
+            self.assertEqual(gen.get("sector_tags"), orig.get("sector_tags"), slug)
+            self.assertEqual(gen.get("ca_cloud_regions"), orig.get("ca_cloud_regions"), slug)
+            self.assertEqual(fb.get("sector_tags"), orig.get("sector_tags"), slug)
+            self.assertEqual(fb.get("ca_cloud_regions"), orig.get("ca_cloud_regions"), slug)
+
+            orig_confirm = (orig.get("probe_config") or {}).get("confirm")
+            gen_confirm = (gen.get("probe_config") or {}).get("confirm")
+            if orig_confirm is not None:
+                confirm_count += 1
+                self.assertEqual(gen_confirm, orig_confirm, f"confirm drifted for {slug}")
+        self.assertEqual(confirm_count, 11)
+
+        # Reject invalid confirm probes (naked 403, HEAD with body assertion)
+        bad_confirm_403 = {
+            "slug": "bad-confirm-403",
+            "probe_endpoint": "https://api.example.ca/health",
+            "allowed_hosts": ["api.example.ca"],
+            "probe_config": {
+                "url": "https://api.example.ca/health",
+                "method": "GET",
+                "expect_status": [200],
+                "confirm": {
+                    "url": "https://api.example.ca/confirm",
+                    "method": "GET",
+                    "expect_status": [403],
+                },
+            },
+        }
+        with self.assertRaises(generate_edition.EditionValidationError):
+            generate_edition.validate_and_normalize_service(bad_confirm_403)
+
+        bad_confirm_head = {
+            "slug": "bad-confirm-head",
+            "probe_endpoint": "https://api.example.ca/health",
+            "allowed_hosts": ["api.example.ca"],
+            "probe_config": {
+                "url": "https://api.example.ca/health",
+                "method": "GET",
+                "expect_status": [200],
+                "confirm": {
+                    "url": "https://api.example.ca/confirm",
+                    "method": "HEAD",
+                    "expect_status": [200],
+                    "expect_body_contains": "ok",
+                },
+            },
+        }
+        with self.assertRaises(generate_edition.EditionValidationError):
+            generate_edition.validate_and_normalize_service(bad_confirm_head)
+
+    def test_all_37_byos_presets_preserve_descriptions_notes_and_asns(self) -> None:
+        sectors_cfg = json.loads((REPO_ROOT / "config" / "sectors.json").read_text(encoding="utf-8"))
+        total_presets = 0
+        nonempty_asn_presets = 0
+        for sec in sectors_cfg["sectors"]:
+            for preset in sec.get("byos_presets", []):
+                total_presets += 1
+                normalized = generate_edition.validate_and_normalize_service(preset)
+                self.assertEqual(
+                    normalized["canadian_focus"],
+                    preset["canadian_focus_en"],
+                    f"canadian_focus placeholder regression on {preset['slug']}",
+                )
+                self.assertEqual(
+                    normalized["notes"],
+                    preset["notes_en"],
+                    f"notes placeholder regression on {preset['slug']}",
+                )
+                self.assertNotEqual(normalized["canadian_focus"], "Custom monitored endpoint")
+                self.assertFalse(normalized["notes"].startswith("Custom EyeEh probe for "))
+                if preset.get("asns"):
+                    nonempty_asn_presets += 1
+                    self.assertEqual(
+                        normalized["network"]["asns"],
+                        preset["asns"],
+                        f"network.asns missing for {preset['slug']}",
+                    )
+                else:
+                    self.assertEqual(normalized["adapter"], "official_link_only")
+                    self.assertEqual(normalized["network"]["asns"], [])
+        self.assertEqual(total_presets, 37)
+        self.assertEqual(nonempty_asn_presets, 32)
+
+    def test_estimate_subrequests_and_confirm_worst_case_budget(self) -> None:
+        svc_with_confirm = {
+            "slug": "confirm-heavy",
+            "adapter": "platform_probe",
+            "probe_config": {
+                "url": "https://api.example.ca/v1/health",
+                "secondary_url": "https://api.example.ca/v1/ready",
+                "confirm": {
+                    "url": "https://api.example.ca/v1/confirm",
+                    "method": "HEAD",
+                    "expect_status": [200],
+                },
+            },
+            "advisory_config": {
+                "adapter": "rss_atom",
+                "url": "https://api.example.ca/feed.xml",
+            },
+        }
+        self.assertEqual(generate_edition._estimate_subrequests(svc_with_confirm), 4)
+        self.assertEqual(
+            generate_edition._estimate_subrequests(svc_with_confirm, include_confirm=True),
+            5,
+        )
+
+        # Single-shard packing with 9 confirm-heavy services: baseline=36 (>30) -> rejected
+        over_baseline = [dict(svc_with_confirm, slug=f"s-{i}") for i in range(9)]
+        with self.assertRaises(generate_edition.EditionValidationError):
+            generate_edition.assign_balanced_shards(over_baseline, shard_count=1)
+
+        # Verify worst-case > 40 guard directly when confirm pushes worst-case over cap
+        old_base_cap = generate_edition.MAX_EXTERNAL_FETCHES_PER_SHARD
+        try:
+            generate_edition.MAX_EXTERNAL_FETCHES_PER_SHARD = 40
+            over_worst = [dict(svc_with_confirm, slug=f"w-{i}") for i in range(9)]
+            with self.assertRaises(generate_edition.EditionValidationError):
+                generate_edition.assign_balanced_shards(over_worst, shard_count=1)
+        finally:
+            generate_edition.MAX_EXTERNAL_FETCHES_PER_SHARD = old_base_cap
+
+    def test_atomic_writes_leave_no_temp_files_and_preserve_lf(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target_txt = root / "sub" / "sample.txt"
+            generate_edition._write_lf(target_txt, "line1\nline2\n")
+            raw_txt = target_txt.read_bytes()
+            self.assertEqual(raw_txt, b"line1\nline2\n")
+            self.assertFalse(raw_txt.startswith(b"\xef\xbb\xbf"))
+            self.assertEqual(list(target_txt.parent.glob("*.tmp")), [])
+
+            target_bin = root / "sub" / "page.html"
+            build_sector_editions._atomic_write_bytes(target_bin, b"<!DOCTYPE html>\n")
+            self.assertEqual(target_bin.read_bytes(), b"<!DOCTYPE html>\n")
+            self.assertEqual(list(target_bin.parent.glob("*.tmp")), [])
+
+    def test_regions_ca_alignment_and_sector_priority_sources(self) -> None:
+        regions_cfg = json.loads((REPO_ROOT / "config" / "regions-ca.json").read_text(encoding="utf-8"))
+        regions_by_code = {r["code"]: r for r in regions_cfg["regions"]}
+        for code, reg in regions_by_code.items():
+            for cr in reg.get("cloud_regions", []):
+                self.assertNotIn(
+                    cr["region_code"],
+                    ("Canada Central", "Canada East"),
+                    f"Uncanonical Azure region_code casing in {code}",
+                )
+                self.assertEqual(cr["region_code"], cr["region_code"].lower())
+                self.assertNotIn(" ", cr["region_code"])
+
+        for atlantic in ("NB", "NS", "PE", "NL"):
+            pairs = {
+                (cr["provider_slug"], cr["region_code"])
+                for cr in regions_by_code[atlantic]["cloud_regions"]
+            }
+            self.assertIn(
+                ("google-cloud", "northamerica-northeast1"),
+                pairs,
+                f"Atlantic province {atlantic} missing GCP northamerica-northeast1",
+            )
+            self.assertIn(("microsoft-azure", "canadaeast"), pairs)
+
+        sectors_cfg = json.loads((REPO_ROOT / "config" / "sectors.json").read_text(encoding="utf-8"))
+        all_priority = {
+            src
+            for sec in sectors_cfg["sectors"]
+            for src in sec["breach_profile"]["priority_sources"]
+        }
+        for feed in ("opc_ca", "globalnews_ca", "ctvnews_ca", "mobilesyrup", "ransomlook_leaks"):
+            self.assertIn(feed, all_priority, f"Missing Canadian breach source {feed} in sectors.json")
+
+    def test_sector_edition_generator_e12_regex_footer_and_custom_aria_current(self) -> None:
+        for regex in (build_sector_editions.FORBIDDEN_TITLE_RE, generate_edition.FORBIDDEN_TITLE_RE):
+            self.assertIsNotNone(regex.search("Lead " + "Eng" + "ineer"))
+            self.assertIsNotNone(regex.search("Ordre des ing" + "\u00e9nieurs du Qu\u00e9bec"))
+            self.assertIsNotNone(regex.search("Services d'ing" + "\u00e9nieries"))
+            self.assertIsNone(regex.search("bringing"))
+
+        custom_html = (REPO_ROOT / "site" / "sectors" / "custom" / "index.html").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            '<a id="nav-sectors" href="/sectors/" class="nav-link" data-i18n="nav_sectors" aria-current="true">Sectors</a>',
+            custom_html,
+        )
+        self.assertIn(
+            '<a id="nav-builder" href="/builder/" class="nav-link" data-i18n="nav_builder">Custom Builder</a>',
+            custom_html,
+        )
+        self.assertEqual(
+            custom_html.count('aria-current="page"'),
+            1,
+            "site/sectors/custom/index.html must keep aria-current='page' strictly on breadcrumb",
+        )
+        self.assertIn(
+            '<a id="bc-sector" href="/sectors/custom/" aria-current="page">Custom Canadian Edition</a>',
+            custom_html,
+        )
+        self.assertIn(
+            '<a class="edition-chip" href="/sectors/custom/" data-i18n="bc_custom">Custom Edition</a>',
+            custom_html,
+        )
+        self.assertIn(
+            '<a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>',
+            custom_html,
+        )
 
 
 class TestPrimaryNavShell(unittest.TestCase):
