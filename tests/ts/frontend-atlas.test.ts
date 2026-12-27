@@ -6,6 +6,7 @@ import vm from "node:vm";
 
 type AtlasPure = {
   safeHttpsUrl: (raw: unknown) => string | null;
+  resolveAtlasDataUrl: (candidate?: string) => string;
   csvCell: (raw: unknown) => string;
   el: (tag: string, attrs?: Record<string, unknown> | null, children?: unknown) => {
     tagName: string;
@@ -181,5 +182,14 @@ describe("EyeEh /atlas/ frontend", () => {
     const keys = [...html.matchAll(/data-i18n(?:-aria)?="([^"]+)"/g)].map((m) => m[1]);
     const missing = [...new Set(keys)].filter((k) => !Object.hasOwn(api.I18N, k));
     assert.deepEqual(missing, []);
+  });
+
+  it("validates versioned data-atlas-data URL and rejects unsafe overrides", () => {
+    const api = loadPure();
+    const html = readFileSync(HTML_PATH, "utf8");
+    assert.match(html, /data-atlas-data="\/assets\/data\/atlas\.json\?v=[0-9a-f]{8}"/);
+    assert.equal(api.resolveAtlasDataUrl("/assets/data/atlas.json?v=abcd1234"), "/assets/data/atlas.json?v=abcd1234");
+    assert.equal(api.resolveAtlasDataUrl("https://evil.example/atlas.json"), "/assets/data/atlas.json?v=2");
+    assert.equal(api.resolveAtlasDataUrl("/assets/data/other.json?v=1"), "/assets/data/atlas.json?v=2");
   });
 });

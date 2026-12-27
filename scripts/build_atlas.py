@@ -9,6 +9,7 @@ scripts or styles, WCAG 2.2 AA, noscript fallback). Supports --check mode.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import ipaddress
 import json
@@ -108,7 +109,7 @@ EYEEH_CSS_HREF = "/assets/css/eyeeh.css?v=14"
 EDITIONS_CSS_HREF = "/assets/css/editions.css?v=3"
 KNOWLEDGE_CSS_HREF = "/assets/css/knowledge.css?v=3"
 ATLAS_CSS_HREF = "/assets/css/atlas.css?v=2"
-ATLAS_JS_SRC = "/assets/js/atlas.js?v=2"
+ATLAS_JS_SRC = "/assets/js/atlas.js?v=3"
 
 BRAND_SVG = """          <svg class="brand-mark" width="44" height="28" viewBox="0 0 44 28" aria-hidden="true" focusable="false">
             <path class="brand-eye-sclera" d="M2 14C8.2 2.6 35.8 2.6 42 14C35.8 25.4 8.2 25.4 2 14Z"/>
@@ -375,9 +376,10 @@ def validate_atlas_config(cfg: dict, raw_text: str) -> None:
         raise ValueError(f"atlas.json summary mismatch: got {cfg.get('summary')!r}, expected {expected_summary!r}")
 
 
-def render_page(cfg: dict) -> str:
+def render_page(cfg: dict, data_rev: str = "") -> str:
     summary = cfg["summary"]
     snap_date = str(cfg["snapshot_date"])
+    data_attr = f"/assets/data/atlas.json?v={esc(data_rev)}" if data_rev else "/assets/data/atlas.json"
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -449,7 +451,7 @@ def render_page(cfg: dict) -> str:
     </div>
   </header>
 
-  <main id="main-content" class="container main-content" tabindex="-1">
+  <main id="main-content" class="container main-content" tabindex="-1" data-atlas-data="{data_attr}">
     <nav class="breadcrumb" aria-label="Breadcrumb" data-i18n-aria="bc_nav">
       <ol>
         <li><a href="/">EyeEh</a></li>
@@ -633,7 +635,8 @@ def main(argv: list[str] | None = None) -> int:
     raw_text = raw_bytes.decode("utf-8")
     cfg = json.loads(raw_text)
     validate_atlas_config(cfg, raw_text)
-    rendered_html = render_page(cfg)
+    data_rev = hashlib.sha256(raw_bytes).hexdigest()[:8]
+    rendered_html = render_page(cfg, data_rev=data_rev)
 
     if args.check:
         if not out_json.is_file():

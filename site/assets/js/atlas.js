@@ -3,7 +3,19 @@
 
   var THEME_STORAGE_KEY = "eyeeh-theme";
   var LANG_STORAGE_KEY = "eyeeh-lang";
-  var ATLAS_DATA_URL = "/assets/data/atlas.json";
+  var ATLAS_DATA_URL = "/assets/data/atlas.json?v=2";
+  var ATLAS_DATA_URL_RE = /^\/assets\/data\/atlas\.json(?:\?v=[a-z0-9_-]{1,16})?$/i;
+
+  function resolveAtlasDataUrl(candidate) {
+    var raw = typeof candidate === "string" ? candidate.trim() : "";
+    if (!raw && typeof document !== "undefined" && document.getElementById) {
+      var main = document.getElementById("main-content");
+      if (main && main.getAttribute) {
+        raw = String(main.getAttribute("data-atlas-data") || "").trim();
+      }
+    }
+    return ATLAS_DATA_URL_RE.test(raw) ? raw : ATLAS_DATA_URL;
+  }
   var VALID_TABS = ["facilities", "networks", "satellites", "energy_grid", "corridors", "resources"];
   var VALID_PTS = ["YT", "NT", "NU", "BC", "AB", "SK", "MB", "ON", "QC", "NL", "NB", "PE", "NS"];
 
@@ -382,6 +394,7 @@
 
   globalThis.__EYEEH_ATLAS_PURE__ = {
     safeHttpsUrl: safeHttpsUrl,
+    resolveAtlasDataUrl: resolveAtlasDataUrl,
     csvCell: csvCell,
     el: el,
     parseHash: parseHash,
@@ -1574,7 +1587,7 @@
     selectTab(state.tab, { updateHash: false });
     wireControls();
 
-    fetch(ATLAS_DATA_URL, { credentials: "omit" })
+    fetch(resolveAtlasDataUrl(), { credentials: "omit" })
       .then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
         return res.json();
