@@ -5,10 +5,11 @@
   "summary": {
     "facilities_total": 141,
     "provinces_covered": 9,
-    "physical_networks_total": 47,
+    "physical_networks_total": 48,
+    "satellites_total": 37,
     "grid_profiles_total": 13,
     "corridors_total": 6,
-    "external_resources_total": 43
+    "external_resources_total": 48
   },
   "facilities": [
     {
@@ -4376,7 +4377,7 @@
       "asns": [],
       "route_or_endpoints_en": "Allan Park (ON) landing/TT&C + sovereign global/Arctic LEO constellation (65°–90°N)",
       "route_or_endpoints_fr": "Téléport d'Allan Park (ON) + constellation LEO souveraine mondiale et arctique (65°–90°N)",
-      "capacity_or_scale": "198+ LEO satellites (MDA Space build)",
+      "capacity_or_scale": "225 LEO satellites (MDA Space build; commercial + 500 MHz Mil-Ka)",
       "status": "expanding",
       "resilience_role_en": "Sovereign Canadian low-Earth-orbit broadband constellation supporting enterprise, telecom, and Arctic defence.",
       "resilience_role_fr": "Constellation LEO canadienne souveraine offrant une connectivité résiliente aux entreprises et à l'Arctique.",
@@ -4561,6 +4562,24 @@
       "resilience_role_en": "Domestic Atlantic exchange adjacent to transatlantic submarine cable landing stations.",
       "resilience_role_fr": "Échange atlantique domestique adjacent aux stations d'atterrissement transatlantiques.",
       "official_url": "https://www.peeringdb.com/"
+    },
+    {
+      "id": "sat-globalstar-ca",
+      "name": "Globalstar Canadian Ground Gateways",
+      "category": "satellite_gateway",
+      "operator": "Globalstar",
+      "provinces": [
+        "AB",
+        "ON"
+      ],
+      "asns": [],
+      "route_or_endpoints_en": "High River (AB) & Smiths Falls (ON) tracking antenna arrays",
+      "route_or_endpoints_fr": "Stations à antennes de poursuite à High River (AB) et Smiths Falls (ON)",
+      "capacity_or_scale": "2 Canadian LEO satellite gateways",
+      "status": "operating",
+      "resilience_role_en": "Routes SPOT emergency beacons, lone-worker safety messaging, and remote industrial IoT into Canadian networks.",
+      "resilience_role_fr": "Achemine les balises d'urgence SPOT, la sécurité des travailleurs isolés et l'IdO industriel vers les réseaux canadiens.",
+      "official_url": "https://www.globalstar.com/"
     }
   ],
   "grid_profiles": [
@@ -5466,6 +5485,1631 @@
       "description_fr": "Principes fédéraux de durabilité, gestion de l'eau/énergie et développement responsable de l'IA souveraine.",
       "data_format": "Policy Framework",
       "url": "https://ised-isde.canada.ca/"
+    },
+    {
+      "id": "res-ised-ca-satellites",
+      "category": "grid_satellite_policy",
+      "name": "Authorized & Approved Canadian Satellites",
+      "organization": "ISED Canada",
+      "description_en": "Official federal registry of Canadian-licensed domestic satellites in operation or authorized across GEO, MEO, and LEO.",
+      "description_fr": "Registre fédéral officiel des satellites canadiens autorisés et en exploitation (GEO, MEO et LEO).",
+      "data_format": "Gov. Registry",
+      "url": "https://ised-isde.canada.ca/site/spectrum-management-telecommunications/en/licences-and-certificates/authorized-and-approved-canadian-satellites"
+    },
+    {
+      "id": "res-ised-foreign-fss",
+      "category": "grid_satellite_policy",
+      "name": "Foreign Satellites Approved for FSS in Canada",
+      "organization": "ISED Canada",
+      "description_en": "Official CPC-2-6-04 list of foreign-licensed fixed-satellite service (FSS) satellites authorized to serve Canadian businesses.",
+      "description_fr": "Liste officielle CPC-2-6-04 des satellites étrangers approuvés pour les services fixes (SFS) au Canada.",
+      "data_format": "Gov. Registry",
+      "url": "https://ised-isde.canada.ca/site/spectrum-management-telecommunications/en/licences-and-certificates/list-foreign-satellites-approved-provide-fixed-satellite-services-fss-canada"
+    },
+    {
+      "id": "res-ised-mss",
+      "category": "grid_satellite_policy",
+      "name": "Approved Mobile Satellite Service (MSS) Providers",
+      "organization": "ISED Canada",
+      "description_en": "Official list of mobile satellite service operators (Iridium, Globalstar, TerreStar, Inmarsat/Viasat) authorized in Canada.",
+      "description_fr": "Liste officielle des fournisseurs de services mobiles par satellite (SMS) autorisés au Canada.",
+      "data_format": "Gov. Registry",
+      "url": "https://ised-isde.canada.ca/site/spectrum-management-telecommunications/en/licences-and-certificates/authorized-and-approved-mobile-satellite-service-providers"
+    },
+    {
+      "id": "res-ised-sms-search",
+      "category": "grid_satellite_policy",
+      "name": "ISED Spectrum Management System (SMS) Search",
+      "organization": "ISED Canada",
+      "description_en": "Live zero-login federal database for space station spectrum licences, earth station gateways, and landing rights.",
+      "description_fr": "Base fédérale en direct sans connexion pour les licences de stations spatiales, passerelles et droits d'atterrissement.",
+      "data_format": "Search Portal",
+      "url": "https://ised-isde.canada.ca/site/spectrum-management-system/en/search-sms-data"
+    },
+    {
+      "id": "res-csa-satellites",
+      "category": "grid_satellite_policy",
+      "name": "Canadian Space Agency — Satellites Portal",
+      "organization": "CSA / ASC",
+      "description_en": "Official overview of Canadian Earth observation, radar (RCM), scientific, and space-domain awareness satellite missions.",
+      "description_fr": "Présentation officielle des missions canadiennes d'observation de la Terre, radar (MCR) et sciences spatiales.",
+      "data_format": "Gov. Portal",
+      "url": "https://www.asc-csa.gc.ca/eng/satellites/"
+    }
+  ],
+  "satellites": [
+    {
+      "id": "sat-telesat-anik-f1r",
+      "name": "Anik F1R",
+      "operator": "Telesat",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "107.3°W GEO",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "C-band",
+        "Ku-band"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "telecom-msp",
+        "energy-utilities",
+        "public-sector"
+      ],
+      "canadian_partners": [
+        "Bell Canada",
+        "CBC/Radio-Canada",
+        "Canadian broadcasters"
+      ],
+      "business_use_en": "North American video distribution, enterprise VSAT networks, and telecom backhaul.",
+      "business_use_fr": "Distribution vidéo nord-américaine, réseaux VSAT d'entreprise et liaison télécoms.",
+      "official_url": "https://www.telesat.com/satellites/"
+    },
+    {
+      "id": "sat-telesat-anik-f2",
+      "name": "Anik F2",
+      "operator": "Telesat",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "111.1°W GEO",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "C-band",
+        "Ku-band",
+        "Ka-band"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "telecom-msp",
+        "public-sector",
+        "healthcare",
+        "education-research"
+      ],
+      "canadian_partners": [
+        "Northwestel",
+        "Bell Canada",
+        "Xplore"
+      ],
+      "business_use_en": "High-throughput Canadian Ka-band broadband supporting remote northern communities, telehealth, and distance education.",
+      "business_use_fr": "Large bande canadienne en bande Ka appuyant les collectivités nordiques, la télésanté et l'éducation.",
+      "official_url": "https://www.telesat.com/satellites/"
+    },
+    {
+      "id": "sat-telesat-anik-f3",
+      "name": "Anik F3",
+      "operator": "Telesat",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "118.7°W GEO",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "C-band",
+        "Ku-band",
+        "Ka-band"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "telecom-msp",
+        "retail-hospitality",
+        "energy-utilities"
+      ],
+      "canadian_partners": [
+        "Xplore",
+        "Canadian enterprise VSAT operators"
+      ],
+      "business_use_en": "Fixed satellite service across Canada and continental North America for retail, resource, and broadcast links.",
+      "business_use_fr": "Service fixe par satellite au Canada et en Amérique du Nord pour le commerce, les ressources et la diffusion.",
+      "official_url": "https://www.telesat.com/satellites/"
+    },
+    {
+      "id": "sat-telesat-anik-g1",
+      "name": "Anik G1",
+      "operator": "Telesat",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "107.3°W GEO (co-located w/ F1R)",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "C-band",
+        "Ku-band",
+        "X-band"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "public-sector",
+        "telecom-msp",
+        "financial-services",
+        "energy-utilities"
+      ],
+      "canadian_partners": [
+        "Shaw Direct",
+        "Bell",
+        "Gov. of Canada / DND"
+      ],
+      "business_use_en": "Direct-to-home broadcast, enterprise continuity, and dedicated X-band sovereign government communications.",
+      "business_use_fr": "Diffusion directe, continuité d'entreprise et communications gouvernementales souveraines en bande X.",
+      "official_url": "https://www.telesat.com/satellites/"
+    },
+    {
+      "id": "sat-telesat-nimiq-4",
+      "name": "Nimiq 4",
+      "operator": "Telesat",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "82.0°W GEO",
+      "mission_category": "broadcast_dth",
+      "frequency_bands": [
+        "Ku-band",
+        "Ka-band"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "telecom-msp",
+        "retail-hospitality"
+      ],
+      "canadian_partners": [
+        "Bell TV"
+      ],
+      "business_use_en": "Dedicated Canadian direct-to-home (DTH) television and commercial hospitality broadcast payload.",
+      "business_use_fr": "Télévision canadienne directe par satellite (SRD) et diffusion commerciale hôtelière.",
+      "official_url": "https://www.telesat.com/satellites/"
+    },
+    {
+      "id": "sat-telesat-nimiq-5",
+      "name": "Nimiq 5",
+      "operator": "Telesat",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "72.7°W GEO",
+      "mission_category": "broadcast_dth",
+      "frequency_bands": [
+        "Ku-band"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "telecom-msp",
+        "retail-hospitality"
+      ],
+      "canadian_partners": [
+        "Bell TV",
+        "EchoStar"
+      ],
+      "business_use_en": "High-power DTH broadcast capacity serving Canadian households, retail venues, and media networks.",
+      "business_use_fr": "Capacité de diffusion SRD haute puissance pour les foyers, commerces et réseaux médiatiques canadiens.",
+      "official_url": "https://www.telesat.com/satellites/"
+    },
+    {
+      "id": "sat-telesat-nimiq-6",
+      "name": "Nimiq 6",
+      "operator": "Telesat",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "91.1°W GEO",
+      "mission_category": "broadcast_dth",
+      "frequency_bands": [
+        "Ku-band"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "telecom-msp",
+        "retail-hospitality"
+      ],
+      "canadian_partners": [
+        "Bell TV"
+      ],
+      "business_use_en": "Primary high-definition Canadian DTH satellite broadcasting national news and commercial programming.",
+      "business_use_fr": "Satellite SRD haute définition principal diffusant les actualités et chaînes commerciales canadiennes.",
+      "official_url": "https://www.telesat.com/satellites/"
+    },
+    {
+      "id": "sat-telesat-telstar-11n",
+      "name": "Telstar 11N",
+      "operator": "Telesat",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "37.5°W GEO",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "Ku-band"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "logistics-supply-chain",
+        "telecom-msp",
+        "energy-utilities"
+      ],
+      "canadian_partners": [
+        "Atlantic maritime & aviation operators"
+      ],
+      "business_use_en": "Transatlantic Ku-band mobility coverage supporting Canadian shipping, offshore energy, and aviation corridors.",
+      "business_use_fr": "Couverture transatlantique en bande Ku pour le transport maritime, l'énergie en mer et l'aviation.",
+      "official_url": "https://www.telesat.com/satellites/"
+    },
+    {
+      "id": "sat-telesat-telstar-12v",
+      "name": "Telstar 12 VANTAGE",
+      "operator": "Telesat",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "15.0°W GEO",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "Ku-band"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "logistics-supply-chain",
+        "telecom-msp",
+        "energy-utilities"
+      ],
+      "canadian_partners": [
+        "North Atlantic maritime & enterprise carriers"
+      ],
+      "business_use_en": "High-throughput Atlantic maritime, offshore platform, and cross-ocean enterprise data trunking.",
+      "business_use_fr": "Liaison haut débit pour la marine atlantique, les plateformes en mer et les entreprises transocéaniques.",
+      "official_url": "https://www.telesat.com/satellites/"
+    },
+    {
+      "id": "sat-telesat-telstar-18v",
+      "name": "Telstar 18 VANTAGE",
+      "operator": "Telesat",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "138.0°E GEO",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "C-band",
+        "Ku-band"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "logistics-supply-chain",
+        "telecom-msp"
+      ],
+      "canadian_partners": [
+        "Trans-Pacific Canadian exporters & carriers"
+      ],
+      "business_use_en": "International Asia-Pacific capacity used by Canadian multinational firms and maritime logistics fleets.",
+      "business_use_fr": "Capacité Asie-Pacifique utilisée par les multinationales et flottes logistiques canadiennes.",
+      "official_url": "https://www.telesat.com/satellites/"
+    },
+    {
+      "id": "sat-telesat-telstar-19v",
+      "name": "Telstar 19 VANTAGE",
+      "operator": "Telesat",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "63.0°W GEO",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "Ku-band",
+        "Ka-band"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "telecom-msp",
+        "public-sector",
+        "logistics-supply-chain",
+        "healthcare"
+      ],
+      "canadian_partners": [
+        "Northwestel",
+        "Bell",
+        "Gov. of Nunavut"
+      ],
+      "business_use_en": "High-throughput Ka/Ku beams delivering vital eastern Arctic and Nunavut community and enterprise connectivity.",
+      "business_use_fr": "Faisceaux Ka/Ku haut débit offrant la connectivité essentielle à l'est de l'Arctique et au Nunavut.",
+      "official_url": "https://www.telesat.com/satellites/"
+    },
+    {
+      "id": "sat-telesat-lightspeed",
+      "name": "Telesat Lightspeed (225 LEO)",
+      "operator": "Telesat",
+      "ownership": "canadian_sovereign",
+      "orbit": "LEO",
+      "orbit_detail": "Polar & inclined LEO (~1,015–1,325 km)",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "Ka-band",
+        "Mil-Ka (500 MHz)",
+        "Optical ISL"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "expanding",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "telecom-msp",
+        "public-sector",
+        "energy-utilities",
+        "financial-services",
+        "logistics-supply-chain",
+        "healthcare"
+      ],
+      "canadian_partners": [
+        "MDA Space (Québec build)",
+        "Defence Investment Agency",
+        "Bell",
+        "Canadian telcos"
+      ],
+      "business_use_en": "225-satellite sovereign Canadian LEO constellation with 500 MHz Mil-Ka for Arctic (65°–90°N), enterprise SLA backhaul, and 5G/fibre backup; pathfinders 2027, service scaling 2028.",
+      "business_use_fr": "Constellation LEO canadienne souveraine de 225 satellites (MDA Space) avec 500 MHz Mil-Ka pour l'Arctique, SLA d'entreprise et secours 5G/fibre (service dès 2028).",
+      "official_url": "https://www.telesat.com/leo-satellites/"
+    },
+    {
+      "id": "sat-ciel-2",
+      "name": "Ciel-2",
+      "operator": "Ciel Satellite Group",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "129.0°W GEO",
+      "mission_category": "broadcast_dth",
+      "frequency_bands": [
+        "Ku-band"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "telecom-msp",
+        "retail-hospitality"
+      ],
+      "canadian_partners": [
+        "SES",
+        "OMERS / Borealis",
+        "North American DBS"
+      ],
+      "business_use_en": "Canadian-owned high-capacity direct broadcast satellite operated from Ottawa at 129°W.",
+      "business_use_fr": "Satellite canadien de radiodiffusion directe haute capacité exploité depuis Ottawa à 129°O.",
+      "official_url": "https://www.ses.com/"
+    },
+    {
+      "id": "sat-terrestar-t1",
+      "name": "TerreStar EchoStar T1 (Strigo / CaStar)",
+      "operator": "TerreStar Solutions",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "111.1°W GEO (+ planned CaStar LEO)",
+      "mission_category": "mobile_iot_d2d",
+      "frequency_bands": [
+        "S-band (40 MHz)"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "energy-utilities",
+        "logistics-supply-chain",
+        "public-sector",
+        "telecom-msp",
+        "healthcare"
+      ],
+      "canadian_partners": [
+        "Strigo",
+        "Canadian cellular carriers"
+      ],
+      "business_use_en": "Montréal-controlled nationwide 40 MHz S-band spectrum powering hybrid mobile-satellite IoT, voice, and direct-to-device failover.",
+      "business_use_fr": "Spectre national en bande S (40 MHz) contrôlé à Montréal pour l'IdO hybride, la voix et le direct-vers-appareil.",
+      "official_url": "https://terrestarsolutions.ca/"
+    },
+    {
+      "id": "sat-csa-rcm",
+      "name": "RADARSAT Constellation Mission (RCM-1/2/3)",
+      "operator": "Canadian Space Agency (CSA)",
+      "ownership": "canadian_sovereign",
+      "orbit": "LEO",
+      "orbit_detail": "Sun-Synchronous LEO (~600 km)",
+      "mission_category": "earth_observation",
+      "frequency_bands": [
+        "C-band SAR",
+        "AIS"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "logistics-supply-chain",
+        "energy-utilities",
+        "public-sector",
+        "financial-services",
+        "education-research"
+      ],
+      "canadian_partners": [
+        "NRCan",
+        "Canadian Coast Guard",
+        "DND",
+        "Canadian Ice Service"
+      ],
+      "business_use_en": "Three-satellite sovereign radar constellation delivering daily weather-independent imaging of Canada for ice navigation, shipping, agriculture, and disaster insurance.",
+      "business_use_fr": "Constellation radar souveraine de trois satellites offrant une imagerie quotidienne tous temps pour la navigation dans les glaces, le transport et les sinistres.",
+      "official_url": "https://www.asc-csa.gc.ca/eng/satellites/radarsat/"
+    },
+    {
+      "id": "sat-mda-radarsat2",
+      "name": "RADARSAT-2",
+      "operator": "MDA Space",
+      "ownership": "canadian_sovereign",
+      "orbit": "LEO",
+      "orbit_detail": "Sun-Synchronous LEO (~798 km)",
+      "mission_category": "earth_observation",
+      "frequency_bands": [
+        "C-band SAR"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "energy-utilities",
+        "logistics-supply-chain",
+        "financial-services",
+        "public-sector"
+      ],
+      "canadian_partners": [
+        "MDA Space",
+        "NRCan",
+        "Commercial EO clients"
+      ],
+      "business_use_en": "Commercial C-band Synthetic Aperture Radar workhorse serving Canadian mining, pipeline monitoring, maritime tracking, and insurance since 2007.",
+      "business_use_fr": "Radar commercial à synthèse d'ouverture en bande C utilisé depuis 2007 pour les mines, pipelines, surveillance maritime et assurances.",
+      "official_url": "https://mda.space/"
+    },
+    {
+      "id": "sat-mda-chorus",
+      "name": "MDA CHORUS",
+      "operator": "MDA Space",
+      "ownership": "canadian_sovereign",
+      "orbit": "LEO",
+      "orbit_detail": "Inclined LEO (C-band + X-band)",
+      "mission_category": "earth_observation",
+      "frequency_bands": [
+        "C-band SAR",
+        "X-band SAR"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "expanding",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "energy-utilities",
+        "logistics-supply-chain",
+        "public-sector",
+        "financial-services"
+      ],
+      "canadian_partners": [
+        "MDA Space",
+        "ICEYE (X-band partner)"
+      ],
+      "business_use_en": "Next-generation commercial Earth-observation constellation pairing wide-area C-band and high-resolution X-band SAR alongside RADARSAT-2.",
+      "business_use_fr": "Constellation commerciale d'observation de nouvelle génération combinant SAR bande C et haute résolution bande X.",
+      "official_url": "https://mda.space/"
+    },
+    {
+      "id": "sat-ghgsat",
+      "name": "GHGSat Constellation",
+      "operator": "GHGSat",
+      "ownership": "canadian_sovereign",
+      "orbit": "LEO",
+      "orbit_detail": "Sun-Synchronous LEO (~500–550 km)",
+      "mission_category": "earth_observation",
+      "frequency_bands": [
+        "SWIR hyperspectral",
+        "X-band downlink"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "energy-utilities",
+        "public-sector",
+        "financial-services",
+        "professional-services"
+      ],
+      "canadian_partners": [
+        "Canadian oil & gas operators",
+        "ESG auditors",
+        "ECCC"
+      ],
+      "business_use_en": "Montréal-operated emissions-monitoring constellation quantifying methane and CO2 leaks for Canadian energy compliance and ESG reporting.",
+      "business_use_fr": "Constellation montréalaise quantifiant les fuites de méthane et de CO2 pour la conformité énergétique et ESG au Canada.",
+      "official_url": "https://www.ghgsat.com/"
+    },
+    {
+      "id": "sat-kepler-leo",
+      "name": "Kepler Communications Constellation",
+      "operator": "Kepler Communications",
+      "ownership": "canadian_sovereign",
+      "orbit": "LEO",
+      "orbit_detail": "Sun-Synchronous LEO (~575–600 km)",
+      "mission_category": "mobile_iot_d2d",
+      "frequency_bands": [
+        "Ku-band",
+        "Optical ISL"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "logistics-supply-chain",
+        "energy-utilities",
+        "telecom-msp",
+        "education-research"
+      ],
+      "canadian_partners": [
+        "CSA",
+        "Global maritime & polar ops"
+      ],
+      "business_use_en": "Toronto-headquartered LEO data-relay and IoT transport network enabling high-capacity store-and-forward and real-time optical backhaul.",
+      "business_use_fr": "Réseau LEO torontois de relais de données et d'IdO permettant la liaison haute capacité et le transport optique en temps réel.",
+      "official_url": "https://kepler.space/"
+    },
+    {
+      "id": "sat-wyvern-dragonette",
+      "name": "Wyvern Dragonette Constellation",
+      "operator": "Wyvern",
+      "ownership": "canadian_sovereign",
+      "orbit": "LEO",
+      "orbit_detail": "Sun-Synchronous LEO (~500 km)",
+      "mission_category": "earth_observation",
+      "frequency_bands": [
+        "Hyperspectral optical",
+        "X-band downlink"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "energy-utilities",
+        "public-sector",
+        "education-research",
+        "financial-services"
+      ],
+      "canadian_partners": [
+        "Precision ag & forestry firms",
+        "NASA CSDA"
+      ],
+      "business_use_en": "Edmonton-built hyperspectral imaging cubesats revealing crop health, forestry stress, and mineral indicators across Canada.",
+      "business_use_fr": "Cubesats d'imagerie hyperspectrale construits à Edmonton pour l'agriculture de précision, la foresterie et l'intelligence territoriale.",
+      "official_url": "https://wyvern.space/"
+    },
+    {
+      "id": "sat-northstar-ssa",
+      "name": "NorthStar Earth & Space SSA",
+      "operator": "NorthStar Earth & Space",
+      "ownership": "canadian_sovereign",
+      "orbit": "LEO",
+      "orbit_detail": "Sun-Synchronous LEO (~575 km)",
+      "mission_category": "pnt_weather_ssa",
+      "frequency_bands": [
+        "Optical SSA sensors"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "expanding",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "public-sector",
+        "telecom-msp",
+        "saas-digital-commerce"
+      ],
+      "canadian_partners": [
+        "RCAF 3 Canadian Space Division",
+        "Canadian satellite operators"
+      ],
+      "business_use_en": "Montréal space-situational-awareness constellation providing orbital debris tracking and collision avoidance for Canadian defence and commercial fleets.",
+      "business_use_fr": "Constellation montréalaise de surveillance de l'espace offrant le suivi des débris et la prévention des collisions orbitales.",
+      "official_url": "https://northstar-data.com/"
+    },
+    {
+      "id": "sat-csa-scisat-neossat",
+      "name": "SCISAT & NEOSSat",
+      "operator": "Canadian Space Agency (CSA)",
+      "ownership": "canadian_sovereign",
+      "orbit": "LEO",
+      "orbit_detail": "Polar / Sun-Synchronous LEO (~650–800 km)",
+      "mission_category": "pnt_weather_ssa",
+      "frequency_bands": [
+        "Optical / IR",
+        "S-band TT&C"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "public-sector",
+        "education-research"
+      ],
+      "canadian_partners": [
+        "CSA",
+        "DRDC",
+        "Environment Canada"
+      ],
+      "business_use_en": "Sovereign Canadian scientific satellites supporting atmospheric/ozone climate intelligence and high-orbit debris surveillance.",
+      "business_use_fr": "Satellites scientifiques souverains appuyant l'analyse atmosphérique et la surveillance des débris spatiaux.",
+      "official_url": "https://www.asc-csa.gc.ca/eng/satellites/"
+    },
+    {
+      "id": "sat-starlink",
+      "name": "Starlink (SpaceX)",
+      "operator": "SpaceX",
+      "ownership": "foreign_ised_approved",
+      "orbit": "LEO",
+      "orbit_detail": "LEO (~540–570 km, incl. polar shells)",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "Ku-band",
+        "Ka-band",
+        "E-band",
+        "Direct-to-Cell PCS"
+      ],
+      "ised_status": "ised_approved_foreign",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "retail-hospitality",
+        "energy-utilities",
+        "logistics-supply-chain",
+        "telecom-msp",
+        "healthcare",
+        "saas-digital-commerce"
+      ],
+      "canadian_partners": [
+        "Rogers (D2C partner)",
+        "Canadian SMBs",
+        "Aviation & maritime fleets"
+      ],
+      "business_use_en": "High-throughput low-latency primary and failover broadband across rural Canada, remote camps, maritime vessels, and aviation (AS14593).",
+      "business_use_fr": "Large bande principale et de secours à faible latence en régions rurales, chantiers isolés, maritime et aviation (AS14593).",
+      "official_url": "https://www.starlink.com/business"
+    },
+    {
+      "id": "sat-oneweb",
+      "name": "Eutelsat OneWeb",
+      "operator": "Eutelsat Group",
+      "ownership": "foreign_ised_approved",
+      "orbit": "LEO",
+      "orbit_detail": "Polar LEO (~1,200 km)",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "Ku-band",
+        "Ka-band gateway"
+      ],
+      "ised_status": "ised_approved_foreign",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "telecom-msp",
+        "public-sector",
+        "energy-utilities",
+        "healthcare",
+        "logistics-supply-chain"
+      ],
+      "canadian_partners": [
+        "Galaxy Broadband",
+        "Northwestel",
+        "Bell",
+        "TELUS",
+        "Shared Services Canada"
+      ],
+      "business_use_en": "Enterprise-grade polar LEO constellation with committed SLAs across remote Canadian communities, mining, maritime, and Arctic government links.",
+      "business_use_fr": "Constellation LEO polaire d'entreprise avec engagements de service (SLA) pour l'Arctique, les mines et le gouvernement fédéral.",
+      "official_url": "https://oneweb.net/"
+    },
+    {
+      "id": "sat-ses-o3b",
+      "name": "SES O3b & O3b mPOWER",
+      "operator": "SES",
+      "ownership": "foreign_ised_approved",
+      "orbit": "MEO",
+      "orbit_detail": "Equatorial MEO (~8,062 km)",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "Ka-band"
+      ],
+      "ised_status": "ised_approved_foreign",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "telecom-msp",
+        "energy-utilities",
+        "logistics-supply-chain",
+        "saas-digital-commerce"
+      ],
+      "canadian_partners": [
+        "Canadian enterprise & cruise/maritime operators"
+      ],
+      "business_use_en": "High-throughput, fibre-like MEO trunking delivering multi-gigabit enterprise cloud connectivity and offshore transport.",
+      "business_use_fr": "Transport MEO haute capacité offrant une connectivité infonuagique multigigabit aux entreprises et navires.",
+      "official_url": "https://www.ses.com/"
+    },
+    {
+      "id": "sat-viasat-inmarsat",
+      "name": "Viasat / Inmarsat (incl. Global Xpress)",
+      "operator": "Viasat",
+      "ownership": "foreign_ised_approved",
+      "orbit": "GEO",
+      "orbit_detail": "GEO (multiple Americas/global slots)",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "Ka-band",
+        "L-band"
+      ],
+      "ised_status": "ised_approved_foreign",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "logistics-supply-chain",
+        "energy-utilities",
+        "telecom-msp",
+        "public-sector"
+      ],
+      "canadian_partners": [
+        "Telesat (ViaSat-1 CA payload)",
+        "Xplore",
+        "Canadian airlines & vessels"
+      ],
+      "business_use_en": "Combines high-capacity Ka-band aviation/enterprise broadband with L-band safety-of-life maritime and aeronautical services.",
+      "business_use_fr": "Combine la large bande Ka (aviation/entreprise) et les services de sécurité L-band maritimes et aéronautiques.",
+      "official_url": "https://www.viasat.com/"
+    },
+    {
+      "id": "sat-hughes-jupiter3",
+      "name": "Hughes Jupiter 2 & Jupiter 3 (EchoStar)",
+      "operator": "Hughes / EchoStar",
+      "ownership": "foreign_ised_approved",
+      "orbit": "GEO",
+      "orbit_detail": "95.0°W & 97.1°W GEO",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "Ka-band"
+      ],
+      "ised_status": "ised_approved_foreign",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "retail-hospitality",
+        "telecom-msp",
+        "saas-digital-commerce"
+      ],
+      "canadian_partners": [
+        "Xplore",
+        "HughesNet Canada partners"
+      ],
+      "business_use_en": "Ultra-high-capacity GEO satellites powering rural Canadian SMB broadband, retail POS failover, and enterprise backup.",
+      "business_use_fr": "Satellites GEO très haute capacité pour les PME rurales, la redondance des points de vente et le secours réseau.",
+      "official_url": "https://www.hughes.com/"
+    },
+    {
+      "id": "sat-intelsat-fleet",
+      "name": "Intelsat Galaxy & IS Fleet",
+      "operator": "Intelsat / SES",
+      "ownership": "foreign_ised_approved",
+      "orbit": "GEO",
+      "orbit_detail": "GEO (multiple North American slots)",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "C-band",
+        "Ku-band"
+      ],
+      "ised_status": "ised_approved_foreign",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "telecom-msp",
+        "energy-utilities",
+        "public-sector",
+        "logistics-supply-chain"
+      ],
+      "canadian_partners": [
+        "SSi Canada (Qiniq)",
+        "Bell",
+        "CBC / broadcasters"
+      ],
+      "business_use_en": "Long-standing GEO backbone providing cellular backhaul, SCADA energy telemetry, broadcast feeds, and Arctic community trunking.",
+      "business_use_fr": "Dorsale GEO assurant la liaison cellulaire, la télémétrie énergétique SCADA, la diffusion et les réseaux arctiques.",
+      "official_url": "https://www.intelsat.com/"
+    },
+    {
+      "id": "sat-iridium-next",
+      "name": "Iridium NEXT (incl. Aireon ADS-B)",
+      "operator": "Iridium Communications",
+      "ownership": "foreign_ised_approved",
+      "orbit": "LEO",
+      "orbit_detail": "Polar LEO (~780 km, cross-linked)",
+      "mission_category": "mobile_iot_d2d",
+      "frequency_bands": [
+        "L-band",
+        "Ka-band feeder"
+      ],
+      "ised_status": "ised_approved_foreign",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "logistics-supply-chain",
+        "energy-utilities",
+        "public-sector",
+        "healthcare",
+        "telecom-msp"
+      ],
+      "canadian_partners": [
+        "NAV CANADA (Aireon)",
+        "Canadian Coast Guard",
+        "Arctic expeditions"
+      ],
+      "business_use_en": "True pole-to-pole cross-linked L-band constellation powering Arctic voice, lone-worker safety, maritime GMDSS, and space-based aviation tracking.",
+      "business_use_fr": "Constellation L-band maillée couvrant les pôles pour la voix arctique, la sécurité, la marine et le suivi aérien ADS-B.",
+      "official_url": "https://www.iridium.com/"
+    },
+    {
+      "id": "sat-globalstar",
+      "name": "Globalstar LEO Fleet",
+      "operator": "Globalstar",
+      "ownership": "foreign_ised_approved",
+      "orbit": "LEO",
+      "orbit_detail": "Inclined LEO (~1,414 km)",
+      "mission_category": "mobile_iot_d2d",
+      "frequency_bands": [
+        "L-band",
+        "S-band"
+      ],
+      "ised_status": "ised_approved_foreign",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "energy-utilities",
+        "logistics-supply-chain",
+        "public-sector",
+        "healthcare"
+      ],
+      "canadian_partners": [
+        "SPOT Canada",
+        "Apple Emergency SOS",
+        "High River AB & Smiths Falls ON gateways"
+      ],
+      "business_use_en": "Mobile satellite voice, lone-worker emergency beacons, and remote asset IoT anchored by two Canadian ground gateways.",
+      "business_use_fr": "Voix mobile par satellite, balises d'urgence pour travailleurs isolés et IdO appuyés par deux stations canadiennes.",
+      "official_url": "https://www.globalstar.com/"
+    },
+    {
+      "id": "sat-orbcomm",
+      "name": "Orbcomm OG2 IoT Constellation",
+      "operator": "Orbcomm",
+      "ownership": "foreign_ised_approved",
+      "orbit": "LEO",
+      "orbit_detail": "LEO (~750 km)",
+      "mission_category": "mobile_iot_d2d",
+      "frequency_bands": [
+        "VHF",
+        "AIS"
+      ],
+      "ised_status": "ised_approved_foreign",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "logistics-supply-chain",
+        "energy-utilities",
+        "retail-hospitality"
+      ],
+      "canadian_partners": [
+        "Canadian trucking, rail & cold-chain fleets"
+      ],
+      "business_use_en": "Two-way industrial M2M/IoT messaging and AIS maritime tracking for Canadian rail, refrigerated freight, and heavy equipment.",
+      "business_use_fr": "Messagerie M2M/IdO et suivi AIS maritime pour le transport ferroviaire, frigorifique et les flottes lourdes canadiennes.",
+      "official_url": "https://www.orbcomm.com/"
+    },
+    {
+      "id": "sat-spire-exactearth",
+      "name": "Spire Global (incl. exactEarth)",
+      "operator": "Spire Global",
+      "ownership": "foreign_ised_approved",
+      "orbit": "LEO",
+      "orbit_detail": "Polar LEO (~500–600 km)",
+      "mission_category": "earth_observation",
+      "frequency_bands": [
+        "VHF AIS",
+        "ADS-B",
+        "GNSS-RO"
+      ],
+      "ised_status": "ised_approved_foreign",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "logistics-supply-chain",
+        "public-sector",
+        "energy-utilities",
+        "financial-services"
+      ],
+      "canadian_partners": [
+        "Spire Maritime / exactEarth (Cambridge, ON)",
+        "Port authorities"
+      ],
+      "business_use_en": "Commercial maritime Satellite-AIS vessel tracking, aviation telemetry, and radio-occultation weather data with Ontario heritage.",
+      "business_use_fr": "Suivi maritime mondial AIS par satellite, télémétrie aérienne et données météo issues d'exactEarth (Cambridge, ON).",
+      "official_url": "https://spire.com/"
+    },
+    {
+      "id": "sat-amazon-kuiper",
+      "name": "Amazon Project Kuiper",
+      "operator": "Amazon",
+      "ownership": "foreign_ised_approved",
+      "orbit": "LEO",
+      "orbit_detail": "LEO (~590–630 km)",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "Ka-band",
+        "Optical ISL"
+      ],
+      "ised_status": "regulatory_pipeline",
+      "status": "development",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "telecom-msp",
+        "retail-hospitality",
+        "saas-digital-commerce",
+        "logistics-supply-chain"
+      ],
+      "canadian_partners": [
+        "Amazon AWS Canada (planned integration)"
+      ],
+      "business_use_en": "Planned enterprise and rural broadband LEO constellation progressing through deployment and Canadian regulatory authorization.",
+      "business_use_fr": "Constellation LEO d'entreprise et rurale en cours de déploiement et d'autorisation réglementaire au Canada.",
+      "official_url": "https://www.aboutamazon.com/what-we-do/devices-services/project-kuiper"
+    },
+    {
+      "id": "sat-ast-spacemobile",
+      "name": "AST SpaceMobile (BlueBird)",
+      "operator": "AST SpaceMobile",
+      "ownership": "foreign_ised_approved",
+      "orbit": "LEO",
+      "orbit_detail": "LEO (~500–700 km)",
+      "mission_category": "mobile_iot_d2d",
+      "frequency_bands": [
+        "Low-band / Mid-band Cellular"
+      ],
+      "ised_status": "regulatory_pipeline",
+      "status": "development",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "telecom-msp",
+        "public-sector",
+        "logistics-supply-chain",
+        "energy-utilities"
+      ],
+      "canadian_partners": [
+        "Terrestrial mobile carrier partnerships"
+      ],
+      "business_use_en": "Direct-to-smartphone cellular broadband constellation designed to eliminate mobile coverage dead zones across Canada.",
+      "business_use_fr": "Constellation cellulaire directe vers téléphone intelligent visant à éliminer les zones blanches au Canada.",
+      "official_url": "https://ast-science.com/"
+    },
+    {
+      "id": "sat-gps-waas",
+      "name": "GPS + WAAS (Precision PNT & Timing)",
+      "operator": "U.S. Space Force / FAA / NAV CANADA",
+      "ownership": "shared_public_utility",
+      "orbit": "MEO",
+      "orbit_detail": "MEO (~20,200 km) + GEO WAAS",
+      "mission_category": "pnt_weather_ssa",
+      "frequency_bands": [
+        "L1 / L2 / L5"
+      ],
+      "ised_status": "open_global_signal",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "financial-services",
+        "telecom-msp",
+        "logistics-supply-chain",
+        "energy-utilities",
+        "public-sector",
+        "healthcare",
+        "retail-hospitality"
+      ],
+      "canadian_partners": [
+        "NAV CANADA",
+        "Canadian banks & exchanges",
+        "Telecom 5G networks"
+      ],
+      "business_use_en": "Essential positioning, navigation, and nanosecond PTP/NTP timing backbone underpinning Canadian aviation, banking timestamps, 5G towers, and power grids.",
+      "business_use_fr": "Infrastructure vitale de positionnement et synchronisation (PTP/NTP) pour l'aviation, les banques, la 5G et les réseaux électriques canadiens.",
+      "official_url": "https://www.navcanada.ca/"
+    },
+    {
+      "id": "sat-galileo",
+      "name": "Galileo GNSS",
+      "operator": "European Union Agency for the Space Programme (EUSPA)",
+      "ownership": "shared_public_utility",
+      "orbit": "MEO",
+      "orbit_detail": "MEO (~23,222 km)",
+      "mission_category": "pnt_weather_ssa",
+      "frequency_bands": [
+        "E1 / E5a / E5b / E6"
+      ],
+      "ised_status": "open_global_signal",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "telecom-msp",
+        "financial-services",
+        "logistics-supply-chain",
+        "energy-utilities",
+        "education-research"
+      ],
+      "canadian_partners": [
+        "Canadian survey, timing & multi-GNSS receivers"
+      ],
+      "business_use_en": "Independent multi-constellation PNT and timing diversity protecting Canadian critical infrastructure against single-GNSS disruption.",
+      "business_use_fr": "Diversité PNT et horodatage indépendante protégeant les infrastructures critiques canadiennes contre les pannes GNSS.",
+      "official_url": "https://www.euspa.europa.eu/"
+    },
+    {
+      "id": "sat-goes-east-west",
+      "name": "GOES-East & GOES-West Meteorological",
+      "operator": "NOAA / ECCC",
+      "ownership": "shared_public_utility",
+      "orbit": "GEO",
+      "orbit_detail": "75.2°W & 137.2°W GEO",
+      "mission_category": "pnt_weather_ssa",
+      "frequency_bands": [
+        "ABI Optical/IR",
+        "GLM Lightning",
+        "DCS"
+      ],
+      "ised_status": "open_global_signal",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "energy-utilities",
+        "logistics-supply-chain",
+        "financial-services",
+        "public-sector",
+        "retail-hospitality"
+      ],
+      "canadian_partners": [
+        "Environment and Climate Change Canada (ECCC)",
+        "NAV CANADA"
+      ],
+      "business_use_en": "Continuous severe-storm, wildfire-smoke, solar-flare, and lightning telemetry powering Canadian weather forecasts, hydro/wind dispatch, and insurance.",
+      "business_use_fr": "Télémétrie continue des tempêtes, fumées de feux et foudre alimentant ECCC, l'aviation, l'énergie et les assurances.",
+      "official_url": "https://weather.gc.ca/"
     }
   ]
 }

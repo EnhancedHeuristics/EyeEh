@@ -56,6 +56,42 @@ ALLOWED_RES_CATEGORIES = frozenset(
         "grid_satellite_policy",
     }
 )
+ALLOWED_SAT_OWNERSHIP = frozenset(
+    {"canadian_sovereign", "foreign_ised_approved", "shared_public_utility"}
+)
+ALLOWED_SAT_ORBITS = frozenset({"LEO", "MEO", "GEO"})
+ALLOWED_SAT_MISSIONS = frozenset(
+    {
+        "broadband_backhaul",
+        "broadcast_dth",
+        "mobile_iot_d2d",
+        "earth_observation",
+        "pnt_weather_ssa",
+    }
+)
+ALLOWED_SAT_ISED = frozenset(
+    {
+        "canadian_licensed",
+        "ised_approved_foreign",
+        "regulatory_pipeline",
+        "open_global_signal",
+    }
+)
+ALLOWED_SAT_STATUSES = frozenset({"operating", "expanding", "development"})
+CANONICAL_SECTOR_SLUGS = frozenset(
+    {
+        "financial-services",
+        "healthcare",
+        "retail-hospitality",
+        "public-sector",
+        "logistics-supply-chain",
+        "professional-services",
+        "telecom-msp",
+        "education-research",
+        "energy-utilities",
+        "saas-digital-commerce",
+    }
+)
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,79}$")
 FORBIDDEN_TITLE_RE = re.compile(
@@ -71,8 +107,8 @@ HEX32_RE = re.compile(r"\b[0-9a-f]{32}\b", re.IGNORECASE)
 EYEEH_CSS_HREF = "/assets/css/eyeeh.css?v=14"
 EDITIONS_CSS_HREF = "/assets/css/editions.css?v=3"
 KNOWLEDGE_CSS_HREF = "/assets/css/knowledge.css?v=3"
-ATLAS_CSS_HREF = "/assets/css/atlas.css?v=1"
-ATLAS_JS_SRC = "/assets/js/atlas.js?v=1"
+ATLAS_CSS_HREF = "/assets/css/atlas.css?v=2"
+ATLAS_JS_SRC = "/assets/js/atlas.js?v=2"
 
 BRAND_SVG = """          <svg class="brand-mark" width="44" height="28" viewBox="0 0 44 28" aria-hidden="true" focusable="false">
             <path class="brand-eye-sclera" d="M2 14C8.2 2.6 35.8 2.6 42 14C35.8 25.4 8.2 25.4 2 14Z"/>
@@ -145,6 +181,7 @@ def validate_atlas_config(cfg: dict, raw_text: str) -> None:
 
     facilities = cfg.get("facilities")
     networks = cfg.get("physical_networks")
+    satellites = cfg.get("satellites")
     grids = cfg.get("grid_profiles")
     corridors = cfg.get("corridors")
     resources = cfg.get("external_resources")
@@ -152,6 +189,7 @@ def validate_atlas_config(cfg: dict, raw_text: str) -> None:
     for name, val in (
         ("facilities", facilities),
         ("physical_networks", networks),
+        ("satellites", satellites),
         ("grid_profiles", grids),
         ("corridors", corridors),
         ("external_resources", resources),
@@ -219,6 +257,44 @@ def validate_atlas_config(cfg: dict, raw_text: str) -> None:
         if not isinstance(asns, list) or not all(isinstance(a, int) and not isinstance(a, bool) and a > 0 for a in asns):
             raise ValueError(f"{ctx}.asns invalid: {asns!r}")
         _check_https_url(_require_nonempty_str(n, "official_url", ctx), f"{ctx}.official_url")
+
+    # Satellites
+    seen_sat_ids: set[str] = set()
+    for i, s in enumerate(satellites):
+        ctx = f"satellites[{i}]"
+        if not isinstance(s, dict):
+            raise ValueError(f"{ctx} must be an object")
+        sid = _require_nonempty_str(s, "id", ctx)
+        if not ID_RE.fullmatch(sid) or sid in seen_sat_ids:
+            raise ValueError(f"Invalid or duplicate satellite id {sid!r}")
+        seen_sat_ids.add(sid)
+        for k in ("name", "operator", "orbit_detail", "business_use_en", "business_use_fr"):
+            _require_nonempty_str(s, k, ctx)
+        if s.get("ownership") not in ALLOWED_SAT_OWNERSHIP:
+            raise ValueError(f"{ctx}.ownership invalid: {s.get('ownership')!r}")
+        if s.get("orbit") not in ALLOWED_SAT_ORBITS:
+            raise ValueError(f"{ctx}.orbit invalid: {s.get('orbit')!r}")
+        if s.get("mission_category") not in ALLOWED_SAT_MISSIONS:
+            raise ValueError(f"{ctx}.mission_category invalid: {s.get('mission_category')!r}")
+        if s.get("ised_status") not in ALLOWED_SAT_ISED:
+            raise ValueError(f"{ctx}.ised_status invalid: {s.get('ised_status')!r}")
+        if s.get("status") not in ALLOWED_SAT_STATUSES:
+            raise ValueError(f"{ctx}.status invalid: {s.get('status')!r}")
+        if not isinstance(s.get("arctic_capable"), bool):
+            raise ValueError(f"{ctx}.arctic_capable must be boolean")
+        bands = s.get("frequency_bands")
+        if not isinstance(bands, list) or not bands or not all(isinstance(b, str) and b.strip() for b in bands):
+            raise ValueError(f"{ctx}.frequency_bands must be a non-empty list of strings")
+        cov = s.get("coverage_regions")
+        if not isinstance(cov, list) or not cov or not all(p in CANONICAL_PT_CODES for p in cov):
+            raise ValueError(f"{ctx}.coverage_regions invalid: {cov!r}")
+        secs = s.get("canadian_sectors")
+        if not isinstance(secs, list) or not secs or not all(sc in CANONICAL_SECTOR_SLUGS for sc in secs):
+            raise ValueError(f"{ctx}.canadian_sectors invalid: {secs!r}")
+        partners = s.get("canadian_partners")
+        if not isinstance(partners, list) or not all(isinstance(p, str) and p.strip() for p in partners):
+            raise ValueError(f"{ctx}.canadian_partners must be a list of strings")
+        _check_https_url(_require_nonempty_str(s, "official_url", ctx), f"{ctx}.official_url")
 
     # Grid profiles (all 13 PT)
     seen_grid_pts: set[str] = set()
@@ -290,6 +366,7 @@ def validate_atlas_config(cfg: dict, raw_text: str) -> None:
         "facilities_total": len(facilities),
         "provinces_covered": len(fac_provs),
         "physical_networks_total": len(networks),
+        "satellites_total": len(satellites),
         "grid_profiles_total": len(grids),
         "corridors_total": len(corridors),
         "external_resources_total": len(resources),
@@ -308,7 +385,7 @@ def render_page(cfg: dict) -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>EyeEh — Canadian Physical Digital Infrastructure Atlas</title>
-  <meta name="description" content="Pan-Canadian atlas of data centres, carrier hotels, submarine cables, terrestrial and Arctic fibre backbones, NREN optical networks, satellite ground stations, provincial power grids, and open mapping resources.">
+  <meta name="description" content="Pan-Canadian atlas of data centres, carrier hotels, submarine cables, terrestrial and Arctic fibre backbones, NREN optical networks, Canadian and ISED-approved satellites, satellite ground stations, provincial power grids, and open mapping resources.">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="canonical" href="https://eyeeh.ca/atlas/">
   <meta property="og:site_name" content="EyeEh">
@@ -388,7 +465,7 @@ def render_page(cfg: dict) -> str:
           <a class="btn btn-small btn-secondary" href="/knowledge/telecom-msp/" data-i18n="btn_telecom_kb">Telecom &amp; MSP Guide</a>
         </div>
       </div>
-      <p class="sector-tagline" data-i18n="page_tagline">Structured inventory of Canadian data centres, carrier hotels, hyperscale campuses, submarine cables, terrestrial and Arctic fibre backbones, NREN optical networks, satellite ground stations, provincial power grids, and open mapping sources.</p>
+      <p class="sector-tagline" data-i18n="page_tagline">Structured inventory of Canadian data centres, carrier hotels, hyperscale campuses, submarine cables, terrestrial and Arctic fibre backbones, NREN optical networks, Canadian and ISED-approved satellites, satellite ground stations, provincial power grids, and open mapping sources.</p>
       <p class="kb-disclaimer-banner" data-i18n="atlas_disclaimer">Informational reference only. Capacities reflect disclosed operator specs, archived public sites, and official mapping portals; critical IT/UPS load is distinguished from raw utility feeds wherever disclosed. Verify live availability directly with operators and utilities.</p>
     </section>
 
@@ -402,6 +479,11 @@ def render_page(cfg: dict) -> str:
         <p id="atlas-kpi-networks" class="kb-stat-value">{int(summary["physical_networks_total"]):,}</p>
         <p class="kb-stat-label" data-i18n="kpi_networks">Physical Networks &amp; Cables</p>
         <p class="kb-stat-detail" data-i18n="kpi_networks_note">Subsea trunks, long-haul/Arctic fibre, NREN optical rings, satellite gateways &amp; IXPs</p>
+      </article>
+      <article class="kb-stat-card">
+        <p id="atlas-kpi-satellites" class="kb-stat-value">{int(summary["satellites_total"]):,}</p>
+        <p class="kb-stat-label" data-i18n="kpi_satellites">Satellites &amp; Constellations</p>
+        <p class="kb-stat-detail" data-i18n="kpi_satellites_note">Canadian sovereign, ISED-approved foreign &amp; PNT/weather systems</p>
       </article>
       <article class="kb-stat-card">
         <p id="atlas-kpi-grids" class="kb-stat-value">{int(summary["grid_profiles_total"]):,}</p>
@@ -430,6 +512,7 @@ def render_page(cfg: dict) -> str:
       <div id="atlas-tablist" class="atlas-tablist" role="tablist" aria-label="Atlas sections" data-i18n-aria="tabs_aria">
         <button type="button" id="tab-facilities" class="atlas-tab" role="tab" aria-selected="true" data-tab="facilities" data-i18n="tab_facilities">Facilities Directory</button>
         <button type="button" id="tab-networks" class="atlas-tab" role="tab" aria-selected="false" data-tab="networks" tabindex="-1" data-i18n="tab_networks">Physical Networks</button>
+        <button type="button" id="tab-satellites" class="atlas-tab" role="tab" aria-selected="false" data-tab="satellites" tabindex="-1" data-i18n="tab_satellites">Satellites</button>
         <button type="button" id="tab-energy_grid" class="atlas-tab" role="tab" aria-selected="false" data-tab="energy_grid" tabindex="-1" data-i18n="tab_energy_grid">Power Grids &amp; Policy</button>
         <button type="button" id="tab-corridors" class="atlas-tab" role="tab" aria-selected="false" data-tab="corridors" tabindex="-1" data-i18n="tab_corridors">Regional Corridors</button>
         <button type="button" id="tab-resources" class="atlas-tab" role="tab" aria-selected="false" data-tab="resources" tabindex="-1" data-i18n="tab_resources">External Resources</button>
@@ -445,6 +528,9 @@ def render_page(cfg: dict) -> str:
     </section>
     <section id="panel-networks" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-networks" hidden="until-found">
       <div id="panel-networks-inner" class="atlas-tabpanel-inner"></div>
+    </section>
+    <section id="panel-satellites" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-satellites" hidden="until-found">
+      <div id="panel-satellites-inner" class="atlas-tabpanel-inner"></div>
     </section>
     <section id="panel-energy_grid" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-energy_grid" hidden="until-found">
       <div id="panel-energy_grid-inner" class="atlas-tabpanel-inner"></div>

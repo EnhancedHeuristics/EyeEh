@@ -508,6 +508,35 @@
   color: var(--accent);
 }
 
+.atlas-pill--sovereign {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.atlas-pill--foreign {
+  background-color: var(--surface-subtle);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.atlas-pill--utility {
+  background-color: var(--banner-op-bg);
+  border-color: var(--banner-op-border);
+  color: var(--banner-op-fg);
+}
+
+.atlas-pill--arctic {
+  background-color: var(--banner-deg-bg);
+  border-color: var(--banner-deg-border);
+  color: var(--banner-deg-fg);
+}
+
+/* Allow 5 Atlas KPI cards to wrap cleanly without narrow columns */
+.kb-kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
+}
+
 /* Corridor KPI mini-grid */
 .atlas-corridor-metrics {
   display: grid;

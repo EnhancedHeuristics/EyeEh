@@ -22,10 +22,29 @@ class TestAtlasGenerator(unittest.TestCase):
         build_atlas.validate_atlas_config(cfg, raw_text)
 
         self.assertGreaterEqual(len(cfg["facilities"]), 120)
-        self.assertGreaterEqual(len(cfg["physical_networks"]), 40)
+        self.assertGreaterEqual(len(cfg["physical_networks"]), 48)
+        self.assertGreaterEqual(len(cfg["satellites"]), 34)
         self.assertEqual(len(cfg["grid_profiles"]), 13)
         self.assertGreaterEqual(len(cfg["corridors"]), 6)
-        self.assertGreaterEqual(len(cfg["external_resources"]), 30)
+        self.assertGreaterEqual(len(cfg["external_resources"]), 48)
+
+        # Ensure satellite ownership groups, orbits, and key Canadian/business systems exist
+        sats = cfg["satellites"]
+        self.assertEqual(
+            {s["ownership"] for s in sats},
+            {"canadian_sovereign", "foreign_ised_approved", "shared_public_utility"},
+        )
+        self.assertEqual({s["orbit"] for s in sats}, {"LEO", "MEO", "GEO"})
+        sat_by_id = {s["id"]: s for s in sats}
+        self.assertIn("225", sat_by_id["sat-telesat-lightspeed"]["name"])
+        self.assertIn("sat-csa-rcm", sat_by_id)
+        self.assertIn("sat-starlink", sat_by_id)
+        self.assertIn("sat-oneweb", sat_by_id)
+        self.assertIn("sat-gps-waas", sat_by_id)
+        res_by_id = {r["id"]: r for r in cfg["external_resources"]}
+        self.assertIn("res-ised-ca-satellites", res_by_id)
+        self.assertIn("res-ised-foreign-fss", res_by_id)
+        self.assertIn("res-ised-sms-search", res_by_id)
 
         # Ensure audited Richmond Hill / Markham / Toronto DC7 / Gatineau OT1 facts are accurate
         by_id = {f["id"]: f for f in cfg["facilities"]}

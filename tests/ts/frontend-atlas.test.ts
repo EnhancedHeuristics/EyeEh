@@ -17,17 +17,22 @@ type AtlasPure = {
     cat: string;
     status: string;
     caOnly: boolean;
+    own: string;
+    orbit: string;
+    arctic: boolean;
     view: string;
     q: string;
   };
   buildHash: (st: Record<string, unknown>) => string;
   filterFacilities: (list: Array<Record<string, unknown>>, opts?: Record<string, unknown>) => Array<Record<string, unknown>>;
   filterNetworks: (list: Array<Record<string, unknown>>, opts?: Record<string, unknown>) => Array<Record<string, unknown>>;
+  filterSatellites: (list: Array<Record<string, unknown>>, opts?: Record<string, unknown>) => Array<Record<string, unknown>>;
   filterResources: (list: Array<Record<string, unknown>>, opts?: Record<string, unknown>) => Array<Record<string, unknown>>;
   summarizeByProvince: (
     facs: Array<Record<string, unknown>>,
     nets: Array<Record<string, unknown>>,
-  ) => Record<string, { facilities: number; networks: number }>;
+    sats?: Array<Record<string, unknown>>,
+  ) => Record<string, { facilities: number; networks: number; satellites: number }>;
   I18N: Record<string, [string, string]>;
 };
 
@@ -121,7 +126,7 @@ describe("EyeEh /atlas/ frontend", () => {
     assert.equal(hostile.view, "table");
   });
 
-  it("filters facilities, networks, and resources and summarizes by province", () => {
+  it("filters facilities, networks, satellites, and resources and summarizes by province", () => {
     const api = loadPure();
     const facs = [
       { id: "f1", operator: "UDCS", name: "DC1", province: "ON", city: "Richmond Hill", metro: "GTA", address: "Barker", category: "wholesale_hyperscale", status: "operating", canadian_owned: true, power_note: "10 MW", cooling_energy: "Kyoto", highlights_en: "Lithium-ion", highlights_fr: "Lithium-ion", ixps: [], certifications: ["Tier IV"] },
@@ -130,6 +135,11 @@ describe("EyeEh /atlas/ frontend", () => {
     const nets = [
       { id: "n1", name: "MVFL", operator: "GNWT", category: "terrestrial_backbone", provinces: ["NT"], asns: [6058], status: "operating", capacity_or_scale: "1200 km", route_or_endpoints_en: "Wrigley-Inuvik", route_or_endpoints_fr: "Wrigley-Inuvik", resilience_role_en: "Arctic", resilience_role_fr: "Arctique" },
       { id: "n2", name: "EXA Express", operator: "EXA", category: "submarine_cable", provinces: ["NS"], asns: [], status: "operating", capacity_or_scale: "4600 km", route_or_endpoints_en: "Halifax-UK", route_or_endpoints_fr: "Halifax-RU", resilience_role_en: "Subsea", resilience_role_fr: "Sous-marin" },
+    ];
+    const sats = [
+      { id: "s1", name: "Telesat Lightspeed", operator: "Telesat", ownership: "canadian_sovereign", orbit: "LEO", orbit_detail: "Polar LEO", mission_category: "broadband_backhaul", ised_status: "canadian_licensed", frequency_bands: ["Ka-band", "Mil-Ka"], coverage_regions: ["ON", "NU"], arctic_capable: true, canadian_sectors: ["telecom-msp"], canadian_partners: ["MDA Space"], business_use_en: "Arctic SLA", business_use_fr: "SLA Arctique" },
+      { id: "s2", name: "Nimiq 6", operator: "Telesat", ownership: "canadian_sovereign", orbit: "GEO", orbit_detail: "91.1°W GEO", mission_category: "broadcast_dth", ised_status: "canadian_licensed", frequency_bands: ["Ku-band"], coverage_regions: ["ON"], arctic_capable: false, canadian_sectors: ["retail-hospitality"], canadian_partners: ["Bell TV"], business_use_en: "DTH TV", business_use_fr: "SRD TV" },
+      { id: "s3", name: "SES O3b", operator: "SES", ownership: "foreign_ised_approved", orbit: "MEO", orbit_detail: "8,062 km", mission_category: "broadband_backhaul", ised_status: "ised_approved_foreign", frequency_bands: ["Ka-band"], coverage_regions: ["BC"], arctic_capable: false, canadian_sectors: ["energy-utilities"], canadian_partners: ["Carriers"], business_use_en: "MEO trunk", business_use_fr: "Transport MEO" },
     ];
     const ress = [
       { id: "r1", category: "subsea_fibre_maps", name: "TeleGeography", organization: "TeleGeography", description_en: "Cables", description_fr: "Câbles", data_format: "JSON" },
@@ -140,13 +150,29 @@ describe("EyeEh /atlas/ frontend", () => {
     assert.equal(api.filterFacilities(facs, { pt: "AB", q: "YYCIX" }).length, 1);
     assert.equal(api.filterNetworks(nets, { q: "AS6058" }).length, 1);
     assert.equal(api.filterNetworks(nets, { cat: "submarine_cable", pt: "NS" }).length, 1);
+    assert.equal(api.filterSatellites(sats, { ownership: "canadian_sovereign", arcticOnly: true }).length, 1);
+    assert.equal(api.filterSatellites(sats, { orbit: "MEO", q: "Ka-band" }).length, 1);
+    assert.equal(api.filterSatellites(sats, { q: "Bell TV" }).length, 1);
+    assert.equal(api.filterSatellites(sats, { pt: "NU" }).length, 1);
     assert.equal(api.filterResources(ress, { cat: "grid_satellite_policy" }).length, 1);
 
-    const sum = api.summarizeByProvince(facs, nets);
+    const satHash = api.buildHash({ tab: "satellites", pt: "NU", own: "canadian_sovereign", orbit: "LEO", arctic: true, view: "cards", q: "Lightspeed" });
+    const parsedSat = api.parseHash(satHash);
+    assert.equal(parsedSat.tab, "satellites");
+    assert.equal(parsedSat.pt, "NU");
+    assert.equal(parsedSat.own, "canadian_sovereign");
+    assert.equal(parsedSat.orbit, "LEO");
+    assert.equal(parsedSat.arctic, true);
+    assert.equal(parsedSat.view, "cards");
+    assert.equal(parsedSat.q, "Lightspeed");
+
+    const sum = api.summarizeByProvince(facs, nets, sats);
     assert.equal(sum.ON.facilities, 1);
+    assert.equal(sum.ON.satellites, 2);
     assert.equal(sum.AB.facilities, 1);
     assert.equal(sum.NT.networks, 1);
     assert.equal(sum.NS.networks, 1);
+    assert.equal(sum.NU.satellites, 1);
   });
 
   it("maintains 100% data-i18n and data-i18n-aria key parity in site/atlas/index.html", () => {

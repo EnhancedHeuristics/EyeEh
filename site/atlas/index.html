@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>EyeEh — Canadian Physical Digital Infrastructure Atlas</title>
-  <meta name="description" content="Pan-Canadian atlas of data centres, carrier hotels, submarine cables, terrestrial and Arctic fibre backbones, NREN optical networks, satellite ground stations, provincial power grids, and open mapping resources.">
+  <meta name="description" content="Pan-Canadian atlas of data centres, carrier hotels, submarine cables, terrestrial and Arctic fibre backbones, NREN optical networks, Canadian and ISED-approved satellites, satellite ground stations, provincial power grids, and open mapping resources.">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="canonical" href="https://eyeeh.ca/atlas/">
   <meta property="og:site_name" content="EyeEh">
@@ -23,8 +23,8 @@
   <link rel="stylesheet" href="/assets/css/eyeeh.css?v=14">
   <link rel="stylesheet" href="/assets/css/editions.css?v=3">
   <link rel="stylesheet" href="/assets/css/knowledge.css?v=3">
-  <link rel="stylesheet" href="/assets/css/atlas.css?v=1">
-  <script src="/assets/js/atlas.js?v=1" defer></script>
+  <link rel="stylesheet" href="/assets/css/atlas.css?v=2">
+  <script src="/assets/js/atlas.js?v=2" defer></script>
 </head>
 <body>
   <a id="skip-link" href="#main-content" class="skip-link visually-hidden" data-i18n="skip_to_main">Skip to main content</a>
@@ -92,7 +92,7 @@
           <a class="btn btn-small btn-secondary" href="/knowledge/telecom-msp/" data-i18n="btn_telecom_kb">Telecom &amp; MSP Guide</a>
         </div>
       </div>
-      <p class="sector-tagline" data-i18n="page_tagline">Structured inventory of Canadian data centres, carrier hotels, hyperscale campuses, submarine cables, terrestrial and Arctic fibre backbones, NREN optical networks, satellite ground stations, provincial power grids, and open mapping sources.</p>
+      <p class="sector-tagline" data-i18n="page_tagline">Structured inventory of Canadian data centres, carrier hotels, hyperscale campuses, submarine cables, terrestrial and Arctic fibre backbones, NREN optical networks, Canadian and ISED-approved satellites, satellite ground stations, provincial power grids, and open mapping sources.</p>
       <p class="kb-disclaimer-banner" data-i18n="atlas_disclaimer">Informational reference only. Capacities reflect disclosed operator specs, archived public sites, and official mapping portals; critical IT/UPS load is distinguished from raw utility feeds wherever disclosed. Verify live availability directly with operators and utilities.</p>
     </section>
 
@@ -103,9 +103,14 @@
         <p class="kb-stat-detail" data-i18n="kpi_facilities_note">Carrier hotels, colocation, AI/HPC campuses &amp; public cloud regions across Canada</p>
       </article>
       <article class="kb-stat-card">
-        <p id="atlas-kpi-networks" class="kb-stat-value">47</p>
+        <p id="atlas-kpi-networks" class="kb-stat-value">48</p>
         <p class="kb-stat-label" data-i18n="kpi_networks">Physical Networks &amp; Cables</p>
         <p class="kb-stat-detail" data-i18n="kpi_networks_note">Subsea trunks, long-haul/Arctic fibre, NREN optical rings, satellite gateways &amp; IXPs</p>
+      </article>
+      <article class="kb-stat-card">
+        <p id="atlas-kpi-satellites" class="kb-stat-value">37</p>
+        <p class="kb-stat-label" data-i18n="kpi_satellites">Satellites &amp; Constellations</p>
+        <p class="kb-stat-detail" data-i18n="kpi_satellites_note">Canadian sovereign, ISED-approved foreign &amp; PNT/weather systems</p>
       </article>
       <article class="kb-stat-card">
         <p id="atlas-kpi-grids" class="kb-stat-value">13</p>
@@ -113,7 +118,7 @@
         <p class="kb-stat-detail" data-i18n="kpi_grids_note">All 13 provinces &amp; territories with clean-energy share, cooling &amp; 2026 policy context</p>
       </article>
       <article class="kb-stat-card">
-        <p id="atlas-kpi-resources" class="kb-stat-value">43</p>
+        <p id="atlas-kpi-resources" class="kb-stat-value">48</p>
         <p class="kb-stat-label" data-i18n="kpi_resources">External Data Sources</p>
         <p class="kb-stat-detail" data-i18n="kpi_resources_note">Open cable maps, PeeringDB, ISED/CRTC GIS portals, grid dashboards &amp; operators</p>
       </article>
@@ -134,6 +139,7 @@
       <div id="atlas-tablist" class="atlas-tablist" role="tablist" aria-label="Atlas sections" data-i18n-aria="tabs_aria">
         <button type="button" id="tab-facilities" class="atlas-tab" role="tab" aria-selected="true" data-tab="facilities" data-i18n="tab_facilities">Facilities Directory</button>
         <button type="button" id="tab-networks" class="atlas-tab" role="tab" aria-selected="false" data-tab="networks" tabindex="-1" data-i18n="tab_networks">Physical Networks</button>
+        <button type="button" id="tab-satellites" class="atlas-tab" role="tab" aria-selected="false" data-tab="satellites" tabindex="-1" data-i18n="tab_satellites">Satellites</button>
         <button type="button" id="tab-energy_grid" class="atlas-tab" role="tab" aria-selected="false" data-tab="energy_grid" tabindex="-1" data-i18n="tab_energy_grid">Power Grids &amp; Policy</button>
         <button type="button" id="tab-corridors" class="atlas-tab" role="tab" aria-selected="false" data-tab="corridors" tabindex="-1" data-i18n="tab_corridors">Regional Corridors</button>
         <button type="button" id="tab-resources" class="atlas-tab" role="tab" aria-selected="false" data-tab="resources" tabindex="-1" data-i18n="tab_resources">External Resources</button>
@@ -149,6 +155,9 @@
     </section>
     <section id="panel-networks" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-networks" hidden="until-found">
       <div id="panel-networks-inner" class="atlas-tabpanel-inner"></div>
+    </section>
+    <section id="panel-satellites" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-satellites" hidden="until-found">
+      <div id="panel-satellites-inner" class="atlas-tabpanel-inner"></div>
     </section>
     <section id="panel-energy_grid" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-energy_grid" hidden="until-found">
       <div id="panel-energy_grid-inner" class="atlas-tabpanel-inner"></div>

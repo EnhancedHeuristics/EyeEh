@@ -4,7 +4,7 @@
   var THEME_STORAGE_KEY = "eyeeh-theme";
   var LANG_STORAGE_KEY = "eyeeh-lang";
   var ATLAS_DATA_URL = "/assets/data/atlas.json";
-  var VALID_TABS = ["facilities", "networks", "energy_grid", "corridors", "resources"];
+  var VALID_TABS = ["facilities", "networks", "satellites", "energy_grid", "corridors", "resources"];
   var VALID_PTS = ["YT", "NT", "NU", "BC", "AB", "SK", "MB", "ON", "QC", "NL", "NB", "PE", "NS"];
 
   var PT_NAMES = {
@@ -45,6 +45,27 @@
     peering_routing_telemetry: ["Peering & BGP Telemetry", "Appairage et télémétrie BGP"],
     datacentre_directories: ["Data Centre Directories & Operators", "Répertoires et opérateurs"],
     grid_satellite_policy: ["Power Grids, Satellite & Policy", "Réseaux électriques, satellite et politiques"]
+  };
+
+  var SAT_OWNERSHIP_LABELS = {
+    canadian_sovereign: ["Canadian Sovereign", "Souverain canadien"],
+    foreign_ised_approved: ["Foreign (ISED / CA Use)", "Étranger (ISDE / Usage CA)"],
+    shared_public_utility: ["Shared Public Utility", "Service public partagé"]
+  };
+
+  var SAT_MISSION_LABELS = {
+    broadband_backhaul: ["Broadband & Backhaul", "Large bande et liaison"],
+    broadcast_dth: ["Broadcast / DTH TV", "Diffusion / SRD"],
+    mobile_iot_d2d: ["Mobile, IoT & D2D", "Mobile, IdO et D2D"],
+    earth_observation: ["Earth Observation / SAR", "Observation / SAR"],
+    pnt_weather_ssa: ["PNT, Weather & SSA", "PNT, météo et SSA"]
+  };
+
+  var SAT_ISED_LABELS = {
+    canadian_licensed: ["Canadian-Licensed", "Licence canadienne"],
+    ised_approved_foreign: ["ISED-Approved Foreign", "Étranger approuvé ISDE"],
+    regulatory_pipeline: ["Regulatory Pipeline", "En cours d'autorisation"],
+    open_global_signal: ["Open Global Signal", "Signal mondial ouvert"]
   };
 
   var STATUS_LABELS = {
@@ -88,8 +109,8 @@
     btn_live_network: ["Live BGP & DNS Health", "Santé BGP et DNS en direct"],
     btn_telecom_kb: ["Telecom & MSP Guide", "Guide télécoms et FGS"],
     page_tagline: [
-      "Structured inventory of Canadian data centres, carrier hotels, hyperscale campuses, submarine cables, terrestrial and Arctic fibre backbones, NREN optical networks, satellite ground stations, provincial power grids, and open mapping sources.",
-      "Inventaire structuré des centres de données, hôtels de télécoms, campus hyperscale, câbles sous-marins, dorsales optiques terrestres et arctiques, réseaux RNRE, stations satellites, réseaux électriques provinciaux et sources cartographiques ouvertes au Canada."
+      "Structured inventory of Canadian data centres, carrier hotels, hyperscale campuses, submarine cables, terrestrial and Arctic fibre backbones, NREN optical networks, Canadian and ISED-approved satellites, satellite ground stations, provincial power grids, and open mapping sources.",
+      "Inventaire structuré des centres de données, hôtels de télécoms, campus hyperscale, câbles sous-marins, dorsales optiques terrestres et arctiques, réseaux RNRE, satellites canadiens et approuvés par ISDE, stations satellites, réseaux électriques provinciaux et sources cartographiques ouvertes au Canada."
     ],
     atlas_disclaimer: [
       "Informational reference only. Capacities reflect disclosed operator specs, archived public sites, and official mapping portals; critical IT/UPS load is distinguished from raw utility feeds wherever disclosed. Verify live availability directly with operators and utilities.",
@@ -100,6 +121,8 @@
     kpi_facilities_note: ["Carrier hotels, colocation, AI/HPC campuses & public cloud regions across Canada", "Hôtels de télécoms, colocation, campus IA/CHP et régions infonuagiques"],
     kpi_networks: ["Physical Networks & Cables", "Réseaux physiques et câbles"],
     kpi_networks_note: ["Subsea trunks, long-haul/Arctic fibre, NREN optical rings, satellite gateways & IXPs", "Câbles sous-marins, fibre longue distance/arctique, RNRE, satellite et IXP"],
+    kpi_satellites: ["Satellites & Constellations", "Satellites et constellations"],
+    kpi_satellites_note: ["Canadian sovereign, ISED-approved foreign & PNT/weather systems", "Souverains canadiens, étrangers approuvés ISDE et systèmes PNT/météo"],
     kpi_grids: ["Jurisdictions & Power Grids", "Provinces et réseaux électriques"],
     kpi_grids_note: ["All 13 provinces & territories with clean-energy share, cooling & 2026 policy context", "Les 13 provinces et territoires avec part propre, refroidissement et contexte 2026"],
     kpi_resources: ["External Data Sources", "Sources externes"],
@@ -111,6 +134,7 @@
     tabs_aria: ["Atlas sections", "Sections de l'atlas"],
     tab_facilities: ["Facilities Directory", "Répertoire des installations"],
     tab_networks: ["Physical Networks", "Réseaux physiques"],
+    tab_satellites: ["Satellites", "Satellites"],
     tab_energy_grid: ["Power Grids & Policy", "Réseaux électriques et politiques"],
     tab_corridors: ["Regional Corridors", "Corridors régionaux"],
     tab_resources: ["External Resources", "Ressources externes"],
@@ -218,12 +242,16 @@
     var tab = String(params.get("tab") || "facilities").toLowerCase();
     var pt = String(params.get("pt") || "ALL").toUpperCase();
     var view = String(params.get("view") || "table").toLowerCase();
+    var orbit = String(params.get("orbit") || "all").toUpperCase();
     return {
       tab: VALID_TABS.indexOf(tab) !== -1 ? tab : "facilities",
       pt: VALID_PTS.indexOf(pt) !== -1 ? pt : "ALL",
       cat: String(params.get("cat") || "all").toLowerCase(),
       status: String(params.get("status") || "all").toLowerCase(),
       caOnly: params.get("ca") === "1",
+      own: String(params.get("own") || "all").toLowerCase(),
+      orbit: (orbit === "LEO" || orbit === "MEO" || orbit === "GEO") ? orbit : "all",
+      arctic: params.get("arctic") === "1",
       view: view === "cards" ? "cards" : "table",
       q: String(params.get("q") || "").slice(0, 120)
     };
@@ -237,6 +265,9 @@
     if (st.cat && st.cat !== "all") params.set("cat", st.cat);
     if (st.status && st.status !== "all") params.set("status", st.status);
     if (st.caOnly) params.set("ca", "1");
+    if (st.own && st.own !== "all") params.set("own", st.own);
+    if (st.orbit && (st.orbit === "LEO" || st.orbit === "MEO" || st.orbit === "GEO")) params.set("orbit", st.orbit);
+    if (st.arctic) params.set("arctic", "1");
     if (st.view === "cards") params.set("view", "cards");
     if (st.q && String(st.q).trim()) params.set("q", String(st.q).trim().slice(0, 120));
     return "#" + params.toString();
@@ -301,10 +332,37 @@
     });
   }
 
-  function summarizeByProvince(facilities, networks) {
+  function filterSatellites(list, opts) {
+    var arr = Array.isArray(list) ? list : [];
+    var o = opts || {};
+    var pt = o.pt || "ALL";
+    var own = o.ownership || "all";
+    var orbit = o.orbit || "all";
+    var mission = o.mission || "all";
+    var arcticOnly = Boolean(o.arcticOnly);
+    var q = String(o.q || "").trim().toLowerCase();
+    return arr.filter(function (s) {
+      if (pt !== "ALL" && (!Array.isArray(s.coverage_regions) || s.coverage_regions.indexOf(pt) === -1)) return false;
+      if (own !== "all" && s.ownership !== own) return false;
+      if (orbit !== "all" && s.orbit !== orbit) return false;
+      if (mission !== "all" && s.mission_category !== mission) return false;
+      if (arcticOnly && !s.arctic_capable) return false;
+      if (!q) return true;
+      var hay = [
+        s.name, s.operator, s.orbit, s.orbit_detail, s.mission_category, s.ised_status,
+        s.business_use_en, s.business_use_fr,
+        (s.frequency_bands || []).join(" "),
+        (s.canadian_sectors || []).join(" "),
+        (s.canadian_partners || []).join(" ")
+      ].join(" ").toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+  }
+
+  function summarizeByProvince(facilities, networks, satellites) {
     var map = {};
     VALID_PTS.forEach(function (pt) {
-      map[pt] = { facilities: 0, networks: 0 };
+      map[pt] = { facilities: 0, networks: 0, satellites: 0 };
     });
     (Array.isArray(facilities) ? facilities : []).forEach(function (f) {
       if (map[f.province]) map[f.province].facilities += 1;
@@ -312,6 +370,11 @@
     (Array.isArray(networks) ? networks : []).forEach(function (n) {
       (Array.isArray(n.provinces) ? n.provinces : []).forEach(function (pt) {
         if (map[pt]) map[pt].networks += 1;
+      });
+    });
+    (Array.isArray(satellites) ? satellites : []).forEach(function (s) {
+      (Array.isArray(s.coverage_regions) ? s.coverage_regions : []).forEach(function (pt) {
+        if (map[pt]) map[pt].satellites += 1;
       });
     });
     return map;
@@ -325,6 +388,7 @@
     buildHash: buildHash,
     filterFacilities: filterFacilities,
     filterNetworks: filterNetworks,
+    filterSatellites: filterSatellites,
     filterResources: filterResources,
     summarizeByProvince: summarizeByProvince,
     I18N: I18N
@@ -347,6 +411,12 @@
     netCat: "all",
     netStatus: "all",
     netQuery: "",
+    satOwn: "all",
+    satOrbit: "all",
+    satMission: "all",
+    satArctic: false,
+    satView: "table",
+    satQuery: "",
     resCat: "all",
     resQuery: "",
     data: null
@@ -422,16 +492,20 @@
   }
 
   function syncHash() {
-    var cat = state.tab === "facilities" ? state.facCat : (state.tab === "networks" ? state.netCat : (state.tab === "resources" ? state.resCat : "all"));
+    var cat = state.tab === "facilities" ? state.facCat : (state.tab === "networks" ? state.netCat : (state.tab === "satellites" ? state.satMission : (state.tab === "resources" ? state.resCat : "all")));
     var status = state.tab === "facilities" ? state.facStatus : (state.tab === "networks" ? state.netStatus : "all");
-    var q = state.tab === "facilities" ? state.facQuery : (state.tab === "networks" ? state.netQuery : (state.tab === "resources" ? state.resQuery : ""));
+    var q = state.tab === "facilities" ? state.facQuery : (state.tab === "networks" ? state.netQuery : (state.tab === "satellites" ? state.satQuery : (state.tab === "resources" ? state.resQuery : "")));
+    var view = state.tab === "facilities" ? state.facView : (state.tab === "satellites" ? state.satView : "table");
     var next = buildHash({
       tab: state.tab,
       pt: state.pt,
       cat: cat,
       status: status,
       caOnly: state.tab === "facilities" && state.facCaOnly,
-      view: state.tab === "facilities" ? state.facView : "table",
+      own: state.tab === "satellites" ? state.satOwn : "all",
+      orbit: state.tab === "satellites" ? state.satOrbit : "all",
+      arctic: state.tab === "satellites" && state.satArctic,
+      view: view,
       q: q
     });
     if (window.location.hash !== next) {
@@ -508,20 +582,20 @@
     var clearBtn = document.getElementById("atlas-clear-pt-btn");
     if (!wrap || !state.data) return;
     clearNode(wrap);
-    var counts = summarizeByProvince(state.data.facilities, state.data.physical_networks);
+    var counts = summarizeByProvince(state.data.facilities, state.data.physical_networks, state.data.satellites);
     VALID_PTS.forEach(function (pt) {
-      var c = counts[pt] || { facilities: 0, networks: 0 };
+      var c = counts[pt] || { facilities: 0, networks: 0, satellites: 0 };
       var ptName = labelPair(PT_NAMES, pt);
       var btn = el("button", {
         type: "button",
         class: "atlas-pt-tile atlas-pt--" + pt,
         "data-pt": pt,
         "aria-pressed": state.pt === pt ? "true" : "false",
-        "aria-label": ptName + ": " + c.facilities + " " + t("facilities", "installations") + ", " + c.networks + " " + t("networks", "réseaux")
+        "aria-label": ptName + ": " + c.facilities + " " + t("facilities", "installations") + ", " + c.networks + " " + t("networks", "réseaux") + ", " + c.satellites + " " + t("satellites", "satellites")
       }, [
         el("span", { class: "atlas-pt-code" }, pt),
         el("span", { class: "atlas-pt-name" }, ptName),
-        el("span", { class: "atlas-pt-counts" }, c.facilities + "F · " + c.networks + "N")
+        el("span", { class: "atlas-pt-counts" }, c.facilities + "F · " + c.networks + "N · " + c.satellites + "S")
       ]);
       btn.addEventListener("click", function () {
         state.pt = state.pt === pt ? "ALL" : pt;
@@ -1101,10 +1175,272 @@
     host.appendChild(grid);
   }
 
+  function ownershipPillClass(own) {
+    if (own === "canadian_sovereign") return "atlas-pill atlas-pill--sovereign";
+    if (own === "shared_public_utility") return "atlas-pill atlas-pill--utility";
+    return "atlas-pill atlas-pill--foreign";
+  }
+
+  function openSatellite(s) {
+    openDetailDialog(s.name, [
+      [t("Operator", "Opérateur"), s.operator],
+      [t("Ownership", "Propriété"), labelPair(SAT_OWNERSHIP_LABELS, s.ownership)],
+      [t("ISED / Regulatory Status", "Statut ISDE / réglementaire"), labelPair(SAT_ISED_LABELS, s.ised_status)],
+      [t("Orbit & Slot", "Orbite et position"), s.orbit + " — " + s.orbit_detail],
+      [t("Mission Category", "Mission"), labelPair(SAT_MISSION_LABELS, s.mission_category)],
+      [t("Frequency Bands", "Bandes de fréquences"), (s.frequency_bands || []).join(", ")],
+      [t("Arctic Coverage (65°N+)", "Couverture arctique (65°N+)"), s.arctic_capable ? t("Yes — reliable Arctic coverage", "Oui — couverture arctique fiable") : t("No / southern-focused", "Non / axé au sud")],
+      [t("Canadian Coverage", "Couverture canadienne"), (s.coverage_regions || []).join(", ")],
+      [t("Status", "Statut"), labelPair(STATUS_LABELS, s.status)],
+      [t("Canadian Sectors", "Secteurs canadiens"), (s.canadian_sectors || []).join(", ")],
+      [t("Canadian Partners / Users", "Partenaires / utilisateurs CA"), (s.canadian_partners || []).join(", ") || "—"],
+      [t("Business Use Case", "Usage commercial"), isFr() ? s.business_use_fr : s.business_use_en]
+    ], s.official_url, t("Official Satellite / Operator Source", "Source officielle du satellite / opérateur"));
+  }
+
+  function renderSatellites() {
+    var inner = document.getElementById("panel-satellites-inner");
+    if (!inner || !state.data) return;
+    clearNode(inner);
+
+    var searchId = "atlas-sat-search";
+    var searchInput = el("input", {
+      id: searchId,
+      type: "search",
+      value: state.satQuery,
+      placeholder: t("Telesat, Anik, Starlink, OneWeb, Ka-band, SAR, Bell...", "Telesat, Anik, Starlink, OneWeb, bande Ka, SAR, Bell...")
+    });
+    searchInput.addEventListener("input", function () {
+      state.satQuery = searchInput.value;
+      syncHash();
+      renderSatellitesList(listHost);
+    });
+
+    var ownSel = el("select", { id: "atlas-sat-own" }, [
+      el("option", { value: "all", selected: state.satOwn === "all" }, t("All ownership types", "Tous les types de propriété"))
+    ].concat(Object.keys(SAT_OWNERSHIP_LABELS).map(function (k) {
+      return el("option", { value: k, selected: state.satOwn === k }, labelPair(SAT_OWNERSHIP_LABELS, k));
+    })));
+    ownSel.addEventListener("change", function () {
+      state.satOwn = ownSel.value;
+      syncHash();
+      renderSatellitesList(listHost);
+    });
+
+    var orbitSel = el("select", { id: "atlas-sat-orbit" }, [
+      el("option", { value: "all", selected: state.satOrbit === "all" }, t("All orbits", "Toutes les orbites")),
+      el("option", { value: "LEO", selected: state.satOrbit === "LEO" }, "LEO"),
+      el("option", { value: "MEO", selected: state.satOrbit === "MEO" }, "MEO"),
+      el("option", { value: "GEO", selected: state.satOrbit === "GEO" }, "GEO")
+    ]);
+    orbitSel.addEventListener("change", function () {
+      state.satOrbit = orbitSel.value;
+      syncHash();
+      renderSatellitesList(listHost);
+    });
+
+    var missionSel = el("select", { id: "atlas-sat-mission" }, [
+      el("option", { value: "all", selected: state.satMission === "all" }, t("All missions", "Toutes les missions"))
+    ].concat(Object.keys(SAT_MISSION_LABELS).map(function (k) {
+      return el("option", { value: k, selected: state.satMission === k }, labelPair(SAT_MISSION_LABELS, k));
+    })));
+    missionSel.addEventListener("change", function () {
+      state.satMission = missionSel.value;
+      syncHash();
+      renderSatellitesList(listHost);
+    });
+
+    var arcticCheck = el("input", { id: "atlas-sat-arctic", type: "checkbox", checked: state.satArctic });
+    arcticCheck.addEventListener("change", function () {
+      state.satArctic = arcticCheck.checked;
+      syncHash();
+      renderSatellitesList(listHost);
+    });
+
+    inner.appendChild(el("div", { class: "atlas-controls" }, [
+      el("div", { class: "atlas-field atlas-field--search" }, [
+        el("label", { for: searchId }, t("Search satellites", "Rechercher des satellites")),
+        searchInput
+      ]),
+      el("div", { class: "atlas-field" }, [
+        el("label", { for: "atlas-sat-own" }, t("Ownership", "Propriété")),
+        ownSel
+      ]),
+      el("div", { class: "atlas-field" }, [
+        el("label", { for: "atlas-sat-orbit" }, t("Orbit", "Orbite")),
+        orbitSel
+      ]),
+      el("div", { class: "atlas-field" }, [
+        el("label", { for: "atlas-sat-mission" }, t("Mission", "Mission")),
+        missionSel
+      ]),
+      el("label", { class: "atlas-check", for: "atlas-sat-arctic" }, [
+        arcticCheck,
+        el("span", null, t("Arctic 65°N+ capable", "Arctique 65°N+"))
+      ])
+    ]));
+
+    var countEl = el("p", { class: "results-count", id: "atlas-sat-count", "aria-live": "polite" });
+    var tableBtn = el("button", { type: "button", class: "view-btn", "aria-pressed": state.satView === "table" ? "true" : "false" }, t("Table", "Tableau"));
+    var cardsBtn = el("button", { type: "button", class: "view-btn", "aria-pressed": state.satView === "cards" ? "true" : "false" }, t("Cards", "Cartes"));
+    tableBtn.addEventListener("click", function () {
+      state.satView = "table";
+      tableBtn.setAttribute("aria-pressed", "true");
+      cardsBtn.setAttribute("aria-pressed", "false");
+      syncHash();
+      renderSatellitesList(listHost);
+    });
+    cardsBtn.addEventListener("click", function () {
+      state.satView = "cards";
+      cardsBtn.setAttribute("aria-pressed", "true");
+      tableBtn.setAttribute("aria-pressed", "false");
+      syncHash();
+      renderSatellitesList(listHost);
+    });
+
+    var csvBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Export CSV", "Exporter CSV"));
+    csvBtn.addEventListener("click", function () {
+      var rows = filterSatellites(state.data.satellites, {
+        pt: state.pt, ownership: state.satOwn, orbit: state.satOrbit, mission: state.satMission, arcticOnly: state.satArctic, q: state.satQuery
+      });
+      var hdr = ["id", "name", "operator", "ownership", "orbit", "orbit_detail", "mission_category", "frequency_bands", "ised_status", "status", "arctic_capable", "coverage_regions", "canadian_partners", "official_url"];
+      var lines = [hdr.map(csvCell).join(",")];
+      rows.forEach(function (s) {
+        lines.push([
+          s.id, s.name, s.operator, s.ownership, s.orbit, s.orbit_detail, s.mission_category,
+          (s.frequency_bands || []).join("; "), s.ised_status, s.status, s.arctic_capable ? "true" : "false",
+          (s.coverage_regions || []).join("; "), (s.canadian_partners || []).join("; "),
+          safeHttpsUrl(s.official_url) || ""
+        ].map(csvCell).join(","));
+      });
+      downloadFile("eyeeh-ca-satellites.csv", lines.join("\n") + "\n", "text/csv;charset=utf-8");
+    });
+
+    var jsonBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Export JSON", "Exporter JSON"));
+    jsonBtn.addEventListener("click", function () {
+      var rows = filterSatellites(state.data.satellites, {
+        pt: state.pt, ownership: state.satOwn, orbit: state.satOrbit, mission: state.satMission, arcticOnly: state.satArctic, q: state.satQuery
+      });
+      downloadFile("eyeeh-ca-satellites.json", JSON.stringify(rows, null, 2) + "\n", "application/json;charset=utf-8");
+    });
+
+    inner.appendChild(el("div", { class: "atlas-results-bar" }, [
+      countEl,
+      el("div", { class: "atlas-actions" }, [
+        el("div", { class: "segmented", role: "group", "aria-label": t("View mode", "Mode d'affichage") }, [tableBtn, cardsBtn]),
+        csvBtn,
+        jsonBtn
+      ])
+    ]));
+
+    var listHost = el("div", { id: "atlas-sat-list" });
+    inner.appendChild(listHost);
+    renderSatellitesList(listHost);
+  }
+
+  function renderSatellitesList(host) {
+    if (!host || !state.data) return;
+    clearNode(host);
+    var all = state.data.satellites || [];
+    var rows = filterSatellites(all, {
+      pt: state.pt, ownership: state.satOwn, orbit: state.satOrbit, mission: state.satMission, arcticOnly: state.satArctic, q: state.satQuery
+    });
+    var countEl = document.getElementById("atlas-sat-count");
+    if (countEl) {
+      countEl.textContent = t(
+        "Showing " + rows.length + " of " + all.length + " satellites & constellations",
+        "Affichage de " + rows.length + " sur " + all.length + " satellites et constellations"
+      );
+    }
+    if (!rows.length) {
+      host.appendChild(el("p", { class: "atlas-empty" }, t("No satellites match the active filters.", "Aucun satellite ne correspond aux filtres actifs.")));
+      return;
+    }
+
+    if (state.satView === "cards") {
+      var grid = el("div", { class: "atlas-card-grid" });
+      rows.forEach(function (s) {
+        var badges = [
+          el("li", { class: ownershipPillClass(s.ownership) }, labelPair(SAT_OWNERSHIP_LABELS, s.ownership)),
+          el("li", { class: "atlas-pill" }, s.orbit),
+          el("li", { class: "atlas-pill atlas-pill--" + s.status }, labelPair(STATUS_LABELS, s.status))
+        ];
+        if (s.arctic_capable) {
+          badges.push(el("li", { class: "atlas-pill atlas-pill--arctic" }, t("Arctic 65°N+", "Arctique 65°N+")));
+        }
+        var detBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Details", "Détails"));
+        detBtn.addEventListener("click", function () { openSatellite(s); });
+        var safe = safeHttpsUrl(s.official_url);
+        grid.appendChild(el("article", { class: "atlas-card" }, [
+          el("div", { class: "atlas-card-head" }, el("h3", { class: "atlas-card-title" }, s.name)),
+          el("p", { class: "atlas-card-meta" }, s.operator + " · " + s.orbit_detail),
+          el("p", { class: "atlas-card-body" }, isFr() ? s.business_use_fr : s.business_use_en),
+          el("p", { class: "atlas-card-meta" }, labelPair(SAT_MISSION_LABELS, s.mission_category) + " · " + (s.frequency_bands || []).join(", ")),
+          el("ul", { class: "atlas-badges" }, badges),
+          el("div", { class: "atlas-card-foot" }, [
+            detBtn,
+            safe ? el("a", { href: safe, target: "_blank", rel: "noopener noreferrer", class: "btn-link" }, t("Official", "Officiel")) : null
+          ])
+        ]));
+      });
+      host.appendChild(grid);
+      return;
+    }
+
+    var captionId = "atlas-sat-caption";
+    var tbody = el("tbody");
+    rows.forEach(function (s) {
+      var btn = el("button", { type: "button", class: "atlas-row-btn" }, s.name);
+      btn.addEventListener("click", function () { openSatellite(s); });
+      var safe = safeHttpsUrl(s.official_url);
+      tbody.appendChild(el("tr", null, [
+        el("th", { scope: "row" }, [
+          btn,
+          el("span", { class: "atlas-subtext" }, s.operator)
+        ]),
+        el("td", { "data-label": t("Ownership / ISED", "Propriété / ISDE") }, [
+          el("span", { class: ownershipPillClass(s.ownership) }, labelPair(SAT_OWNERSHIP_LABELS, s.ownership)),
+          el("span", { class: "atlas-subtext" }, labelPair(SAT_ISED_LABELS, s.ised_status))
+        ]),
+        el("td", { "data-label": t("Orbit & Slot", "Orbite et position") }, [
+          s.orbit,
+          el("span", { class: "atlas-subtext" }, s.orbit_detail)
+        ]),
+        el("td", { "data-label": t("Mission & Bands", "Mission et bandes") }, [
+          labelPair(SAT_MISSION_LABELS, s.mission_category),
+          el("span", { class: "atlas-subtext" }, (s.frequency_bands || []).join(", "))
+        ]),
+        el("td", { "data-label": t("Arctic", "Arctique") }, s.arctic_capable ? el("span", { class: "atlas-pill atlas-pill--arctic" }, t("65°N+ Yes", "65°N+ Oui")) : "—"),
+        el("td", { "data-label": t("Status", "Statut") }, el("span", { class: "atlas-pill atlas-pill--" + s.status }, labelPair(STATUS_LABELS, s.status))),
+        el("td", { "data-label": t("Source", "Source") }, safe ? el("a", { href: safe, target: "_blank", rel: "noopener noreferrer" }, t("Official", "Officiel")) : "—")
+      ]));
+    });
+
+    host.appendChild(el("div", {
+      class: "atlas-table-wrap",
+      tabindex: "0",
+      role: "region",
+      "aria-labelledby": captionId
+    }, el("table", { class: "atlas-table" }, [
+      el("caption", { id: captionId }, t("Canadian Sovereign, ISED-Approved Foreign & Shared Public Utility Satellites", "Satellites souverains canadiens, étrangers approuvés ISDE et services publics partagés")),
+      el("thead", null, el("tr", null, [
+        el("th", { scope: "col" }, t("Satellite / Operator", "Satellite / Opérateur")),
+        el("th", { scope: "col" }, t("Ownership / ISED", "Propriété / ISDE")),
+        el("th", { scope: "col" }, t("Orbit & Slot", "Orbite et position")),
+        el("th", { scope: "col" }, t("Mission & Bands", "Mission et bandes")),
+        el("th", { scope: "col" }, t("Arctic", "Arctique")),
+        el("th", { scope: "col" }, t("Status", "Statut")),
+        el("th", { scope: "col" }, t("Source", "Source"))
+      ])),
+      tbody
+    ])));
+  }
+
   function renderAll() {
     renderCartogram();
     renderFacilities();
     renderNetworks();
+    renderSatellites();
     renderGrids();
     renderCorridors();
     renderResources();
@@ -1190,7 +1526,7 @@
       if (ev.key !== "/" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       var tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : "";
       if (tag === "input" || tag === "textarea" || tag === "select") return;
-      var targetId = state.tab === "facilities" ? "atlas-fac-search" : (state.tab === "networks" ? "atlas-net-search" : (state.tab === "resources" ? "atlas-res-search" : ""));
+      var targetId = state.tab === "facilities" ? "atlas-fac-search" : (state.tab === "networks" ? "atlas-net-search" : (state.tab === "satellites" ? "atlas-sat-search" : (state.tab === "resources" ? "atlas-res-search" : "")));
       if (!targetId) return;
       var inp = document.getElementById(targetId);
       if (inp) {
@@ -1221,6 +1557,13 @@
       state.netCat = initial.cat;
       state.netStatus = initial.status;
       state.netQuery = initial.q;
+    } else if (initial.tab === "satellites") {
+      state.satMission = initial.cat;
+      state.satOwn = initial.own;
+      state.satOrbit = initial.orbit;
+      state.satArctic = initial.arctic;
+      state.satView = initial.view;
+      state.satQuery = initial.q;
     } else if (initial.tab === "resources") {
       state.resCat = initial.cat;
       state.resQuery = initial.q;
