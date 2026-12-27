@@ -1,17 +1,21 @@
 /**
  * Expanded real-time Canadian & global data leak, ransomware, breach & cyber advisory aggregator.
  *
- * 10 structured public sources:
+ * 14 structured public sources:
  *  1. cccs_alerts      - cyber.gc.ca RSS (60m, federal cyber advisory)
- *  2. oipc_ab          - oipc.ab.ca RSS (60m, Alberta PIPA regulator notice)
- *  3. hibp_ca          - haveibeenpwned.com /api/v3/breaches (6h, CC BY 4.0, Canadian entities)
- *  4. ransomfeed_ca    - api.ransomfeed.it/country/Canada (2h, JSON ransomware victim claims)
- *  5. ransomware_live  - api.ransomware.live /v2/recentvictims (60m, JSON unverified threat-actor claims, Canada)
- *  6. ransomlook_leaks - ransomlook.io /api/leaks/leaks (6h, CIRCL indexed data leak archives)
- *  7. xposedornot_ca   - api.xposedornot.com/v1/breaches (6h, JSON breach disclosures, Canada)
- *  8. databreaches     - databreaches.net RSS (60m, breach disclosures)
- *  9. therecord        - therecord.media RSS (60m, breach/cyberattack news)
- * 10. cisa_kev         - cisa.gov KEV JSON (6h, top 15 newest actively exploited CVEs)
+ *  2. opc_ca           - priv.gc.ca RSS (6h, federal privacy regulator notice)
+ *  3. oipc_ab          - oipc.ab.ca RSS (60m, Alberta PIPA regulator notice)
+ *  4. hibp_ca          - haveibeenpwned.com /api/v3/breaches (6h, CC BY 4.0, Canadian entities)
+ *  5. ransomfeed_ca    - api.ransomfeed.it/country/Canada (2h, JSON ransomware victim claims)
+ *  6. ransomware_live  - api.ransomware.live /v2/recentvictims (60m, JSON unverified threat-actor claims, Canada)
+ *  7. ransomlook_leaks - ransomlook.io /api/leaks/leaks (6h, CIRCL indexed data leak archives)
+ *  8. xposedornot_ca   - api.xposedornot.com/v1/breaches (6h, JSON breach disclosures, Canada)
+ *  9. databreaches     - databreaches.net RSS (60m, breach disclosures)
+ * 10. therecord        - therecord.media RSS (60m, breach/cyberattack news)
+ * 11. globalnews_ca    - globalnews.ca/canada/feed/ RSS (60m, Canadian breach reporting)
+ * 12. ctvnews_ca       - ctvnews.ca Canada RSS (60m, Canadian breach reporting)
+ * 13. mobilesyrup      - mobilesyrup.com/feed/ RSS (60m, Canadian telecom & tech breach reporting)
+ * 14. cisa_kev         - cisa.gov KEV JSON (6h, top 15 newest actively exploited CVEs)
  */
 
 import {
@@ -48,6 +52,16 @@ export const BREACH_SOURCES = [
     license: "Open Government Licence — Canada",
     cadence_ms: 60 * 60_000,
     allowed_hosts: ["www.cyber.gc.ca", "cyber.gc.ca"],
+  },
+  {
+    key: "opc_ca",
+    source: "opc_ca",
+    name: "OPC Canada (Privacy Commissioner)",
+    url: "https://www.priv.gc.ca/en/rss/news/",
+    homepage: "https://www.priv.gc.ca/en/opc-news/news-and-announcements/",
+    license: "Open Government Licence — Canada",
+    cadence_ms: 6 * 60 * 60_000,
+    allowed_hosts: ["www.priv.gc.ca", "priv.gc.ca"],
   },
   {
     key: "oipc_ab",
@@ -130,6 +144,36 @@ export const BREACH_SOURCES = [
     allowed_hosts: ["therecord.media", "www.therecord.media"],
   },
   {
+    key: "globalnews_ca",
+    source: "globalnews_ca",
+    name: "Global News Canada",
+    url: "https://globalnews.ca/canada/feed/",
+    homepage: "https://globalnews.ca/canada/",
+    license: "Canadian news reporting (headline & link attribution)",
+    cadence_ms: 60 * 60_000,
+    allowed_hosts: ["globalnews.ca", "www.globalnews.ca"],
+  },
+  {
+    key: "ctvnews_ca",
+    source: "ctvnews_ca",
+    name: "CTV News Canada",
+    url: "https://www.ctvnews.ca/arc/outboundfeeds/rss/category/canada/",
+    homepage: "https://www.ctvnews.ca/canada/",
+    license: "Canadian news reporting (headline & link attribution)",
+    cadence_ms: 60 * 60_000,
+    allowed_hosts: ["www.ctvnews.ca", "ctvnews.ca"],
+  },
+  {
+    key: "mobilesyrup",
+    source: "mobilesyrup",
+    name: "MobileSyrup",
+    url: "https://mobilesyrup.com/feed/",
+    homepage: "https://mobilesyrup.com/",
+    license: "Canadian telecom & tech reporting (headline & link attribution)",
+    cadence_ms: 60 * 60_000,
+    allowed_hosts: ["mobilesyrup.com", "www.mobilesyrup.com"],
+  },
+  {
     key: "cisa_kev",
     source: "cisa_kev",
     name: "CISA Known Exploited Vulnerabilities (KEV)",
@@ -141,8 +185,24 @@ export const BREACH_SOURCES = [
   },
 ] as const;
 
+type BreachSourceDef = (typeof BREACH_SOURCES)[number];
+type BreachSourceKey = BreachSourceDef["key"];
+
+function sourceByKey<K extends BreachSourceKey>(key: K): Extract<BreachSourceDef, { key: K }> {
+  const found = BREACH_SOURCES.find((src) => src.key === key);
+  if (!found) {
+    throw new Error(`Unknown breach source key: ${key}`);
+  }
+  return found as Extract<BreachSourceDef, { key: K }>;
+}
+
 const OIPC_BREACH_RE = /breach|cyber|ransomware|leak|unauthorized|compromise|privacy incident/i;
-const NEWS_BREACH_RE = /breach|ransomware|cyberattack|leak|data theft|exposes|exposed|hacked|stolen|compromis/i;
+const OPC_BREACH_RE =
+  /\b(?:breach|cyber[-\s]?attack|cyber\s?security|ransomware|hacked|unauthorized\s+access|data\s+leak|compromis)\b/i;
+const NEWS_BREACH_RE =
+  /breach|ransomware|cyber[-\s]?attack|cyber\s?security\s+incident|cyber[-\s]?incident|unauthorized\s+access|leak|data theft|exposes|exposed|hacked|stolen|compromis/i;
+const CANADIAN_NEWS_BREACH_RE =
+  /\b(?:(?:data|privacy|security|customer)\s+breach(?:es|ed)?|cyber[-\s]?attack(?:s|ed)?|cyber\s?security\s+incident|cyber[-\s]?incident|ransomware|data\s+leak(?:s|ed)?|data\s+theft|unauthorized\s+access|credential\s+stuffing|hacked|hackers?\b.{0,50}\b(?:data|customer|system|access|stole|stolen|breach|attack|account)|(?:customer|personal)\s+(?:data|info(?:rmation)?|details|records).{0,45}\b(?:exposed|accessed|stolen|compromised|leaked|breached))\b/i;
 const PLACEHOLDER_VICTIM_RE = /^Company\s*#\d+$/i;
 const CRITICAL_SECTOR_RE = /health|hospital|government|administration|utility|energy|bank|financ/i;
 const CA_DOMAIN_RE = /(?:^|\.)[a-z0-9-]+\.ca$/i;
@@ -151,7 +211,7 @@ const HOSTNAME_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/i;
 const CVE_ID_RE = /^CVE-\d{4}-\d{4,}$/i;
 
 const CANADIAN_ENTITY_RE =
-  /\b(canada|canadian|albertan?s?|ontario|quebec|québec|alberta|british columbia|manitoba|saskatchewan|nova scotia|new brunswick|newfoundland|prince edward island|yukon|nunavut|toronto|montreal|montréal|vancouver|ottawa|calgary|edmonton|winnipeg|halifax|desjardins|lifelabs|sobeys|loblaws|london drugs|canadian ?tire|canada ?goose|canada ?life|golf ?canada|indigo books|sun ?life|manulife|westjet|air ?canada|bell (?:canada|mts|media|mobility|aliant)|rogers (?:communications|wireless|media|bank)|rogers\.com|telus|canada revenue agency|cra-arc|agence du revenu du canada|shopify|wattpad|500px|ashley ?madison|giant ?tiger|scotiabank|rbc|cibc|bmo|td bank|wealthsimple|kijiji|cineplex|lululemon|aritzia|tim ?hortons|aldo|stantec|blackberry|ncix|hootsuite|canada post|purolator|icbc|saaq|metrolinx|translink|bc hydro|hydro-qu[eé]bec|enbridge|suncor|cenovus|bombardier|magna|opentext|postmillennial|levitt-safety|radiologie|shopperplus|fair ?vote canada|school district 42)\b/i;
+  /\b(canada|canadian|albertan?s?|ontario|quebec|québec|alberta|british columbia|manitoba|saskatchewan|nova scotia|new brunswick|newfoundland|prince edward island|yukon|nunavut|toronto|montreal|montréal|vancouver|ottawa|calgary|edmonton|winnipeg|halifax|desjardins|lifelabs|sobeys|loblaws|loblaw|shoppers drug mart|london drugs|canadian ?tire|canada ?goose|canada ?life|golf ?canada|indigo books|sun ?life|manulife|westjet|air ?canada|porter airlines|air transat|bell (?:canada|mts|media|mobility|aliant)|rogers (?:communications|wireless|media|bank|sports|cable|internet|tv|business|network|customers?|account|warns|says|reports|confirms|discloses|data|breach|cyber|incident)|rogers\.com|telus|fido|koodo|freedom mobile|vid[eé]otron|shaw (?:communications|cable|mobile|direct)|chatr|virgin plus|cogeco|sasktel|eastlink|canada revenue agency|cra-arc|agence du revenu du canada|shopify|wattpad|500px|ashley ?madison|giant ?tiger|scotiabank|rbc|cibc|bmo|td bank|national bank of canada|questrade|eq bank|tangerine bank|simplii|wealthsimple|kijiji|cineplex|lululemon|aritzia|tim ?hortons|aldo|stantec|blackberry|ncix|hootsuite|canada post|purolator|icbc|saaq|metrolinx|translink|bc hydro|hydro-qu[eé]bec|hydro one|enbridge|suncor|cenovus|bombardier|magna|opentext|postmillennial|levitt-safety|radiologie|shopperplus|fair ?vote canada|school district 42|mcmaster university)\b/i;
 
 function asString(val: unknown): string {
   return typeof val === "string"
@@ -167,6 +227,15 @@ function parseDateMs(raw: unknown, fallbackMs: number): number {
     // Handle "YYYY-MM-DD HH:MM:SS" timestamps without an explicit timezone suffix.
     if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(normalized)) {
       normalized = normalized.replace(" ", "T") + "Z";
+    } else {
+      // Expand 2-digit RFC 822 years (e.g. "Thu, 17 Dec 26 00:00:00 -0500" -> "2026").
+      normalized = normalized.replace(
+        /^([A-Za-z]{3},\s+\d{1,2}\s+[A-Za-z]{3}\s+)(\d{2})(\s+\d{2}:\d{2}:\d{2}\b)/,
+        (_m, prefix: string, yy: string, suffix: string) => {
+          const n = Number.parseInt(yy, 10);
+          return `${prefix}${n >= 70 ? 1900 + n : 2000 + n}${suffix}`;
+        },
+      );
     }
     const parsed = Date.parse(normalized);
     if (Number.isFinite(parsed) && parsed > 0) {
@@ -241,7 +310,7 @@ function classifyHibpSeverity(pwnCount: number, dataClasses: readonly string[]):
 
 export function parseCccsRss(xml: string, nowMs: number): BreachRow[] {
   const feed = parseFeedXml(xml);
-  const src = BREACH_SOURCES[0];
+  const src = sourceByKey("cccs_alerts");
   const out: BreachRow[] = [];
   for (const entry of feed.entries.slice(0, 20)) {
     const title = stripHtmlAndControl(entry.title, MAX_TITLE_LEN);
@@ -277,9 +346,48 @@ export function parseCccsRss(xml: string, nowMs: number): BreachRow[] {
   return out;
 }
 
+export function parseOpcCaRss(xml: string, nowMs: number): BreachRow[] {
+  const feed = parseFeedXml(xml);
+  const src = sourceByKey("opc_ca");
+  const out: BreachRow[] = [];
+  for (const entry of feed.entries.slice(0, 20)) {
+    const title = stripHtmlAndControl(entry.title, MAX_TITLE_LEN);
+    const summary = stripHtmlAndControl(entry.summary, MAX_SUMMARY_LEN);
+    if (!title || !OPC_BREACH_RE.test(`${title} ${summary}`)) continue;
+    const rawLink = entry.link.trim();
+    const resolvedLink = rawLink.startsWith("/") && !rawLink.startsWith("//")
+      ? `https://www.priv.gc.ca${rawLink}`
+      : rawLink;
+    const id = `opc_ca:${safeRfc4151IdSync(entry.id || resolvedLink || title)}`;
+    const refUrl = validateHttpsUrl(resolvedLink, src.allowed_hosts) ?? src.homepage;
+    const ts = parseDateMs(entry.updated, nowMs);
+    out.push({
+      breach_id: id,
+      source: "opc_ca",
+      entity_name: "Office of the Privacy Commissioner of Canada",
+      domain: "priv.gc.ca",
+      title,
+      summary,
+      breach_date: new Date(ts).toISOString().slice(0, 10),
+      reported_at_ms: ts,
+      pwn_count: null,
+      data_classes_json: "[]",
+      sector: "Canadian Privacy Regulator",
+      severity: /breach|cyber[-\s]?attack|ransomware/i.test(title) ? "high" : "medium",
+      verification: "regulator_notice",
+      is_canadian: 1,
+      reference_url: refUrl,
+      attribution: "Office of the Privacy Commissioner of Canada (priv.gc.ca)",
+      ai_summary: null,
+      updated_at_ms: nowMs,
+    });
+  }
+  return out;
+}
+
 export function parseOipcAbRss(xml: string, nowMs: number): BreachRow[] {
   const feed = parseFeedXml(xml);
-  const src = BREACH_SOURCES[1];
+  const src = sourceByKey("oipc_ab");
   const out: BreachRow[] = [];
   for (const entry of feed.entries) {
     const title = stripHtmlAndControl(entry.title, MAX_TITLE_LEN);
@@ -448,7 +556,7 @@ export function parseRansomfeedCanadaJson(jsonBody: string, nowMs: number): Brea
 export function parseRansomwareLiveApiJson(jsonBody: string, nowMs: number): BreachRow[] {
   const raw = JSON.parse(jsonBody) as unknown;
   if (!Array.isArray(raw)) return [];
-  const src = BREACH_SOURCES[4];
+  const src = sourceByKey("ransomware_live");
   const out: BreachRow[] = [];
   for (const entry of raw) {
     if (typeof entry !== "object" || entry === null) continue;
@@ -502,7 +610,7 @@ export function parseRansomwareLiveApiJson(jsonBody: string, nowMs: number): Bre
 
 export function parseRansomwareLiveRss(xml: string, nowMs: number): BreachRow[] {
   const feed = parseFeedXml(xml, 250);
-  const src = BREACH_SOURCES[4];
+  const src = sourceByKey("ransomware_live");
   const out: BreachRow[] = [];
   for (const entry of feed.entries) {
     const rawTitle = stripHtmlAndControl(entry.title, MAX_TITLE_LEN);
@@ -717,7 +825,7 @@ export function parseXposedOrNotCanadianBreaches(jsonBody: string, nowMs: number
 
 function parseNewsBreachRss(
   xml: string,
-  src: (typeof BREACH_SOURCES)[7] | (typeof BREACH_SOURCES)[8],
+  src: Extract<BreachSourceDef, { key: "databreaches" | "therecord" }>,
   nowMs: number,
 ): BreachRow[] {
   const feed = parseFeedXml(xml);
@@ -731,7 +839,53 @@ function parseNewsBreachRss(
     const id = `${src.source}:${safeRfc4151IdSync(entry.id || entry.link || title)}`;
     const refUrl = validateHttpsUrl(entry.link, src.allowed_hosts) ?? src.homepage;
     const ts = parseDateMs(entry.updated, nowMs);
-    const severity: BreachSeverity = /million|critical|cyberattack|ransomware|zero-day/i.test(title)
+    const severity: BreachSeverity = /million|critical|cyber[-\s]?attack|ransomware|zero-day/i.test(title)
+      ? "high"
+      : "medium";
+    out.push({
+      breach_id: id,
+      source: src.source,
+      entity_name: src.name,
+      domain: src.allowed_hosts[0],
+      title,
+      summary,
+      breach_date: new Date(ts).toISOString().slice(0, 10),
+      reported_at_ms: ts,
+      pwn_count: null,
+      data_classes_json: "[]",
+      sector: canadian ? "Canadian Breach Reporting" : "Global Breach Reporting",
+      severity,
+      verification: "news_report",
+      is_canadian: canadian ? 1 : 0,
+      reference_url: refUrl,
+      attribution: src.name,
+      ai_summary: null,
+      updated_at_ms: nowMs,
+    });
+    if (out.length >= 15) break;
+  }
+  return out;
+}
+
+function parseCanadianNewsBreachRss(
+  xml: string,
+  src: Extract<BreachSourceDef, { key: "globalnews_ca" | "ctvnews_ca" | "mobilesyrup" }>,
+  nowMs: number,
+): BreachRow[] {
+  const feed = parseFeedXml(xml);
+  const out: BreachRow[] = [];
+  for (const entry of feed.entries) {
+    const title = stripHtmlAndControl(entry.title, MAX_TITLE_LEN);
+    const summary = stripHtmlAndControl(entry.summary, MAX_SUMMARY_LEN);
+    if (!title) continue;
+    const combined = `${title} ${summary}`;
+    // Strict breach match prevents smartphone rumor "leaks", deals, sports, or weather noise.
+    if (!CANADIAN_NEWS_BREACH_RE.test(combined)) continue;
+    const canadian = isCanadianText(combined);
+    const id = `${src.source}:${safeRfc4151IdSync(entry.id || entry.link || title)}`;
+    const refUrl = validateHttpsUrl(entry.link, src.allowed_hosts) ?? src.homepage;
+    const ts = parseDateMs(entry.updated, nowMs);
+    const severity: BreachSeverity = /million|critical|cyber[-\s]?attack|ransomware|zero-day|\bsins?\b|social insurance|health/i.test(combined)
       ? "high"
       : "medium";
     out.push({
@@ -760,11 +914,23 @@ function parseNewsBreachRss(
 }
 
 export function parseDataBreachesRss(xml: string, nowMs: number): BreachRow[] {
-  return parseNewsBreachRss(xml, BREACH_SOURCES[7], nowMs);
+  return parseNewsBreachRss(xml, sourceByKey("databreaches"), nowMs);
 }
 
 export function parseTheRecordRss(xml: string, nowMs: number): BreachRow[] {
-  return parseNewsBreachRss(xml, BREACH_SOURCES[8], nowMs);
+  return parseNewsBreachRss(xml, sourceByKey("therecord"), nowMs);
+}
+
+export function parseGlobalNewsCaRss(xml: string, nowMs: number): BreachRow[] {
+  return parseCanadianNewsBreachRss(xml, sourceByKey("globalnews_ca"), nowMs);
+}
+
+export function parseCtvNewsCaRss(xml: string, nowMs: number): BreachRow[] {
+  return parseCanadianNewsBreachRss(xml, sourceByKey("ctvnews_ca"), nowMs);
+}
+
+export function parseMobileSyrupRss(xml: string, nowMs: number): BreachRow[] {
+  return parseCanadianNewsBreachRss(xml, sourceByKey("mobilesyrup"), nowMs);
 }
 
 export function parseCisaKevJson(jsonBody: string, nowMs: number): BreachRow[] {
@@ -791,7 +957,7 @@ export function parseCisaKevJson(jsonBody: string, nowMs: number): BreachRow[] {
     const ransomwareKnown = asString(v.knownRansomwareCampaignUse).toLowerCase() === "known";
     const refUrl = CVE_ID_RE.test(cve)
       ? `https://nvd.nist.gov/vuln/detail/${encodeURIComponent(cve.toUpperCase())}`
-      : BREACH_SOURCES[9].homepage;
+      : sourceByKey("cisa_kev").homepage;
     out.push({
       breach_id: `cisa_kev:${safeRfc4151IdSync(cve.toLowerCase())}`,
       source: "cisa_kev",
@@ -892,6 +1058,9 @@ export async function fetchDueCanadianBreachFeeds(
         case "cccs_alerts":
           parsedRows = parseCccsRss(res.body, nowMs);
           break;
+        case "opc_ca":
+          parsedRows = parseOpcCaRss(res.body, nowMs);
+          break;
         case "oipc_ab":
           parsedRows = parseOipcAbRss(res.body, nowMs);
           break;
@@ -958,6 +1127,15 @@ export async function fetchDueCanadianBreachFeeds(
           break;
         case "therecord":
           parsedRows = parseTheRecordRss(res.body, nowMs);
+          break;
+        case "globalnews_ca":
+          parsedRows = parseGlobalNewsCaRss(res.body, nowMs);
+          break;
+        case "ctvnews_ca":
+          parsedRows = parseCtvNewsCaRss(res.body, nowMs);
+          break;
+        case "mobilesyrup":
+          parsedRows = parseMobileSyrupRss(res.body, nowMs);
           break;
         case "cisa_kev":
           parsedRows = parseCisaKevJson(res.body, nowMs);

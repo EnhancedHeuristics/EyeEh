@@ -914,6 +914,22 @@ def verify_d1_migration(repo_root: Path) -> None:
             raise AssertionError(
                 "0009_accuracy_engine.sql must be additive ALTER TABLE ADD COLUMN only"
             )
+    mig11_path = repo_root / "migrations" / "d1" / "0011_canadian_breach_news_feeds.sql"
+    if not mig11_path.is_file():
+        raise AssertionError("Missing migrations/d1/0011_canadian_breach_news_feeds.sql")
+    mig11 = mig11_path.read_text(encoding="utf-8")
+    for token in (
+        "globalnews_ca",
+        "ctvnews_ca",
+        "mobilesyrup",
+        "opc_ca",
+        "idx_breaches_reported",
+        "idx_breaches_source_reported",
+    ):
+        if token not in mig11:
+            raise AssertionError(
+                f"Missing token {token!r} in 0011_canadian_breach_news_feeds.sql"
+            )
 
 
 def verify_canadian_networks_config(repo_root: Path) -> dict:

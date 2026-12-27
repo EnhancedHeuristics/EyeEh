@@ -102,7 +102,11 @@ export const BREACH_SOURCES = [
   "ransomlook_leaks",
   "databreaches",
   "therecord",
+  "globalnews_ca",
+  "ctvnews_ca",
+  "mobilesyrup",
   "cccs",
+  "opc_ca",
   "oipc_ab",
   "cisa_kev",
 ] as const;

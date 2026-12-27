@@ -69,6 +69,8 @@ class SqliteD1Adapter implements D1LikeDatabase {
       "0007_audit_optimizations.sql",
       "0008_audit_indexes.sql",
       "0009_accuracy_engine.sql",
+      "0010_ai_quota_guard.sql",
+      "0011_canadian_breach_news_feeds.sql",
     ]) {
       this.db.exec(readFileSync(join(REPO_ROOT, "migrations", "d1", file), "utf8"));
     }
@@ -741,14 +743,14 @@ describe("remediation regression coverage (H1, M1-M3, L2, L3, 0008)", () => {
         d1.db.exec(
           `INSERT INTO quota_ledger (utc_day, d1_reads, d1_writes, r2_class_a, ai_calls, updated_at_ms) VALUES ('2026-12-22', 0, 0, 0, 26, ${NOW_MS});`,
         ),
-      /CHECK constraint failed: quota_ledger\.ai_calls/,
+      /CHECK constraint failed: quota_ledger\.ai_calls|quota_ledger\.ai_calls must be between 0 and 25/,
     );
     d1.db.exec(
       `INSERT INTO quota_ledger (utc_day, d1_reads, d1_writes, r2_class_a, ai_calls, updated_at_ms) VALUES ('2026-12-22', 0, 0, 0, 25, ${NOW_MS});`,
     );
     assert.throws(
       () => d1.db.exec("UPDATE quota_ledger SET ai_calls = 26 WHERE utc_day = '2026-12-22';"),
-      /CHECK constraint failed: quota_ledger\.ai_calls/,
+      /CHECK constraint failed: quota_ledger\.ai_calls|quota_ledger\.ai_calls must be between 0 and 25/,
     );
   });
 
@@ -928,7 +930,9 @@ describe("remediation regression coverage (H1, M1-M3, L2, L3, 0008)", () => {
     d1.db.exec(
       `INSERT INTO breaches (breach_id, source, entity_name, domain, title, summary, reported_at_ms, pwn_count, data_classes_json, sector, severity, verification, is_canadian, reference_url, attribution, updated_at_ms)
        VALUES ('rlook:9001', 'ransomlook_leaks', 'acme.ca', 'acme.ca', 'acme.ca leak', 's', ${NOW_MS}, 42000, '["email"]', 'Indexed Data Leak (Canada)', 'critical', 'data_leak', 1, 'https://www.ransomlook.io/leaks', 'CIRCL', ${NOW_MS}),
-              ('rlook:9002', 'ransomlook_leaks', 'beta.ca', 'beta.ca', 'beta.ca leak', 's', ${NOW_MS}, NULL, '[]', 'Indexed Data Leak (Canada)', 'high', 'data_leak', 1, 'https://www.ransomlook.io/leaks', 'CIRCL', ${NOW_MS});`,
+              ('rlook:9002', 'ransomlook_leaks', 'beta.ca', 'beta.ca', 'beta.ca leak', 's', ${NOW_MS}, NULL, '[]', 'Indexed Data Leak (Canada)', 'high', 'data_leak', 1, 'https://www.ransomlook.io/leaks', 'CIRCL', ${NOW_MS}),
+              ('gn:1', 'globalnews_ca', 'Global News Canada', 'globalnews.ca', 'Rogers cyberattack', 's', ${NOW_MS}, NULL, '[]', 'Canadian Breach Reporting', 'high', 'news_report', 1, 'https://globalnews.ca/news/1/', 'Global News Canada', ${NOW_MS}),
+              ('opc:1', 'opc_ca', 'Office of the Privacy Commissioner of Canada', 'priv.gc.ca', 'Bell Canada breach', 's', ${NOW_MS}, NULL, '[]', 'Canadian Privacy Regulator', 'high', 'regulator_notice', 1, 'https://www.priv.gc.ca/en/opc-news/', 'OPC Canada', ${NOW_MS});`,
     );
     const loaded = await loadEnrichedRansomLookIds(d1);
     assert.deepEqual(

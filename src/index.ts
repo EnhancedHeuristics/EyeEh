@@ -219,16 +219,25 @@ export function pickBreachAiCandidate(breaches: readonly BreachRow[]): BreachRow
       b.is_canadian === 1 &&
       (b.source === "hibp" ||
         b.source === "xposedornot" ||
+        b.source === "opc_ca" ||
         b.source === "ransomfeed" ||
         b.source === "ransomware_live" ||
         b.source === "ransomlook_leaks" ||
-        b.source === "databreaches"),
+        b.source === "databreaches" ||
+        b.source === "globalnews_ca" ||
+        b.source === "ctvnews_ca" ||
+        b.source === "mobilesyrup"),
   );
   if (eligible.length === 0) return null;
   const sourceRank = (b: BreachRow): number => {
     if (b.source === "hibp" || b.source === "xposedornot") return 0;
-    if (b.source === "ransomlook_leaks") return 1;
-    if (b.source === "databreaches") return 2;
+    if (b.source === "opc_ca" || b.source === "ransomlook_leaks") return 1;
+    if (
+      b.source === "databreaches" ||
+      b.source === "globalnews_ca" ||
+      b.source === "ctvnews_ca" ||
+      b.source === "mobilesyrup"
+    ) return 2;
     return 3;
   };
   const sevRank = (s: BreachRow["severity"]): number => {
@@ -453,7 +462,7 @@ export async function runPollTick(
     const hasBreachDigests =
       existingDigests.has(computeR2Key("/v1/breaches.json")) &&
       existingDigests.has(computeR2Key("/breaches.xml"));
-    const needBreaches = minuteOfHour <= 5 || !hasBreachDigests;
+    const needBreaches = minuteOfHour <= 9 || !hasBreachDigests;
     const isNetworkWindow = !needBreaches && minuteOfHour >= 12 && !isQuarterHour;
 
     const shardServices = getShardServices(shard);
@@ -690,7 +699,7 @@ export async function runPollTick(
       }
     }
 
-    // Scheduled Canadian & global breach / cyber advisory sync (<=3 feeds/tick at :00-:05 or cold start).
+    // Scheduled Canadian & global breach / cyber advisory sync (<=3 feeds/tick at :00-:09 or cold start).
     let needBreachPublish = !hasBreachDigests;
     let breachRows = [] as Awaited<ReturnType<typeof loadRecentBreaches>>["rows"];
     let feedSyncRows: FeedSyncStateRow[] = [...syncMap.values()];

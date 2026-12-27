@@ -23,7 +23,7 @@
   <link rel="alternate" type="application/rss+xml" title="EyeEh Service Status RSS 2.0" href="https://data.eyeeh.ca/rss.xml">
   <link rel="alternate" type="application/atom+xml" title="EyeEh Incident Atom Feed" href="https://data.eyeeh.ca/feed.xml">
   <link rel="stylesheet" href="/assets/css/eyeeh.css?v=14">
-  <script src="/assets/js/breaches.js?v=16" defer></script>
+  <script src="/assets/js/breaches.js?v=17" defer></script>
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden" data-i18n="skip_to_main">Skip to main content</a>
@@ -84,7 +84,7 @@
         <span class="status-glyph" aria-hidden="true">&#9670;</span>
         <div>
           <p class="banner-title" data-i18n="banner_title">Canadian &amp; Global Breach, Leak Claim &amp; Cyber Advisory Feed</p>
-          <p class="banner-detail" data-i18n="banner_detail">Aggregated from 10 structured leak, ransomware, breach &amp; cyber advisory feeds with cross-source deduplication and explicit verification labels. Threat-actor ransomware claims are unverified until confirmed by the victim or regulator.</p>
+          <p class="banner-detail" data-i18n="banner_detail">Aggregated from 14 structured leak, ransomware, breach, Canadian news &amp; cyber advisory feeds with cross-source deduplication and explicit verification labels. Threat-actor ransomware claims are unverified until confirmed by the victim or regulator.</p>
         </div>
       </div>
     </section>
@@ -166,15 +166,19 @@
           <div class="field">
             <label for="source-filter" data-i18n="label_source">Source</label>
             <select id="source-filter">
-              <option value="all" data-i18n="opt_src_all">All 10 sources</option>
+              <option value="all" data-i18n="opt_src_all">All 14 sources</option>
               <option value="ransomfeed" data-i18n="opt_src_ransomfeed">Ransomfeed (CA claims)</option>
               <option value="ransomware_live" data-i18n="opt_src_ransomware_live">Ransomware.live (CA claims)</option>
               <option value="hibp" data-i18n="opt_src_hibp">Have I Been Pwned (CA)</option>
               <option value="xposedornot" data-i18n="opt_src_xposedornot">XposedOrNot (CA)</option>
               <option value="ransomlook_leaks" data-i18n="opt_src_ransomlook_leaks">CIRCL RansomLook (CA leaks)</option>
+              <option value="globalnews_ca" data-i18n="opt_src_globalnews_ca">Global News Canada</option>
+              <option value="ctvnews_ca" data-i18n="opt_src_ctvnews_ca">CTV News Canada</option>
+              <option value="mobilesyrup" data-i18n="opt_src_mobilesyrup">MobileSyrup</option>
               <option value="databreaches" data-i18n="opt_src_databreaches">DataBreaches.net</option>
               <option value="therecord" data-i18n="opt_src_therecord">The Record</option>
               <option value="cccs" data-i18n="opt_src_cccs">CCCS Alerts (cyber.gc.ca)</option>
+              <option value="opc_ca" data-i18n="opt_src_opc_ca">OPC Canada (priv.gc.ca)</option>
               <option value="oipc_ab" data-i18n="opt_src_oipc_ab">OIPC Alberta</option>
               <option value="cisa_kev" data-i18n="opt_src_cisa_kev">CISA KEV (Exploited CVEs)</option>
             </select>
@@ -290,7 +294,11 @@
           <a class="ext-link" href="https://www.ransomlook.io/leaks" target="_blank" rel="noopener noreferrer">CIRCL RansomLook<span class="visually-hidden" data-i18n="sr_new_tab"> (opens in new tab)</span></a>,
           <a class="ext-link" href="https://databreaches.net/" target="_blank" rel="noopener noreferrer">DataBreaches.net<span class="visually-hidden" data-i18n="sr_new_tab"> (opens in new tab)</span></a>,
           <a class="ext-link" href="https://therecord.media/" target="_blank" rel="noopener noreferrer">The Record<span class="visually-hidden" data-i18n="sr_new_tab"> (opens in new tab)</span></a>,
+          <a class="ext-link" href="https://globalnews.ca/canada/" target="_blank" rel="noopener noreferrer">Global News<span class="visually-hidden" data-i18n="sr_new_tab"> (opens in new tab)</span></a>,
+          <a class="ext-link" href="https://www.ctvnews.ca/canada/" target="_blank" rel="noopener noreferrer">CTV News<span class="visually-hidden" data-i18n="sr_new_tab"> (opens in new tab)</span></a>,
+          <a class="ext-link" href="https://mobilesyrup.com/" target="_blank" rel="noopener noreferrer">MobileSyrup<span class="visually-hidden" data-i18n="sr_new_tab"> (opens in new tab)</span></a>,
           <a class="ext-link" href="https://www.cyber.gc.ca/en/alerts-advisories" target="_blank" rel="noopener noreferrer">Canadian Centre for Cyber Security<span class="visually-hidden" data-i18n="sr_new_tab"> (opens in new tab)</span></a>,
+          <a class="ext-link" href="https://www.priv.gc.ca/en/opc-news/news-and-announcements/" target="_blank" rel="noopener noreferrer">OPC Canada<span class="visually-hidden" data-i18n="sr_new_tab"> (opens in new tab)</span></a>,
           <a class="ext-link" href="https://oipc.ab.ca/" target="_blank" rel="noopener noreferrer">OIPC Alberta<span class="visually-hidden" data-i18n="sr_new_tab"> (opens in new tab)</span></a>, and
           <a class="ext-link" href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" target="_blank" rel="noopener noreferrer">CISA KEV<span class="visually-hidden" data-i18n="sr_new_tab"> (opens in new tab)</span></a>.
         </p>

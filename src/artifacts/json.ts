@@ -889,7 +889,7 @@ export function buildBreachesJson(input: BreachesJsonInput): Record<string, unkn
     schema_version: 4,
     generated_at: generatedAt,
     attribution_notice:
-      "Breach, leak, and advisory data includes Have I Been Pwned (https://haveibeenpwned.com, CC BY 4.0), XposedOrNot (xposedornot.com), Ransomfeed (ransomfeed.it, unverified threat-actor claims), Ransomware.live (unverified threat-actor claims), CIRCL RansomLook (ransomlook.io), DataBreaches.net, The Record, Canadian Centre for Cyber Security (cyber.gc.ca), OIPC Alberta (oipc.ab.ca), and CISA KEV (cisa.gov).",
+      "Breach, leak, and advisory data includes Have I Been Pwned (https://haveibeenpwned.com, CC BY 4.0), XposedOrNot (xposedornot.com), Ransomfeed (ransomfeed.it, unverified threat-actor claims), Ransomware.live (unverified threat-actor claims), CIRCL RansomLook (ransomlook.io), DataBreaches.net, The Record, Global News, CTV News, MobileSyrup, Canadian Centre for Cyber Security (cyber.gc.ca), OPC Canada (priv.gc.ca), OIPC Alberta (oipc.ab.ca), and CISA KEV (cisa.gov).",
     sources: BREACH_SOURCES.map((s) => ({
       key: s.key,
       source: s.source,

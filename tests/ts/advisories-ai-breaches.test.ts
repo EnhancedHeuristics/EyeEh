@@ -6,9 +6,13 @@ import {
   fetchDueCanadianBreachFeeds,
   parseCccsRss,
   parseCisaKevJson,
+  parseCtvNewsCaRss,
   parseDataBreachesRss,
+  parseGlobalNewsCaRss,
   parseHibpCanadianBreaches,
+  parseMobileSyrupRss,
   parseOipcAbRss,
+  parseOpcCaRss,
   parseRansomLookLeaksList,
   parseRansomfeedCanadaJson,
   parseRansomwareLiveRss,
@@ -550,7 +554,7 @@ describe("Canadian entity breaches & cyber advisories (Schema v4)", () => {
     };
     assert.equal(doc.counts.news_reports, 2);
     assert.equal(doc.counts.confirmed_breaches, 0);
-    assert.equal(doc.feed_health.length, 10);
+    assert.equal(doc.feed_health.length, 14);
     const dbHealth = doc.feed_health.find((h) => h.key === "databreaches");
     assert.ok(dbHealth);
     assert.equal(dbHealth.source, "databreaches");
@@ -737,6 +741,7 @@ describe("Canadian entity breaches & cyber advisories (Schema v4)", () => {
     const listSha = await sha256Hex(listBody);
     const syncMap = new Map<string, FeedSyncStateRow>([
       ["cccs_alerts", { feed_key: "cccs_alerts", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: NOW_MS, last_status: 200 }],
+      ["opc_ca", { feed_key: "opc_ca", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: NOW_MS, last_status: 200 }],
       ["oipc_ab", { feed_key: "oipc_ab", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: NOW_MS, last_status: 200 }],
       ["hibp_ca", { feed_key: "hibp_ca", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: NOW_MS, last_status: 200 }],
       ["ransomfeed_ca", { feed_key: "ransomfeed_ca", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: NOW_MS, last_status: 200 }],
@@ -744,6 +749,9 @@ describe("Canadian entity breaches & cyber advisories (Schema v4)", () => {
       ["xposedornot_ca", { feed_key: "xposedornot_ca", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: NOW_MS, last_status: 200 }],
       ["databreaches", { feed_key: "databreaches", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: NOW_MS, last_status: 200 }],
       ["therecord", { feed_key: "therecord", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: NOW_MS, last_status: 200 }],
+      ["globalnews_ca", { feed_key: "globalnews_ca", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: NOW_MS, last_status: 200 }],
+      ["ctvnews_ca", { feed_key: "ctvnews_ca", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: NOW_MS, last_status: 200 }],
+      ["mobilesyrup", { feed_key: "mobilesyrup", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: NOW_MS, last_status: 200 }],
       ["cisa_kev", { feed_key: "cisa_kev", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: NOW_MS, last_status: 200 }],
       ["ransomlook_leaks", { feed_key: "ransomlook_leaks", etag: null, last_modified: null, content_sha256: listSha, last_synced_at_ms: 0, last_status: 200 }],
     ]);
@@ -779,5 +787,69 @@ describe("Canadian entity breaches & cyber advisories (Schema v4)", () => {
     )[0];
     const verified = res.breaches[0];
     assert.equal(pickBreachAiCandidate([claim, verified])?.breach_id, "rlook:4273");
+  });
+
+  it("parses Canadian breach news feeds (Global News, CTV, MobileSyrup) strictly and resolves OPC Canada notices", () => {
+    const gnXml = `<?xml version="1.0"?><rss><channel>
+      <item><title>Rogers says customer data may have been accessed in cyberattack</title><description>Rogers says a third party gained unauthorized access to an internal system used by employees serving customers in Ontario, New Brunswick and Newfoundland and Labrador.</description><link>https://globalnews.ca/news/12207217/rogers-cyberattack-customer-data/</link><pubDate>Sat, 26 Dec 2026 14:44:14 +0000</pubDate></item>
+      <item><title>Gretzky's first hockey boss dies at 88</title><description>Vancouver and Edmonton hockey history.</description><link>https://globalnews.ca/news/12207355/hockey/</link><pubDate>Sat, 26 Dec 2026 22:24:00 +0000</pubDate></item>
+      <item><title>$460 million in EV rebates claimed this year</title><description>Transport Canada EV sales report.</description><link>https://globalnews.ca/news/12207231/ev/</link><pubDate>Sat, 26 Dec 2026 15:38:00 +0000</pubDate></item>
+      <item><title>Christmas morning sees storms for parts of Canada</title><description>Environment Canada weather warning.</description><link>https://globalnews.ca/news/12206782/weather/</link><pubDate>Fri, 25 Dec 2026 13:18:00 +0000</pubDate></item>
+    </channel></rss>`;
+    const gn = parseGlobalNewsCaRss(gnXml, NOW_MS);
+    assert.equal(gn.length, 1);
+    assert.equal(gn[0].source, "globalnews_ca");
+    assert.equal(gn[0].is_canadian, 1);
+    assert.equal(gn[0].severity, "high");
+    assert.equal(gn[0].verification, "news_report");
+    assert.equal(gn[0].reference_url, "https://globalnews.ca/news/12207217/rogers-cyberattack-customer-data/");
+
+    const ctvXml = `<?xml version="1.0"?><rss><channel>
+      <item><title>What to know after Rogers reports recent cybersecurity incident</title><description>Rogers says it has identified a cybersecurity incident affecting internet and TV customers.</description><link>https://www.ctvnews.ca/canada/article/rogers-incident/</link><pubDate>Sun, 27 Dec 2026 01:01:48 -0400</pubDate></item>
+      <item><title>HelloFresh says hackers used AI to access customer data across its brands</title><description>Unauthorized actors used artificial intelligence to gain access to customer information.</description><link>https://www.ctvnews.ca/canada/article/hellofresh/</link><pubDate>Fri, 25 Dec 2026 23:30:58 -0400</pubDate></item>
+      <item><title>Canadians claimed $460 million in EV rebates through November</title><description>Electric vehicle rebates lag sales.</description><link>https://www.ctvnews.ca/canada/article/ev-rebates/</link><pubDate>Sat, 26 Dec 2026 15:00:00 -0400</pubDate></item>
+    </channel></rss>`;
+    const ctv = parseCtvNewsCaRss(ctvXml, NOW_MS);
+    assert.equal(ctv.length, 2);
+    assert.equal(ctv[0].source, "ctvnews_ca");
+    assert.equal(ctv[0].is_canadian, 1);
+    assert.equal(ctv[1].is_canadian, 0);
+
+    const msXml = `<?xml version="1.0"?><rss><channel>
+      <item><title>Rogers reports data breach, 'certain' customer details may be exposed</title><description>Toronto-based carrier Rogers has notified customers of a data breach.</description><link>https://mobilesyrup.com/2026/12/26/rogers-data-breach/</link><pubDate>Sat, 26 Dec 2026 16:38:37 +0000</pubDate></item>
+      <item><title>McMaster University data breach exposes addresses, SINs, more</title><description>Hamilton, Ont.-based McMaster University is hit by a data breach.</description><link>https://mobilesyrup.com/2026/12/23/mcmaster-data-breach/</link><pubDate>Wed, 23 Dec 2026 21:20:45 +0000</pubDate></item>
+      <item><title>Pixel 11 spec leak reveals larger battery and camera</title><description>New smartphone leak ahead of launch.</description><link>https://mobilesyrup.com/2026/12/26/pixel-11-leak/</link><pubDate>Sat, 26 Dec 2026 12:00:00 +0000</pubDate></item>
+      <item><title>Walmart Boxing Day deals: save on AirPods and more</title><description>Canadian Boxing Week deal roundup.</description><link>https://mobilesyrup.com/2026/12/26/boxing-day/</link><pubDate>Sat, 26 Dec 2026 18:00:00 +0000</pubDate></item>
+    </channel></rss>`;
+    const ms = parseMobileSyrupRss(msXml, NOW_MS);
+    assert.equal(ms.length, 2);
+    assert.equal(ms[0].source, "mobilesyrup");
+    assert.equal(ms[0].is_canadian, 1);
+    assert.equal(ms[1].is_canadian, 1);
+    assert.equal(ms[1].severity, "high");
+
+    const opcXml = `<?xml version="1.0"?><rss><channel>
+      <item><title>News release: Privacy Commissioner of Canada to investigate data breach at Bell Canada</title><description>News release</description><link>/en/opc-news/news-and-announcements/2026/nr-c_261217/</link><pubDate>Thu, 17 Dec 26 00:00:00 -0500</pubDate></item>
+      <item><title>News release: Privacy Commissioner appears before Senate Committee on Bill S-8</title><description>News release</description><link>/en/opc-news/news-and-announcements/2026/nr-c_261209/</link><pubDate>Wed, 09 Dec 26 00:00:00 -0500</pubDate></item>
+      <item><title>News release: OPC issues new policy on guidance consultations</title><description>News release</description><link>/en/opc-news/news-and-announcements/2026/nr-c_261204/</link><pubDate>Fri, 04 Dec 26 00:00:00 -0500</pubDate></item>
+    </channel></rss>`;
+    const opc = parseOpcCaRss(opcXml, NOW_MS);
+    assert.equal(opc.length, 1);
+    assert.equal(opc[0].source, "opc_ca");
+    assert.equal(opc[0].verification, "regulator_notice");
+    assert.equal(opc[0].is_canadian, 1);
+    assert.equal(opc[0].severity, "high");
+    assert.equal(opc[0].breach_date, "2026-12-17");
+    assert.equal(
+      opc[0].reference_url,
+      "https://www.priv.gc.ca/en/opc-news/news-and-announcements/2026/nr-c_261217/",
+    );
+
+    const claim = parseRansomfeedCanadaJson(
+      JSON.stringify([{ id: 91001, date: "2026-12-26 10:00:00", victim: "Claim Co", gang: "x", country: "Canada" }]),
+      NOW_MS,
+    )[0];
+    assert.equal(pickBreachAiCandidate([claim, opc[0]])?.source, "opc_ca");
+    assert.equal(pickBreachAiCandidate([claim, gn[0]])?.source, "globalnews_ca");
   });
 });
