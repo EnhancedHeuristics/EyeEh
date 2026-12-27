@@ -282,11 +282,16 @@ export function updateLatencyModel(
   const warm = state.samples >= LATENCY_WARM_SAMPLES;
   const zThreshold = input.coloChanged ? LATENCY_Z_THRESHOLD_COLO_CHANGE : LATENCY_Z_THRESHOLD;
   const zRaw = (fast - prevEwma) / prevSigma;
+  const sampleZRaw = (x - prevEwma) / prevSigma;
   const baselineMsRaw = Math.exp(prevEwma);
   const fastMsRaw = Math.exp(fast);
 
   const sampleAnomalous =
-    warm && zRaw >= zThreshold && fastMsRaw - baselineMsRaw >= LATENCY_MIN_DELTA_MS;
+    warm &&
+    zRaw >= zThreshold &&
+    fastMsRaw - baselineMsRaw >= LATENCY_MIN_DELTA_MS &&
+    sampleZRaw >= 2.0 &&
+    clampedMs - baselineMsRaw >= LATENCY_MIN_DELTA_MS;
   let nextStreak = sampleAnomalous ? state.anomaly_streak + 1 : 0;
 
   let nextEwma = prevEwma;
@@ -300,7 +305,9 @@ export function updateLatencyModel(
     nextStreak = 0;
     relearned = true;
   } else if (nextStreak === 0) {
-    const winsorizedX = Math.min(x, prevEwma + LATENCY_WINSOR_Z * prevSigma);
+    const lowerWinsor = prevEwma - LATENCY_WINSOR_Z * prevSigma;
+    const upperWinsor = prevEwma + LATENCY_WINSOR_Z * prevSigma;
+    const winsorizedX = Math.max(lowerWinsor, Math.min(x, upperWinsor));
     const delta = winsorizedX - prevEwma;
     nextEwma = prevEwma + LATENCY_ALPHA_SLOW * delta;
     nextEwmv = (1 - LATENCY_ALPHA_SLOW) * (prevEwmv + LATENCY_ALPHA_SLOW * delta * delta);

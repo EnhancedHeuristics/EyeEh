@@ -160,7 +160,7 @@ function parseStatuspageStatus(service: ServiceConfig, body: string, nowMs: numb
       regions: [...service.region_filters],
       ca_impacted: true,
       started_at_ms: pageUpdatedMs > 0 ? pageUpdatedMs : nowMs,
-      updated_at_ms: pageUpdatedMs,
+      updated_at_ms: pageUpdatedMs > 0 ? pageUpdatedMs : nowMs,
       resolved_at_ms: null,
       source: "vendor_advisory",
     },

@@ -202,7 +202,7 @@ const OPC_BREACH_RE =
 const NEWS_BREACH_RE =
   /breach|ransomware|cyber[-\s]?attack|cyber\s?security\s+incident|cyber[-\s]?incident|unauthorized\s+access|leak|data theft|exposes|exposed|hacked|stolen|compromis/i;
 const CANADIAN_NEWS_BREACH_RE =
-  /\b(?:(?:data|privacy|security|customer)\s+breach(?:es|ed)?|cyber[-\s]?attack(?:s|ed)?|cyber\s?security\s+incident|cyber[-\s]?incident|ransomware|data\s+leak(?:s|ed)?|data\s+theft|unauthorized\s+access|credential\s+stuffing|hacked|hackers?\b.{0,50}\b(?:data|customer|system|access|stole|stolen|breach|attack|account)|(?:customer|personal)\s+(?:data|info(?:rmation)?|details|records).{0,45}\b(?:exposed|accessed|stolen|compromised|leaked|breached))\b/i;
+  /\b(?:(?:data|privacy|security|customer)\s+breach(?:es|ed)?|cyber[-\s]?attack(?:s|ed)?|cyber\s?security\s+incident|cyber[-\s]?incident|ransomware|data\s+leak(?:s|ed)?|data\s+theft|unauthorized\s+access|credential\s+stuffing|hacked\s+(?:into\b|.{0,40}\b(?:data|database|customer|accounts?|systems?|servers?|networks?|websites?|portals?|records|emails?)\b)|(?:accounts?|systems?|servers?|networks?|databases?|websites?|portals?)\s+(?:was|were|got|is|are|been)\s+hacked|hackers?\b.{0,50}\b(?:data|customer|system|access|stole|stolen|breach|attack|account)|(?:customer|personal)\s+(?:data|info(?:rmation)?|details|records).{0,45}\b(?:exposed|accessed|stolen|compromised|leaked|breached))\b/i;
 const PLACEHOLDER_VICTIM_RE = /^Company\s*#\d+$/i;
 const CRITICAL_SECTOR_RE = /health|hospital|government|administration|utility|energy|bank|financ/i;
 const CA_DOMAIN_RE = /(?:^|\.)[a-z0-9-]+\.ca$/i;
@@ -210,8 +210,23 @@ const HOSTNAME_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/i;
 
 const CVE_ID_RE = /^CVE-\d{4}-\d{4,}$/i;
 
+/**
+ * Deterministic fallback `reported_at_ms` for unenriched undated CIRCL RansomLook candidates:
+ * UTC start-of-month 6 calendar months prior to `nowMs` (~181–215 days ago).
+ * Stays strictly inside the 365-day D1 retention window (`> nowMs - 365d`), remains constant
+ * across every tick within a UTC calendar month, and sorts below recent dated breaches.
+ */
+export function unenrichedRansomLookReportedMs(nowMs: number): number {
+  const safeNow = Number.isFinite(nowMs) && nowMs > 0 ? Math.trunc(nowMs) : Date.UTC(2026, 0, 1);
+  const d = new Date(safeNow);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 6, 1);
+}
+
+const US_GEO_COLLISION_RE =
+  /\b(?:ontario\s*,\s*(?:ca|calif\.?|california)|ontario\s+international\s+airport|vancouver\s*,\s*(?:wa|wash\.?|washington)|yukon\s*,\s*(?:ok|okla\.?|oklahoma)|gmc\s+yukon)\b/gi;
+
 const CANADIAN_ENTITY_RE =
-  /\b(canada|canadian|albertan?s?|ontario|quebec|québec|alberta|british columbia|manitoba|saskatchewan|nova scotia|new brunswick|newfoundland|prince edward island|yukon|nunavut|toronto|montreal|montréal|vancouver|ottawa|calgary|edmonton|winnipeg|halifax|desjardins|lifelabs|sobeys|loblaws|loblaw|shoppers drug mart|london drugs|canadian ?tire|canada ?goose|canada ?life|golf ?canada|indigo books|sun ?life|manulife|westjet|air ?canada|porter airlines|air transat|bell (?:canada|mts|media|mobility|aliant)|rogers (?:communications|wireless|media|bank|sports|cable|internet|tv|business|network|customers?|account|warns|says|reports|confirms|discloses|data|breach|cyber|incident)|rogers\.com|telus|fido|koodo|freedom mobile|vid[eé]otron|shaw (?:communications|cable|mobile|direct)|chatr|virgin plus|cogeco|sasktel|eastlink|canada revenue agency|cra-arc|agence du revenu du canada|shopify|wattpad|500px|ashley ?madison|giant ?tiger|scotiabank|rbc|cibc|bmo|td bank|national bank of canada|questrade|eq bank|tangerine bank|simplii|wealthsimple|kijiji|cineplex|lululemon|aritzia|tim ?hortons|aldo|stantec|blackberry|ncix|hootsuite|canada post|purolator|icbc|saaq|metrolinx|translink|bc hydro|hydro-qu[eé]bec|hydro one|enbridge|suncor|cenovus|bombardier|magna|opentext|postmillennial|levitt-safety|radiologie|shopperplus|fair ?vote canada|school district 42|mcmaster university)\b/i;
+  /\b(canada|canadian|albertan?s?|ontario(?!\s*,\s*(?:ca\b|calif(?:ornia)?\b)|\s+international\s+airport\b)|quebec|québec|alberta|british columbia|manitoba|saskatchewan|nova scotia|new brunswick|newfoundland|prince edward island|government of yukon|yukon (?:territory|government|energy|hospital|university|college|health|first nations?|rcmp)|whitehorse,?\s+yukon|nunavut|toronto|montreal|montréal|vancouver(?!\s*,\s*(?:wa\b|wash(?:ington)?\b))|ottawa|calgary|edmonton|winnipeg|halifax|desjardins|lifelabs|sobeys|loblaws|loblaw|shoppers drug mart|london drugs|canadian ?tire|canada ?goose|canada ?life|golf ?canada|indigo books|sun ?life|manulife|westjet|air ?canada|porter airlines|air transat|bell (?:canada|mts|media|mobility|aliant)|rogers (?:communications|wireless|media|bank|sports|cable|internet|tv|business|network|customers?|account|warns|says|reports|confirms|discloses|data|breach|cyber|incident)|rogers\.com|telus|fido|koodo|freedom mobile|vid[eé]otron|shaw (?:communications|cable|mobile|direct)|chatr|virgin plus|cogeco|sasktel|eastlink|canada revenue agency|cra-arc|agence du revenu du canada|shopify|wattpad|500px|ashley ?madison|giant ?tiger|scotiabank|rbc|cibc|bmo|td bank|national bank of canada|questrade|eq bank|tangerine bank|simplii|wealthsimple|kijiji|cineplex|lululemon|aritzia|tim ?hortons|aldo (?:group|shoes|canada)|stantec|blackberry|ncix|hootsuite|canada post|purolator|icbc|saaq|metrolinx|translink|bc hydro|hydro-qu[eé]bec|hydro one|enbridge|suncor|cenovus|bombardier|magna (?:international|powertrain|steyr|mining)|opentext|postmillennial|levitt-safety|radiologie|shopperplus|fair ?vote canada|school district 42|mcmaster university)\b/i;
 
 function asString(val: unknown): string {
   return typeof val === "string"
@@ -289,7 +304,8 @@ function isCanadianDomain(raw: string | null | undefined): boolean {
 }
 
 function isCanadianText(text: string): boolean {
-  return CANADIAN_ENTITY_RE.test(text) || /\b[a-z0-9-]+\.ca(?:\b|$)/i.test(text);
+  const scrubbed = text.replace(US_GEO_COLLISION_RE, " ");
+  return CANADIAN_ENTITY_RE.test(scrubbed) || /\b[a-z0-9-]+\.ca(?:\b|$)/i.test(scrubbed);
 }
 
 function classifyHibpSeverity(pwnCount: number, dataClasses: readonly string[]): BreachSeverity {
@@ -435,7 +451,7 @@ export function parseHibpCanadianBreaches(jsonBody: string, nowMs: number): Brea
     const title = String(obj.Title ?? name);
     const desc = String(obj.Description ?? "");
     const cleanedDesc = desc.replace(INCIDENTAL_CA_MENTION_RE, " ");
-    const isCanadian = isCanadianDomain(domainNorm) || CANADIAN_ENTITY_RE.test(`${name} ${title} ${cleanedDesc}`);
+    const isCanadian = isCanadianDomain(domainNorm) || isCanadianText(`${name} ${title} ${cleanedDesc}`);
     if (!isCanadian) continue;
     const sortMs = parseDateMs(obj.AddedDate ?? obj.BreachDate, 0);
     matched.push({ item: obj, sortMs });
@@ -566,11 +582,20 @@ export function parseRansomwareLiveApiJson(jsonBody: string, nowMs: number): Bre
     if (!victim) continue;
     const domain = normalizeBareHostname(item.domain);
     const desc = stripHtmlAndControl(asString(item.description), MAX_SUMMARY_LEN);
-    const isCa =
-      country === "CA" ||
-      country === "CANADA" ||
-      isCanadianDomain(domain) ||
-      isCanadianText(`${victim} ${desc}`);
+    const hasExplicitNonCaCountry =
+      country.length > 0 &&
+      country !== "CA" &&
+      country !== "CAN" &&
+      country !== "CANADA" &&
+      country !== "UNKNOWN" &&
+      country !== "N/A";
+    const isCa = hasExplicitNonCaCountry
+      ? isCanadianDomain(domain)
+      : country === "CA" ||
+        country === "CAN" ||
+        country === "CANADA" ||
+        isCanadianDomain(domain) ||
+        isCanadianText(`${victim} ${desc}`);
     if (!isCa) continue;
     const group = stripHtmlAndControl(asString(item.group) || "Ransomware actor", 60);
     const rawUrl = asString(item.url);
@@ -609,7 +634,7 @@ export function parseRansomwareLiveApiJson(jsonBody: string, nowMs: number): Bre
 }
 
 export function parseRansomwareLiveRss(xml: string, nowMs: number): BreachRow[] {
-  const feed = parseFeedXml(xml, 250);
+  const feed = parseFeedXml(xml);
   const src = sourceByKey("ransomware_live");
   const out: BreachRow[] = [];
   for (const entry of feed.entries) {
@@ -657,6 +682,7 @@ export interface RansomLookLeakCandidate {
 export function parseRansomLookLeaksList(jsonBody: string, nowMs: number): RansomLookLeakCandidate[] {
   const raw = JSON.parse(jsonBody) as unknown;
   if (!Array.isArray(raw)) return [];
+  const fallbackReportedAtMs = unenrichedRansomLookReportedMs(nowMs);
   const candidates: RansomLookLeakCandidate[] = [];
   for (const entry of raw) {
     if (typeof entry !== "object" || entry === null) continue;
@@ -666,9 +692,11 @@ export function parseRansomLookLeaksList(jsonBody: string, nowMs: number): Ranso
     const name = stripHtmlAndControl(String(obj.name ?? ""), 120);
     if (!name) continue;
     const domain = normalizeBareHostname(name);
-    const isCa = (domain !== null && isCanadianDomain(domain)) || CANADIAN_ENTITY_RE.test(name);
+    const isCa = (domain !== null && isCanadianDomain(domain)) || isCanadianText(name);
     if (!isCa) continue;
     const id = Math.trunc(idNum);
+    const indexedRaw = typeof obj.indexed === "string" ? obj.indexed.trim() : "";
+    const hasIndexedDate = /^\d{4}-\d{2}-\d{2}$/.test(indexedRaw);
     candidates.push({
       id,
       row: {
@@ -678,8 +706,10 @@ export function parseRansomLookLeaksList(jsonBody: string, nowMs: number): Ranso
         domain,
         title: stripHtmlAndControl(`${name} — indexed data leak`, MAX_TITLE_LEN),
         summary: "Data leak archive indexed by CIRCL RansomLook.",
-        breach_date: null,
-        reported_at_ms: nowMs,
+        breach_date: hasIndexedDate ? indexedRaw : null,
+        reported_at_ms: hasIndexedDate
+          ? parseDateMs(indexedRaw, fallbackReportedAtMs)
+          : fallbackReportedAtMs,
         pwn_count: null,
         data_classes_json: "[]",
         sector: "Indexed Data Leak (Canada)",
@@ -989,9 +1019,13 @@ export interface BreachSyncResult {
   failedFeeds: string[];
 }
 
+function isLargeBreachCatalog(key: BreachSourceKey): boolean {
+  return key === "hibp_ca" || key === "cisa_kev" || key === "xposedornot_ca";
+}
+
 /**
- * Fetches up to maxFeedsPerTick due breach/leak/ransomware feeds (oldest-synced first) to stay
- * comfortably inside Cloudflare Workers Free subrequest and CPU limits.
+ * Fetches up to maxFeedsPerTick due breach/leak/ransomware feeds (oldest-synced first, capped at
+ * <= 1 multi-MiB bulk catalog per tick) to stay safely inside Cloudflare Workers Free CPU & subrequest limits.
  */
 export async function fetchDueCanadianBreachFeeds(
   existingSync: ReadonlyMap<string, FeedSyncStateRow>,
@@ -1009,7 +1043,20 @@ export async function fetchDueCanadianBreachFeeds(
     return ta - tb;
   });
 
-  const batch = due.slice(0, Math.max(1, maxFeedsPerTick));
+  const targetCount = Math.max(1, maxFeedsPerTick);
+  const batch: BreachSourceDef[] = [];
+  let hasLargeInBatch = false;
+  for (const src of due) {
+    if (batch.length >= targetCount) break;
+    const isLarge = isLargeBreachCatalog(src.key);
+    if (isLarge && hasLargeInBatch) {
+      continue;
+    }
+    if (isLarge) {
+      hasLargeInBatch = true;
+    }
+    batch.push(src);
+  }
   const breaches: BreachRow[] = [];
   const syncUpdates: FeedSyncStateRow[] = [];
   const fetchedFeeds: string[] = [];
@@ -1019,8 +1066,7 @@ export async function fetchDueCanadianBreachFeeds(
     const prev = existingSync.get(src.key);
     fetchedFeeds.push(src.key);
     try {
-      const isLarge =
-        src.key === "hibp_ca" || src.key === "cisa_kev" || src.key === "xposedornot_ca";
+      const isLarge = isLargeBreachCatalog(src.key);
       const res = await fetchQuarantined(src.url, src.allowed_hosts, {
         etag: prev?.etag ?? null,
         lastModified: prev?.last_modified ?? null,

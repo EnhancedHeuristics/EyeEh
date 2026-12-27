@@ -18,6 +18,7 @@ import {
   parseRansomwareLiveRss,
   parseTheRecordRss,
   parseXposedOrNotCanadianBreaches,
+  unenrichedRansomLookReportedMs,
 } from "../../src/adapters/breach-feeds.ts";
 import { pollPlatformProbe } from "../../src/adapters/platform-probe.ts";
 import { pollVendorAdvisory } from "../../src/adapters/vendor-advisories.ts";
@@ -887,5 +888,39 @@ describe("Canadian entity breaches & cyber advisories (Schema v4)", () => {
     assert.equal(pickBreachAiCandidate([first, second])?.breach_id, first.breach_id);
     assert.equal(pickBreachAiCandidate([first, second], new Set([first.breach_id]))?.breach_id, second.breach_id);
     assert.equal(pickBreachAiCandidate([first], new Set([first.breach_id])), null);
+  });
+
+  it("keeps unenriched RansomLook reported_at_ms inside the 365d retention window and stable within each UTC month", () => {
+    for (let month = 0; month < 12; month += 1) {
+      const startOfMonth = Date.UTC(2026, month, 1, 0, 0, 0, 0);
+      const endOfMonth = Date.UTC(2026, month + 1, 0, 23, 59, 59, 999);
+      const s1 = unenrichedRansomLookReportedMs(startOfMonth);
+      const s2 = unenrichedRansomLookReportedMs(endOfMonth);
+      assert.equal(s1, s2);
+      assert.ok(s1 > 0);
+      assert.ok(s1 > endOfMonth - 365 * 86_400_000);
+      assert.ok(s1 <= startOfMonth - 180 * 86_400_000);
+    }
+
+    const candidates = parseRansomLookLeaksList(
+      JSON.stringify([
+        { id: 8801, name: "mapleleak.ca" },
+        { id: 8802, name: "datedleak.ca", indexed: "2026-12-15" },
+      ]),
+      NOW_MS,
+    );
+    const unenriched = candidates.find((c) => c.id === 8801);
+    const dated = candidates.find((c) => c.id === 8802);
+    assert.ok(unenriched && dated);
+    assert.equal(unenriched.row.reported_at_ms, unenrichedRansomLookReportedMs(NOW_MS));
+    assert.ok(unenriched.row.reported_at_ms < dated.row.reported_at_ms);
+
+    const enriched = applyRansomLookLeakDetail(
+      unenriched.row,
+      JSON.stringify({ records: "1,200", columns: ["email"], indexed: "2026-11-10" }),
+      NOW_MS,
+    );
+    assert.equal(enriched.breach_date, "2026-11-10");
+    assert.equal(enriched.reported_at_ms, Date.parse("2026-11-10"));
   });
 });

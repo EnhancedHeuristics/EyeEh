@@ -24,8 +24,11 @@ import {
 import {
   ADVISORY_FRESH_MAX_AGE_S,
   DNS_FRESH_MAX_AGE_S,
+  ISP_FRESH_MAX_AGE_S,
+  PEER_FRESH_MAX_AGE_S,
   evaluateServiceConfidence,
 } from "../../src/accuracy/confidence.ts";
+import { CATALOG, validateCatalog } from "../../src/catalog.ts";
 import {
   SUBREQUEST_SOFT_CAP,
   attributeSuspectedCause,
@@ -855,5 +858,183 @@ describe("src/accuracy/correlation.ts (budget, vantage hold, clustering, CA acce
     assert.equal(cra.suspected_cause?.type, "dns");
     assert.equal(cra.suspected_cause?.key, "resolver:cira_shield");
     assert.equal(cra.ca_reachability, "unknown");
+  });
+
+  it("Cycle 3: prevents single-spike latency escalation, winsorizes lower outliers symmetrically, and enforces E10 401/403 probe rules", () => {
+    let warm: LatencyModelState = createInitialLatencyState();
+    for (let i = 0; i < LATENCY_WARM_SAMPLES + 5; i += 1) {
+      warm = updateLatencyModel(warm, { latencyMs: 200, probeOk: true }).nextState;
+    }
+
+    // Single high spike (3500ms) followed immediately by normal (200ms):
+    // fast EWMA stays > 350ms (+150ms above baseline), so without current-sample threshold this fired sustainedAnomaly.
+    const spike = updateLatencyModel(warm, { latencyMs: 3500, probeOk: true });
+    assert.equal(spike.sampleAnomalous, true);
+    assert.equal(spike.sustainedAnomaly, false);
+    const recovered = updateLatencyModel(spike.nextState, { latencyMs: 200, probeOk: true });
+    assert.equal(recovered.sampleAnomalous, false);
+    assert.equal(recovered.sustainedAnomaly, false);
+    assert.equal(recovered.nextState.anomaly_streak, 0);
+
+    // Lower outlier (1ms) on 200ms baseline must be symmetrically winsorized so sigma does not explode.
+    const prevSigma = Math.sqrt(warm.ewmv_ln!);
+    const lowOutlier = updateLatencyModel(warm, { latencyMs: 1, probeOk: true });
+    const nextSigma = Math.sqrt(lowOutlier.nextState.ewmv_ln!);
+    assert.ok(nextSigma < prevSigma * 1.5, `Expected symmetrical winsorization to bound sigma (${prevSigma} -> ${nextSigma})`);
+
+    // Canonical 33 services pass tightened validateCatalog; header-only, HTML, or bodyless 401/403 probes are rejected.
+    assert.equal(CATALOG.services.length, 33);
+    const validAuthSvc = CATALOG.services.find((s) => s.slug === "1password")!;
+    const mkByos = (probeCfgOverride: Record<string, unknown>) => ({
+      ...CATALOG,
+      edition_profile: { name: "Test BYOS" },
+      services: [
+        {
+          ...validAuthSvc,
+          probe_endpoint: "https://byos.example.ca/auth",
+          allowed_hosts: ["byos.example.ca"],
+          advisory_config: null,
+          probe_config: {
+            url: "https://byos.example.ca/auth",
+            method: "GET",
+            expect_status: [401],
+            degraded_latency_ms: 2000,
+            ...probeCfgOverride,
+          },
+        },
+      ],
+    });
+    assert.throws(() => validateCatalog(mkByos({ expect_headers: { "strict-transport-security": "max-age=31536000" } })), /non-HTML structured/);
+    assert.throws(() => validateCatalog(mkByos({ expect_content_type: "text/html", expect_body_contains: "Unauthorized" })), /non-HTML structured/);
+    assert.throws(() => validateCatalog(mkByos({ expect_content_type: "application/json" })), /non-HTML structured/);
+    assert.doesNotThrow(() => validateCatalog(mkByos({ expect_content_type: "application/json", expect_json_keys: ["error"] })));
+  });
+
+  it("Cycle 3: requires fresh operational peers/ISP for network=ok, deduplicates retry checks, and resets hold on !suspect", () => {
+    // 6.5h-old ISP telemetry (within 8h ISP_FRESH_MAX_AGE_S covering 6h RIPEstat cadence) stays ok;
+    // >8h-old operational OR major_outage ISP telemetry falls back to unknown.
+    const withinCadenceIsp = evaluateServiceConfidence({
+      nowMs: NOW_MS,
+      probeStatus: "operational",
+      probePhase: "ok",
+      consecutiveSuccesses: 4,
+      baselineWarm: true,
+      hasAdvisoryFeed: false,
+      activeAdvisories: [],
+      primaryAsn: 577,
+      ispStatus: "operational",
+      ispUpdatedAtMs: NOW_MS - 23_400 * 1000,
+      peersTotal: 0,
+      peersImpaired: 0,
+    });
+    assert.equal(withinCadenceIsp.confidence.signals[3].state, "ok");
+
+    const staleIsp = evaluateServiceConfidence({
+      nowMs: NOW_MS,
+      probeStatus: "operational",
+      probePhase: "ok",
+      consecutiveSuccesses: 4,
+      baselineWarm: true,
+      hasAdvisoryFeed: false,
+      activeAdvisories: [],
+      primaryAsn: 577,
+      ispStatus: "operational",
+      ispUpdatedAtMs: NOW_MS - (ISP_FRESH_MAX_AGE_S + 120) * 1000,
+      peersTotal: 0,
+      peersImpaired: 0,
+    });
+    assert.equal(staleIsp.confidence.signals[3].state, "unknown");
+
+    const staleImpairedIsp = evaluateServiceConfidence({
+      nowMs: NOW_MS,
+      probeStatus: "operational",
+      probePhase: "ok",
+      consecutiveSuccesses: 4,
+      baselineWarm: true,
+      hasAdvisoryFeed: false,
+      activeAdvisories: [],
+      primaryAsn: 577,
+      ispStatus: "major_outage",
+      ispUpdatedAtMs: NOW_MS - (ISP_FRESH_MAX_AGE_S + 120) * 1000,
+      peersTotal: 0,
+      peersImpaired: 0,
+    });
+    assert.equal(staleImpairedIsp.confidence.signals[3].state, "unknown");
+
+    // In buildAccuracySnapshot, peers that are unknown/held or stale (> PEER_FRESH_MAX_AGE_S) must NOT yield network=ok;
+    // retried target in checks_json deduplicates by label (latest attempt) to 1/1.
+    const services: SnapshotServiceInput[] = [
+      {
+        slug: "svc-a",
+        display_name: "Service A",
+        adapter: "platform_probe",
+        has_advisory_feed: false,
+        asns: [{ asn: 16509, holder: "AWS", role: "origin" }],
+      },
+      {
+        slug: "svc-b",
+        display_name: "Service B",
+        adapter: "platform_probe",
+        has_advisory_feed: false,
+        asns: [{ asn: 16509, holder: "AWS", role: "origin" }],
+      },
+      {
+        slug: "svc-c",
+        display_name: "Service C",
+        adapter: "platform_probe",
+        has_advisory_feed: false,
+        asns: [{ asn: 16509, holder: "AWS", role: "origin" }],
+      },
+    ];
+    const states = new Map<string, EnrichedServiceStateRow>([
+      [
+        "svc-a",
+        makeStateRow("svc-a", {
+          status: "operational",
+          probe_phase: "ok",
+          probe_attempts: 2,
+          checks_json: JSON.stringify([
+            { label: "Primary", ok: false, http_status: 503, latency_ms: 400, failure_class: "http_5xx", attempt: 1, proto: { hsts: true, h3: false, cdn_cache: null, date_skew_s: 0 } },
+            { label: "Primary", ok: true, http_status: 200, latency_ms: 110, failure_class: "none", attempt: 2, proto: { hsts: true, h3: false, cdn_cache: null, date_skew_s: 0 } },
+          ]),
+        }),
+      ],
+      [
+        "svc-b",
+        makeStateRow("svc-b", {
+          status: "unknown",
+          probe_phase: "held",
+        }),
+      ],
+      [
+        "svc-c",
+        makeStateRow("svc-c", {
+          status: "operational",
+          probe_phase: "ok",
+          last_checked_at_ms: NOW_MS - (PEER_FRESH_MAX_AGE_S + 300) * 1000,
+        }),
+      ],
+    ]);
+    const snap = buildAccuracySnapshot({ nowMs: NOW_MS, services, states });
+    const assessA = snap.assessmentsBySlug.get("svc-a")!;
+    assert.equal(assessA.confidence.signals[3].state, "unknown");
+    assert.equal(assessA.probe.targets_total, 1);
+    assert.equal(assessA.probe.targets_ok, 1);
+
+    // When !suspect (e.g. isolated http_5xx degraded), next_vantage_holds resets to 0 even if not operational.
+    const nonVantage = detectAndApplyVantageHold(0, [
+      {
+        slug: "svc-a",
+        status: "degraded",
+        failure_class: "http_5xx",
+        consecutive_failures: 1,
+        primary_asn: 16509,
+        prev_status: "operational",
+        prev_consecutive_failures: 0,
+        prev_vantage_holds: 1,
+      },
+    ]);
+    assert.equal(nonVantage.suspect, false);
+    assert.equal(nonVantage.decisionsBySlug.get("svc-a")?.next_vantage_holds, 0);
   });
 });

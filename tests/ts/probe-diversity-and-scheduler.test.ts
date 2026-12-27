@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import { pollPlatformProbe } from "../../src/adapters/platform-probe.ts";
 import { fetchRadarCaSummary, parseRadarOutageEvents } from "../../src/adapters/radar-ca.ts";
+import { pollVendorAdvisory } from "../../src/adapters/vendor-advisories.ts";
 import {
   VENDOR_DNS_META_KEY,
   VENDOR_DOH_BATCH_SIZE,
@@ -13,7 +14,7 @@ import {
 } from "../../src/adapters/vendor-doh.ts";
 import { SERVICES, SERVICES_BY_SLUG } from "../../src/catalog.ts";
 import { fetchQuarantined } from "../../src/quarantine-fetch.ts";
-import type { FetchLike, ServiceConfig } from "../../src/types.ts";
+import type { FetchLike, ServiceConfig, ServiceStateRow } from "../../src/types.ts";
 
 const NOW_MS = Date.parse("2026-12-22T12:00:00.000Z");
 
@@ -318,6 +319,22 @@ describe("Vendor DoH DNS/DNSSEC batch collector & Cloudflare Radar CA adapter", 
     const invalid = parseVendorDohJson("github", "api.github.com", "cf_1111", "not-json", 20, NOW_MS);
     assert.equal(invalid.status, "degraded");
     assert.equal(invalid.dns_status, null);
+
+    // RRSIG-only answers (type 46 without A/CNAME records) must not falsely mark operational.
+    const rrsigOnly = parseVendorDohJson(
+      "github",
+      "api.github.com",
+      "cf_1111",
+      JSON.stringify({
+        Status: 0,
+        AD: true,
+        Answer: [{ name: "api.github.com.", type: 46, TTL: 60, data: "RRSIG A ..." }],
+      }),
+      35,
+      NOW_MS,
+    );
+    assert.equal(rrsigOnly.answer_count, 0);
+    assert.equal(rrsigOnly.status, "major_outage");
   });
 
   it("rotates vendor DoH batches across services, alternates resolvers, and respects cadence", async () => {
@@ -441,11 +458,203 @@ describe("Vendor DoH DNS/DNSSEC batch collector & Cloudflare Radar CA adapter", 
             asns: [],
             outage: { outageCause: "POWER", outageType: "NATIONWIDE" },
           },
+          {
+            id: "ended-1",
+            startDate: "2026-12-22T07:00:00Z",
+            endDate: "2026-12-22T08:30:00Z",
+            asns: [577],
+            outage: { outageCause: "CABLE_CUT", outageType: "REGIONAL" },
+          },
         ],
       },
       NOW_MS,
     );
     assert.equal(parsedOutages[0].severity, "critical");
     assert.equal(parsedOutages[0].entity_type, "country");
+    assert.equal(parsedOutages[0].updated_at_ms, Date.parse("2026-12-22T09:00:00Z"));
+    assert.equal(parsedOutages[1].updated_at_ms, Date.parse("2026-12-22T08:30:00Z"));
+
+    // Enforce E3 MAX_CONCURRENCY <= 4 across all 5 Radar endpoints.
+    let activeRadar = 0;
+    let maxActiveRadar = 0;
+    const boundedRadar = await fetchRadarCaSummary("token-concurrency", NOW_MS, async () => {
+      activeRadar += 1;
+      maxActiveRadar = Math.max(maxActiveRadar, activeRadar);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      activeRadar -= 1;
+      return new Response(JSON.stringify({ success: true, result: {} }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    assert.equal(boundedRadar.summary.status, "active");
+    assert.ok(maxActiveRadar <= 4, `Expected <= 4 concurrent Radar requests, saw ${maxActiveRadar}`);
+  });
+});
+
+describe("Cycle 3 platform-probe & vendor-advisories regressions", () => {
+  it("separates 429 backoff from outage consecutive_failures on direct and BGP probes", async () => {
+    const gh = SERVICES_BY_SLUG.get("github")!;
+    const baseState: ServiceStateRow = {
+      slug: gh.slug,
+      shard: gh.shard,
+      status: "operational",
+      status_detail: "OK",
+      region_summary_json: "{}",
+      etag: null,
+      last_modified: null,
+      content_sha256: null,
+      last_checked_at_ms: NOW_MS - 360_000,
+      last_changed_at_ms: NOW_MS - 3_600_000,
+      consecutive_failures: 0,
+      backoff_until_ms: 0,
+      last_latency_ms: 20,
+      last_http_status: 200,
+    };
+
+    const rl1 = await pollPlatformProbe(gh, {
+      prevState: baseState,
+      nowMs: NOW_MS,
+      fetchImpl: async () => new Response("rate limit", { status: 429 }),
+    });
+    assert.equal(rl1.status, "operational");
+    assert.equal(rl1.failure_class, "rate_limited");
+    assert.equal(rl1.consecutive_failures, 1);
+
+    // 1st real failure after a 429 must start at consecutive_failures = 1 (degraded, 0 incidents), not major_outage.
+    const transientAfter429 = await pollPlatformProbe(gh, {
+      prevState: {
+        ...baseState,
+        consecutive_failures: rl1.consecutive_failures,
+        backoff_until_ms: rl1.backoff_until_ms,
+        failure_class: rl1.failure_class,
+        probe_phase: rl1.probe_phase,
+      },
+      nowMs: NOW_MS + 600_000,
+      fetchImpl: async () => new Response("bad gateway", { status: 502 }),
+    });
+    assert.equal(transientAfter429.consecutive_failures, 1);
+    assert.equal(transientAfter429.status, "degraded");
+    assert.equal(transientAfter429.incidents.length, 0);
+
+    // Rogers BGP probe: RIPEstat 429 followed by single unannounced check (with IODA down) also starts at 1 (degraded).
+    const rogers = SERVICES_BY_SLUG.get("rogers")!;
+    const rogers429 = await pollPlatformProbe(rogers, {
+      prevState: { ...baseState, slug: rogers.slug, shard: rogers.shard },
+      nowMs: NOW_MS,
+      fetchImpl: async () => new Response("Too Many Requests", { status: 429 }),
+    });
+    assert.equal(rogers429.status, "unknown");
+    assert.equal(rogers429.failure_class, "rate_limited");
+
+    const rogersAfter429 = await pollPlatformProbe(rogers, {
+      prevState: {
+        ...baseState,
+        slug: rogers.slug,
+        shard: rogers.shard,
+        status: rogers429.status,
+        consecutive_failures: rogers429.consecutive_failures,
+        failure_class: rogers429.failure_class,
+        probe_phase: rogers429.probe_phase,
+      },
+      nowMs: NOW_MS + 600_000,
+      fetchImpl: async (url) => {
+        if (String(url).includes("ioda")) {
+          return new Response("down", { status: 503 });
+        }
+        return new Response('{"status":"ok","data":{"announced":false}}', {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    assert.equal(rogersAfter429.consecutive_failures, 1);
+    assert.equal(rogersAfter429.status, "degraded");
+    assert.equal(rogersAfter429.incidents.length, 0);
+  });
+
+  it("picks non-429 failure and sets backoff_until_ms on mixed 429 + 5xx multi-target probes", async () => {
+    const aws = SERVICES_BY_SLUG.get("aws")!;
+    const mixed = await pollPlatformProbe(aws, {
+      nowMs: NOW_MS,
+      fetchImpl: async (url) =>
+        String(url).includes("ca-central-1")
+          ? new Response("Too Many Requests", { status: 429, headers: { "retry-after": "600" } })
+          : new Response("Service Unavailable", { status: 503 }),
+    });
+    assert.equal(mixed.failure_class, "http_5xx");
+    assert.equal(mixed.http_status, 503);
+    assert.equal(mixed.backoff_until_ms, NOW_MS + 600_000);
+    assert.equal(mixed.status, "degraded");
+  });
+
+  it("preserves monitoring recovery hysteresis when recovering from outage with a slow HTTP 200", async () => {
+    const slowSvc = cloneServiceWithProbe("github", "api_health", {
+      url: "https://api.github.com/",
+      method: "GET",
+      expect_status: [200],
+      degraded_latency_ms: 100,
+    });
+    const prevOutage: ServiceStateRow = {
+      slug: "github",
+      shard: 0,
+      status: "major_outage",
+      status_detail: "Direct probe failing",
+      region_summary_json: "{}",
+      etag: null,
+      last_modified: null,
+      content_sha256: null,
+      last_checked_at_ms: NOW_MS - 120_000,
+      last_changed_at_ms: NOW_MS - 600_000,
+      consecutive_failures: 3,
+      backoff_until_ms: 0,
+      last_latency_ms: null,
+      last_http_status: 503,
+      probe_phase: "outage",
+      first_failure_at_ms: NOW_MS - 600_000,
+    };
+
+    const slowRec = await pollPlatformProbe(slowSvc, {
+      prevState: prevOutage,
+      openProbeIncident: {
+        incident_id: "github:probe-existing",
+        vendor_incident_id: "probe-existing",
+        started_at_ms: NOW_MS - 600_000,
+      },
+      nowMs: NOW_MS,
+      fetchImpl: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 130));
+        return new Response('{"ok":true}', {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    assert.equal(slowRec.probe_phase, "recovering");
+    assert.equal(slowRec.status, "degraded");
+    assert.equal(slowRec.incidents_authoritative, false);
+    assert.equal(slowRec.incidents.length, 1);
+    assert.equal(slowRec.incidents[0].incident_id, "github:probe-existing");
+    assert.equal(slowRec.incidents[0].status, "monitoring");
+  });
+
+  it("falls back updated_at_ms to nowMs in statuspage_status when page.updated_at is missing", async () => {
+    const square = SERVICES_BY_SLUG.get("square")!;
+    assert.equal(square.advisory_config?.adapter, "statuspage_status");
+    const adv = await pollVendorAdvisory(square, {
+      nowMs: NOW_MS,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            page: { id: "sq" },
+            status: { indicator: "minor", description: "Degraded card processing" },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    });
+    assert.equal(adv.failed, false);
+    assert.equal(adv.incidents.length, 1);
+    assert.equal(adv.incidents[0].started_at_ms, NOW_MS);
+    assert.equal(adv.incidents[0].updated_at_ms, NOW_MS);
   });
 });

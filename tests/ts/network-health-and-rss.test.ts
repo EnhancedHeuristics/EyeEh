@@ -5,7 +5,17 @@ import { describe, it } from "node:test";
 import vm from "node:vm";
 
 import {
+  fetchDueCanadianBreachFeeds,
+  parseGlobalNewsCaRss,
+  parseRansomLookLeaksList,
+  parseRansomwareLiveApiJson,
+  parseRansomwareLiveRss,
+  unenrichedRansomLookReportedMs,
+} from "../../src/adapters/breach-feeds.ts";
+import {
+  IODA_BASELINE_FREEZE_MAX_MS,
   deriveIspStatus,
+  fetchDueCanadianNetworkHealth,
   parseDnsWireHeader,
   parseDohJsonResponse,
   parseDohWireResponse,
@@ -25,7 +35,14 @@ import {
 } from "../../src/artifacts/rss.ts";
 import { CATALOG } from "../../src/catalog.ts";
 import { CANADIAN_NETWORKS, DNS_RESOLVER_PROBES, buildAsnExternalLinks } from "../../src/network-registry.ts";
-import type { BreachRow, IncidentRow, NetworkEventRow } from "../../src/types.ts";
+import type {
+  BreachRow,
+  FeedSyncStateRow,
+  IncidentRow,
+  NetworkEventRow,
+  NetworkIspStateRow,
+  NetworkMetaRow,
+} from "../../src/types.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..");
 
@@ -325,5 +342,346 @@ describe("RSS 2.0 feeds & /v1/network-ca.json (E4, E7)", () => {
     assert.ok(headers.includes("! Cache-Control"));
     assert.ok(headers.includes("stale-while-revalidate="));
     assert.ok(headers.includes("stale-if-error=86400"));
+  });
+});
+
+describe("Cycle 3 network-health & breach-feeds regressions", () => {
+  it("keeps IODA BGP baseline frozen across >3h and >6h ISP outages and tie-breaks Atlas top_asns", async () => {
+    const now = Date.parse("2026-12-22T12:00:00.000Z");
+    // 4.5h of a 6h window depressed to 20 (9 of 12 samples = 20, 3 samples = 200): P90 stays 200.
+    const fourHourOutageBody = JSON.stringify({
+      data: [[{ entityCode: "812", values: [200, 200, 200, 20, 20, 20, 20, 20, 20, 20, 20, 20] }]],
+    });
+    const sig4h = parseIodaSignalsJson(fourHourOutageBody).get(812);
+    assert.deepEqual(sig4h, { latest: 20, baseline: 200 });
+
+    // >6h outage (100% of 6h window depressed to 20): existing major_outage ISP freezes pre-outage baseline (200).
+    const syncOnlyIodaDue = new Map<string, FeedSyncStateRow>([
+      ["net_doh_ca", { feed_key: "net_doh_ca", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: now, last_status: 200 }],
+    ]);
+    const existingIsps = new Map<number, NetworkIspStateRow>([
+      [
+        812,
+        {
+          asn: 812,
+          slug: "rogers-core",
+          name: "Rogers Communications",
+          tier: "national",
+          region: "National",
+          announced: 1,
+          holder: "ROGERS",
+          v4_prefixes_ris: 200,
+          v6_prefixes_ris: 10,
+          v4_ips: 1000,
+          v6_48s: 100,
+          ris_peers_v4_seeing: 300,
+          ris_peers_v4_total: 320,
+          ris_peers_v6_seeing: 300,
+          ris_peers_v6_total: 320,
+          observed_neighbours: 20,
+          ioda_bgp_latest: 20,
+          ioda_bgp_baseline: 200,
+          ioda_ping_latest: 10,
+          atlas_probes_connected: 10,
+          atlas_probes_disconnected: 2,
+          atlas_anchors: 1,
+          last_ripestat_at_ms: now - 60_000,
+          last_ioda_at_ms: now - 3_600_000,
+          last_atlas_at_ms: now - 60_000,
+          status: "major_outage",
+          status_detail: "IODA BGP visibility drop",
+          updated_at_ms: now - 3_600_000,
+        },
+      ],
+    ]);
+
+    const iodaRes = await fetchDueCanadianNetworkHealth(syncOnlyIodaDue, existingIsps, now, async (url) => {
+      if (String(url).includes("datasource=bgp")) {
+        return new Response(
+          JSON.stringify({ data: [[{ entityCode: "812", values: [20, 20, 20, 20, 20, 20] }]] }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const rogersRow = iodaRes.ispUpdates.find((r) => r.asn === 812);
+    assert.ok(rogersRow);
+    assert.equal(rogersRow.ioda_bgp_baseline, 200);
+    assert.equal(rogersRow.status, "major_outage");
+    const freezeMeta = iodaRes.metaUpdates.find((m) => m.meta_key === "ioda_baseline_freeze_ts");
+    assert.ok(freezeMeta);
+    assert.deepEqual(JSON.parse(freezeMeta.payload_json), { "812": now });
+
+    // Before 48h (at +24h), a permanently lower prefix count (120 vs 200) stays frozen at 200.
+    const metaAtFreeze = new Map<string, NetworkMetaRow>([["ioda_baseline_freeze_ts", freezeMeta]]);
+    const at24h = now + 24 * 3_600_000;
+    const syncAt24h = new Map<string, FeedSyncStateRow>([
+      ["net_doh_ca", { feed_key: "net_doh_ca", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: at24h, last_status: 200 }],
+    ]);
+    const res24h = await fetchDueCanadianNetworkHealth(
+      syncAt24h,
+      new Map([[812, rogersRow]]),
+      at24h,
+      async (url) => {
+        if (String(url).includes("datasource=bgp")) {
+          return new Response(
+            JSON.stringify({ data: [[{ entityCode: "812", values: [120, 120, 120, 120, 120, 120] }]] }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      metaAtFreeze,
+    );
+    const rogers24h = res24h.ispUpdates.find((r) => r.asn === 812);
+    assert.ok(rogers24h);
+    assert.equal(rogers24h.ioda_bgp_baseline, 200);
+    assert.equal(rogers24h.status, "partial_outage");
+    assert.equal(res24h.metaUpdates.length, 0);
+
+    // At >= 48h, if ASN is unannounced (announced === 0), actively dropping (latest < baseline * 0.9), or 0-visibility blackout, keep frozen.
+    const at48h = now + IODA_BASELINE_FREEZE_MAX_MS;
+    const syncAt48h = new Map<string, FeedSyncStateRow>([
+      ["net_doh_ca", { feed_key: "net_doh_ca", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: at48h, last_status: 200 }],
+    ]);
+    const res48hUnannounced = await fetchDueCanadianNetworkHealth(
+      syncAt48h,
+      new Map([[812, { ...rogers24h, announced: 0 }]]),
+      at48h,
+      async (url) => {
+        if (String(url).includes("datasource=bgp")) {
+          return new Response(
+            JSON.stringify({ data: [[{ entityCode: "812", values: [120, 120, 120, 120, 120, 120] }]] }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      metaAtFreeze,
+    );
+    assert.equal(res48hUnannounced.ispUpdates.find((r) => r.asn === 812)?.ioda_bgp_baseline, 200);
+
+    const res48hUnstable = await fetchDueCanadianNetworkHealth(
+      syncAt48h,
+      new Map([[812, rogers24h]]),
+      at48h,
+      async (url) => {
+        if (String(url).includes("datasource=bgp")) {
+          return new Response(
+            JSON.stringify({ data: [[{ entityCode: "812", values: [120, 120, 120, 120, 40, 40] }]] }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      metaAtFreeze,
+    );
+    assert.equal(res48hUnstable.ispUpdates.find((r) => r.asn === 812)?.ioda_bgp_baseline, 200);
+
+    const res48hZero = await fetchDueCanadianNetworkHealth(
+      syncAt48h,
+      new Map([[812, rogers24h]]),
+      at48h,
+      async (url) => {
+        if (String(url).includes("datasource=bgp")) {
+          return new Response(
+            JSON.stringify({ data: [[{ entityCode: "812", values: [0, 0, 0, 0, 0, 0] }]] }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      metaAtFreeze,
+    );
+    assert.equal(res48hZero.ispUpdates.find((r) => r.asn === 812)?.ioda_bgp_baseline, 200);
+    assert.equal(res48hZero.ispUpdates.find((r) => r.asn === 812)?.status, "major_outage");
+
+    // At >= 48h, while announced !== 0 and stable at consolidated prefix level (latest 120 >= baseline 120 * 0.9), thaw & clear freeze entry.
+    const res48hThaw = await fetchDueCanadianNetworkHealth(
+      syncAt48h,
+      new Map([[812, rogers24h]]),
+      at48h,
+      async (url) => {
+        if (String(url).includes("datasource=bgp")) {
+          return new Response(
+            JSON.stringify({ data: [[{ entityCode: "812", values: [120, 120, 120, 120, 120, 120] }]] }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      metaAtFreeze,
+    );
+    const rogersThawed = res48hThaw.ispUpdates.find((r) => r.asn === 812);
+    assert.ok(rogersThawed);
+    assert.equal(rogersThawed.ioda_bgp_baseline, 120);
+    assert.equal(rogersThawed.status, "operational");
+    const clearedOnThaw = res48hThaw.metaUpdates.find((m) => m.meta_key === "ioda_baseline_freeze_ts");
+    assert.ok(clearedOnThaw);
+    assert.deepEqual(JSON.parse(clearedOnThaw.payload_json), {});
+
+    // Natural recovery before 48h (baseline >= 85% of frozen 200) also clears freeze entry immediately.
+    const res24hRecovered = await fetchDueCanadianNetworkHealth(
+      syncAt24h,
+      new Map([[812, rogersRow]]),
+      at24h,
+      async (url) => {
+        if (String(url).includes("datasource=bgp")) {
+          return new Response(
+            JSON.stringify({ data: [[{ entityCode: "812", values: [195, 195, 195, 195, 195, 195] }]] }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      metaAtFreeze,
+    );
+    assert.equal(res24hRecovered.ispUpdates.find((r) => r.asn === 812)?.ioda_bgp_baseline, 195);
+    assert.equal(res24hRecovered.ispUpdates.find((r) => r.asn === 812)?.status, "operational");
+    const clearedOnRecover = res24hRecovered.metaUpdates.find((m) => m.meta_key === "ioda_baseline_freeze_ts");
+    assert.ok(clearedOnRecover);
+    assert.deepEqual(JSON.parse(clearedOnRecover.payload_json), {});
+
+    // RIPE Atlas top_asns tie-breaks equal connected counts by ascending ASN.
+    const syncOnlyAtlasDue = new Map<string, FeedSyncStateRow>([
+      ["net_doh_ca", { feed_key: "net_doh_ca", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: now, last_status: 200 }],
+      ["net_ioda_ca", { feed_key: "net_ioda_ca", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: now, last_status: 200 }],
+    ]);
+    const atlasRes = await fetchDueCanadianNetworkHealth(syncOnlyAtlasDue, new Map(), now, async (url) => {
+      if (String(url).includes("status=1")) {
+        return new Response(
+          JSON.stringify({
+            count: 4,
+            next: null,
+            results: [
+              { id: 1, asn_v4: 852, is_anchor: false },
+              { id: 2, asn_v4: 852, is_anchor: false },
+              { id: 3, asn_v4: 577, is_anchor: false },
+              { id: 4, asn_v4: 577, is_anchor: false },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ count: 0, next: null, results: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const atlasMeta = atlasRes.metaUpdates.find((m) => m.meta_key === "atlas_ca_summary");
+    assert.ok(atlasMeta);
+    const parsedAtlas = JSON.parse(atlasMeta.payload_json) as { top_asns: Array<{ asn: number }> };
+    assert.deepEqual(
+      parsedAtlas.top_asns.map((x) => x.asn),
+      [577, 852],
+    );
+  });
+
+  it("caps bulk breach catalogs to <=1 per tick, filters non-CA collisions, caps RSS to 20, and keeps unenriched RansomLook stable", async () => {
+    const now = Date.parse("2026-12-22T12:00:00.000Z");
+    const largeSet = new Set(["hibp_ca", "xposedornot_ca", "cisa_kev"]);
+    // Mark all non-large feeds fresh so only the 3 large catalogs + 1 small feed are due.
+    const syncState = new Map<string, FeedSyncStateRow>(
+      [
+        "cccs_alerts",
+        "opc_ca",
+        "oipc_ab",
+        "ransomfeed_ca",
+        "ransomware_live",
+        "ransomlook_leaks",
+        "databreaches",
+        "therecord",
+        "ctvnews_ca",
+        "mobilesyrup",
+      ].map((k) => [
+        k,
+        {
+          feed_key: k,
+          etag: null,
+          last_modified: null,
+          content_sha256: null,
+          last_synced_at_ms: now,
+          last_status: 200,
+        },
+      ]),
+    );
+
+    const batchRes = await fetchDueCanadianBreachFeeds(
+      syncState,
+      now,
+      async () => new Response("Not Modified", { status: 304 }),
+      4,
+    );
+    const largeFetched = batchRes.fetchedFeeds.filter((k) => largeSet.has(k));
+    assert.equal(largeFetched.length, 1);
+    assert.equal(batchRes.fetchedFeeds.includes("globalnews_ca"), true);
+
+    // Explicit non-CA country + US geo/name collisions must be rejected unless .ca domain.
+    const rliveApi = parseRansomwareLiveApiJson(
+      JSON.stringify([
+        { victim: "Ontario Municipal Utilities", country: "US", domain: "ontarioca.gov", group: "lockbit", description: "Ontario, CA utility" },
+        { victim: "Clark Clinic", country: "", domain: "clarkclinic.org", group: "play", description: "Clinic in Vancouver, WA" },
+        { victim: "Aldo Martinez Studio", country: "", domain: "aldomartinez.example", group: "akira", description: "Magna cum laude design firm, GMC Yukon fleet" },
+        { victim: "Misclassified CA Corp", country: "US", domain: "maplecorp.ca", group: "play", description: "Canadian domain" },
+        { victim: "Yukon Energy Corp", country: "CA", domain: "yukonenergy.ca", group: "akira", description: "Whitehorse, Yukon utility" },
+      ]),
+      now,
+    );
+    assert.deepEqual(
+      rliveApi.map((r) => r.entity_name),
+      ["Misclassified CA Corp", "Yukon Energy Corp"],
+    );
+
+    // Bare "hacked" sports/lifestyle headlines must not match CANADIAN_NEWS_BREACH_RE, while real hacks match.
+    const gn = parseGlobalNewsCaRss(
+      `<?xml version="1.0"?><rss><channel>
+        <item><title>Toronto forward hacked the puck loose in overtime</title><description>Maple Leafs win in Ontario.</description><link>https://globalnews.ca/news/1/hockey/</link><pubDate>Mon, 22 Dec 2026 10:00:00 +0000</pubDate></item>
+        <item><title>Toronto clinic servers were hacked, patient records exposed</title><description>Investigation underway in Ontario.</description><link>https://globalnews.ca/news/2/clinic/</link><pubDate>Mon, 22 Dec 2026 11:00:00 +0000</pubDate></item>
+      </channel></rss>`,
+      now,
+    );
+    assert.equal(gn.length, 1);
+    assert.match(gn[0].title, /clinic servers were hacked/);
+
+    // E6 20-entry cap on parseRansomwareLiveRss.
+    const items25 = Array.from({ length: 25 }, (_, i) =>
+      `<item><title>grp has just published a new victim : Toronto Victim ${i}</title><description>Toronto, Canada</description><link>https://www.ransomware.live/id/${i}</link><pubDate>Mon, 22 Dec 2026 10:00:00 GMT</pubDate></item>`,
+    ).join("");
+    const rliveRss = parseRansomwareLiveRss(`<?xml version="1.0"?><rss><channel>${items25}</channel></rss>`, now);
+    assert.equal(rliveRss.length, 20);
+
+    // Unenriched RansomLook leaks use deterministic monthly-quantized sentinel inside 365d retention window.
+    const rlook = parseRansomLookLeaksList(JSON.stringify([{ id: 7777, name: "example.ca" }]), now);
+    assert.equal(rlook.length, 1);
+    const expectedSentinel = unenrichedRansomLookReportedMs(now);
+    assert.equal(expectedSentinel, Date.UTC(2026, 5, 1));
+    assert.equal(rlook[0].row.reported_at_ms, expectedSentinel);
+    assert.ok(rlook[0].row.reported_at_ms > now - 365 * 86_400_000);
+    assert.ok(rlook[0].row.reported_at_ms <= now - 180 * 86_400_000);
+    assert.equal(
+      unenrichedRansomLookReportedMs(Date.parse("2026-12-01T00:00:00.000Z")),
+      unenrichedRansomLookReportedMs(Date.parse("2026-12-31T23:59:59.999Z")),
+    );
   });
 });

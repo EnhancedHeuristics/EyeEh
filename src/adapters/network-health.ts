@@ -50,6 +50,7 @@ const CADENCE_RIPESTAT_ASN_MS = 6 * 60 * 60_000;
 const CADENCE_PEERINGDB_IX_MS = 24 * 60 * 60_000;
 const IODA_LOOKBACK_SEC = 6 * 3600;
 const IODA_EVENTS_LOOKBACK_SEC = 7 * 86_400;
+export const IODA_BASELINE_FREEZE_MAX_MS = 48 * 3_600_000;
 
 const ALLOWED_DOH_HOSTS_MAP: ReadonlyMap<string, readonly string[]> = new Map(
   DNS_RESOLVER_PROBES.map((r) => [r.key, r.allowed_hosts]),
@@ -138,11 +139,11 @@ function buildEmptyIspRow(asn: number, nowMs: number): NetworkIspStateRow {
   };
 }
 
-function computeMedian(values: readonly number[]): number | null {
+function computeBaselineP90(values: readonly number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  const idx = Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * 0.9));
+  return sorted[idx];
 }
 
 /**
@@ -363,7 +364,7 @@ export function parseDohWireResponse(
   };
 }
 
-/** Parses batched IODA signals/raw/asn/... response into latest non-null & median baseline per ASN. */
+/** Parses batched IODA signals/raw/asn/... response into latest non-null & P90 baseline per ASN. */
 export function parseIodaSignalsJson(
   jsonBody: string,
 ): Map<number, { latest: number | null; baseline: number | null }> {
@@ -388,7 +389,8 @@ export function parseIodaSignalsJson(
       const latest = values.length >= 2
         ? (values[values.length - 1] + values[values.length - 2]) / 2
         : values[values.length - 1];
-      const baseline = computeMedian(values);
+      // Use 90th-percentile baseline so >3h outages do not collapse a 6h window median.
+      const baseline = computeBaselineP90(values);
       out.set(asn, { latest, baseline });
     }
   }
@@ -656,6 +658,23 @@ export async function fetchDueCanadianNetworkHealth(
     }
   }
 
+  const baselineFreezeTsMap: Record<string, number> = {};
+  const rawFreezeMeta = existingMeta?.get("ioda_baseline_freeze_ts")?.payload_json;
+  if (rawFreezeMeta) {
+    try {
+      const parsed = JSON.parse(rawFreezeMeta) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+          if (/^\d+$/.test(k) && typeof v === "number" && Number.isFinite(v) && v > 0) {
+            baselineFreezeTsMap[k] = Math.trunc(v);
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupt cached freeze map; reconstruct cleanly on next freeze.
+    }
+  }
+
   const getRoutingStatusTs = (asn: number): number => {
     const recorded = routingTsMap[String(asn)];
     if (typeof recorded === "number" && Number.isFinite(recorded) && recorded > 0) {
@@ -786,6 +805,7 @@ export async function fetchDueCanadianNetworkHealth(
     const fromEv = nowSec - IODA_EVENTS_LOOKBACK_SEC;
     const asnCsv = CANADIAN_NETWORKS.map((n) => n.asn).join(",");
     const updatedMap = new Map<number, NetworkIspStateRow>();
+    let freezeMetaDirty = false;
     let anyFail = false;
     let lastStatus = 200;
 
@@ -801,9 +821,54 @@ export async function fetchDueCanadianNetworkHealth(
       for (const n of CANADIAN_NETWORKS) {
         const sig = bgpSignals.get(n.asn);
         if (!sig || (sig.latest === null && sig.baseline === null)) continue;
+        const asnKey = String(n.asn);
         const row = updatedMap.get(n.asn) ?? getOrInitIsp(n.asn);
+        const prevBaseline = row.ioda_bgp_baseline;
+        const prevWasImpaired =
+          row.status === "degraded" ||
+          row.status === "partial_outage" ||
+          row.status === "major_outage";
+        const hasActiveFreeze = baselineFreezeTsMap[asnKey] !== undefined;
         if (sig.latest !== null) row.ioda_bgp_latest = sig.latest;
-        if (sig.baseline !== null) row.ioda_bgp_baseline = sig.baseline;
+        if (sig.baseline !== null) {
+          // Freeze pre-outage baseline while an ISP is degraded/outage (or until window recovers >=85% of frozen baseline)
+          // so multi-hour (>6h) outages never decay baseline down to the outage level, with a 48h thaw/re-learn cap
+          // for permanent BGP prefix consolidations once the ASN remains announced and stable near the new baseline.
+          const shouldConsiderFreeze =
+            (prevWasImpaired || hasActiveFreeze) &&
+            prevBaseline !== null &&
+            prevBaseline >= 10 &&
+            sig.baseline < prevBaseline * 0.85;
+          if (shouldConsiderFreeze) {
+            const freezeStartedMs = baselineFreezeTsMap[asnKey] ?? nowMs;
+            const frozenDurationMs = nowMs - freezeStartedMs;
+            const canThawToNewBaseline =
+              frozenDurationMs >= IODA_BASELINE_FREEZE_MAX_MS &&
+              row.announced !== 0 &&
+              sig.latest !== null &&
+              sig.baseline > 0 &&
+              sig.latest >= sig.baseline * 0.9;
+            if (canThawToNewBaseline) {
+              row.ioda_bgp_baseline = sig.baseline;
+              if (hasActiveFreeze) {
+                delete baselineFreezeTsMap[asnKey];
+                freezeMetaDirty = true;
+              }
+            } else {
+              row.ioda_bgp_baseline = prevBaseline;
+              if (!hasActiveFreeze) {
+                baselineFreezeTsMap[asnKey] = freezeStartedMs;
+                freezeMetaDirty = true;
+              }
+            }
+          } else {
+            row.ioda_bgp_baseline = sig.baseline;
+            if (hasActiveFreeze) {
+              delete baselineFreezeTsMap[asnKey];
+              freezeMetaDirty = true;
+            }
+          }
+        }
         row.last_ioda_at_ms = nowMs;
         updatedMap.set(n.asn, row);
       }
@@ -863,6 +928,14 @@ export async function fetchDueCanadianNetworkHealth(
       row.status_detail = derived.detail;
       row.updated_at_ms = nowMs;
       result.ispUpdates.push(row);
+    }
+
+    if (freezeMetaDirty) {
+      result.metaUpdates.push({
+        meta_key: "ioda_baseline_freeze_ts",
+        payload_json: JSON.stringify(baselineFreezeTsMap),
+        updated_at_ms: nowMs,
+      });
     }
 
     if (anyFail) result.failedSources.push("net_ioda_ca");
@@ -952,7 +1025,7 @@ export async function fetchDueCanadianNetworkHealth(
           disconnected: discOk ? (disc.byAsn.get(asn)?.count ?? 0) : (existingIsps.get(asn)?.atlas_probes_disconnected ?? 0),
           anchors: (conn.byAsn.get(asn)?.anchors ?? 0) + (discOk ? (disc.byAsn.get(asn)?.anchors ?? 0) : 0),
         }))
-        .sort((a, b) => b.connected - a.connected)
+        .sort((a, b) => b.connected - a.connected || a.asn - b.asn)
         .slice(0, 15);
 
       const summary: AtlasCaSummary = {

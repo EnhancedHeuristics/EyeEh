@@ -114,7 +114,7 @@ export function parseVendorDohJson(
         item !== null &&
         (item as Record<string, unknown>).type !== 46, // exclude RRSIG metadata records from answer count
     );
-    const answerCount = aOrCname.length > 0 ? aOrCname.length : rawAnswers.length;
+    const answerCount = aOrCname.length;
     let ttlMin: number | null = null;
     for (const ans of aOrCname) {
       if (typeof ans.TTL === "number" && Number.isFinite(ans.TTL) && ans.TTL >= 0) {

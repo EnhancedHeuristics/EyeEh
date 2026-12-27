@@ -28,7 +28,7 @@ import type {
   ServiceStateRow,
   VendorDnsHealthEntry,
 } from "../types.ts";
-import { evaluateServiceConfidence } from "./confidence.ts";
+import { PEER_FRESH_MAX_AGE_S, evaluateServiceConfidence } from "./confidence.ts";
 import type { AdvisorySignalItem } from "./confidence.ts";
 import { evaluateLatencyState } from "./latency-model.ts";
 import { ACCURACY_MODEL_VERSION, FAILURE_CLASSES, PROBE_PHASES } from "./types.ts";
@@ -251,8 +251,8 @@ export function detectAndApplyVantageHold(
         next_vantage_holds: VANTAGE_MAX_CONSECUTIVE_HOLDS,
       });
     } else {
-      // Healthy or non-vantage tick resets consecutive hold budget when operational.
-      const resetHolds = obs.status === "operational" ? 0 : prevHolds;
+      // Healthy or non-vantage tick resets consecutive hold budget whenever !suspect or not a network failure.
+      const resetHolds = !suspect || !isNetworkFail || obs.status === "operational" ? 0 : prevHolds;
       decisionsBySlug.set(obs.slug, {
         slug: obs.slug,
         hold: false,
@@ -857,13 +857,22 @@ export function buildAccuracySnapshot(input: AccuracySnapshotInput): AccuracySna
 
   // Build peer counts per primary origin/edge ASN and cluster inputs.
   const peerTotalByAsn = new Map<number, number>();
+  const peerOperationalByAsn = new Map<number, number>();
   const peerImpairedByAsn = new Map<number, number>();
   const clusterInputs: ClusterServiceInput[] = [];
+  const peerFreshMs = PEER_FRESH_MAX_AGE_S * 1000;
 
   for (const svc of input.services) {
     const row = input.states.get(svc.slug);
     const status: CanonicalStatus =
       svc.adapter === "official_link_only" ? "link_only" : (row?.status ?? "unknown");
+    const phase = parseProbePhase(row?.probe_phase, status);
+    const isFreshOperational =
+      status === "operational" &&
+      phase !== "held" &&
+      row !== undefined &&
+      (row.last_checked_at_ms ?? 0) > 0 &&
+      input.nowMs - row.last_checked_at_ms <= peerFreshMs;
     const activeAdvs = input.activeAdvisoriesBySlug?.get(svc.slug) ?? [];
     const hasActiveAdv = activeAdvs.some(
       (a) =>
@@ -884,6 +893,9 @@ export function buildAccuracySnapshot(input: AccuracySnapshotInput): AccuracySna
     const primary = getPrimaryOriginAsn(svc.asns);
     if (primary && svc.adapter !== "official_link_only") {
       peerTotalByAsn.set(primary.asn, (peerTotalByAsn.get(primary.asn) ?? 0) + 1);
+      if (isFreshOperational) {
+        peerOperationalByAsn.set(primary.asn, (peerOperationalByAsn.get(primary.asn) ?? 0) + 1);
+      }
       if (isServiceImpairedStatus(status)) {
         peerImpairedByAsn.set(primary.asn, (peerImpairedByAsn.get(primary.asn) ?? 0) + 1);
       }
@@ -1029,20 +1041,40 @@ export function buildAccuracySnapshot(input: AccuracySnapshotInput): AccuracySna
 
     // Exclude self from peer counts so peers reflect other services on the same ASN.
     const rawPeersTotal = primaryAsnNum !== null ? (peerTotalByAsn.get(primaryAsnNum) ?? 0) : 0;
+    const rawPeersOperational = primaryAsnNum !== null ? (peerOperationalByAsn.get(primaryAsnNum) ?? 0) : 0;
     const rawPeersImpaired = primaryAsnNum !== null ? (peerImpairedByAsn.get(primaryAsnNum) ?? 0) : 0;
     const selfCounted = !isLinkOnly && primaryAsnNum !== null ? 1 : 0;
+    const selfOperational =
+      selfCounted === 1 &&
+      probeStatus === "operational" &&
+      probePhase !== "held" &&
+      row !== undefined &&
+      (row.last_checked_at_ms ?? 0) > 0 &&
+      input.nowMs - row.last_checked_at_ms <= peerFreshMs
+        ? 1
+        : 0;
     const selfImpaired = selfCounted === 1 && isServiceImpairedStatus(probeStatus) ? 1 : 0;
     const peersTotal = Math.max(0, rawPeersTotal - selfCounted);
+    const peersOperational = Math.max(0, rawPeersOperational - selfOperational);
     const peersImpaired = Math.max(0, rawPeersImpaired - selfImpaired);
 
     const memberClusters = clustersBySlug.get(svc.slug) ?? [];
     const activeAdvisories = input.activeAdvisoriesBySlug?.get(svc.slug) ?? [];
     const advSyncRow = input.feedSyncByKey?.get(`adv:${svc.slug}`) ?? null;
 
-    const targetsTotal = checks.length > 0 ? checks.length : isLinkOnly ? 0 : 1;
+    // Deduplicate checks by target label (latest attempt) so retries don't double-count targets.
+    const latestChecksByLabel = new Map<string, ProbeCheckAttempt>();
+    for (const chk of checks) {
+      const prev = latestChecksByLabel.get(chk.label);
+      if (!prev || chk.attempt >= prev.attempt) {
+        latestChecksByLabel.set(chk.label, chk);
+      }
+    }
+    const dedupedChecks = [...latestChecksByLabel.values()];
+    const targetsTotal = dedupedChecks.length > 0 ? dedupedChecks.length : isLinkOnly ? 0 : 1;
     const targetsOk =
-      checks.length > 0
-        ? checks.filter((c) => c.ok).length
+      dedupedChecks.length > 0
+        ? dedupedChecks.filter((c) => c.ok).length
         : probeStatus === "operational"
           ? targetsTotal
           : 0;
@@ -1075,6 +1107,7 @@ export function buildAccuracySnapshot(input: AccuracySnapshotInput): AccuracySna
       ispStatus: matchedIsp?.status ?? null,
       ispUpdatedAtMs: matchedIsp?.updated_at_ms ?? null,
       peersImpaired,
+      peersOperational,
       peersTotal,
       inCorrelationCluster: memberClusters.length > 0,
     });

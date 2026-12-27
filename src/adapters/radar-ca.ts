@@ -6,7 +6,7 @@
  * When env.RADAR_API_TOKEN is absent, returns status="token_required" cleanly with zero outbound calls.
  */
 
-import { USER_AGENT } from "../quarantine-fetch.ts";
+import { MAX_CONCURRENCY, USER_AGENT, mapWithConcurrency } from "../quarantine-fetch.ts";
 import { MAX_SUMMARY_LEN, MAX_TITLE_LEN, safeRfc4151IdSync, stripHtmlAndControl } from "../sanitize.ts";
 import type { BreachSeverity, FetchLike, NetworkEventRow } from "../types.ts";
 
@@ -122,7 +122,7 @@ async function radarGetJson(
   return (parsed.result ?? {}) as Record<string, unknown>;
 }
 
-export function parseRadarOutageEvents(result: Record<string, unknown>, nowMs: number): NetworkEventRow[] {
+export function parseRadarOutageEvents(result: Record<string, unknown>, _nowMs: number): NetworkEventRow[] {
   const annotations = Array.isArray(result.annotations) ? result.annotations : [];
   const out: NetworkEventRow[] = [];
   for (const raw of annotations) {
@@ -163,7 +163,7 @@ export function parseRadarOutageEvents(result: Record<string, unknown>, nowMs: n
       started_at_ms: Math.trunc(startMs),
       ended_at_ms: endMs,
       reference_url: "https://radar.cloudflare.com/ca",
-      updated_at_ms: nowMs,
+      updated_at_ms: endMs ?? Math.trunc(startMs),
     });
     if (out.length >= 10) break;
   }
@@ -189,13 +189,25 @@ export async function fetchRadarCaSummary(
   let nxdomainPct: number | null = null;
   let succeededCount = 0;
 
-  const [outagesS, dnssecS, rcodeS, hijacksS, leaksS] = await Promise.allSettled([
-    radarGetJson(`${RADAR_BASE}/annotations/outages?location=CA&dateRange=7d&limit=10&format=JSON`, token, fetchFn),
-    radarGetJson(`${RADAR_BASE}/dns/summary/dnssec?location=CA&dateRange=1d&format=JSON`, token, fetchFn),
-    radarGetJson(`${RADAR_BASE}/dns/summary/response_code?location=CA&dateRange=1d&format=JSON`, token, fetchFn),
-    radarGetJson(`${RADAR_BASE}/bgp/hijacks/events?involvedCountry=CA&dateRange=7d&minConfidence=5&sortBy=TIME&sortOrder=DESC&per_page=10&format=JSON`, token, fetchFn),
-    radarGetJson(`${RADAR_BASE}/bgp/leaks/events?involvedCountry=CA&dateRange=7d&per_page=10&format=JSON`, token, fetchFn),
-  ]);
+  const radarUrls = [
+    `${RADAR_BASE}/annotations/outages?location=CA&dateRange=7d&limit=10&format=JSON`,
+    `${RADAR_BASE}/dns/summary/dnssec?location=CA&dateRange=1d&format=JSON`,
+    `${RADAR_BASE}/dns/summary/response_code?location=CA&dateRange=1d&format=JSON`,
+    `${RADAR_BASE}/bgp/hijacks/events?involvedCountry=CA&dateRange=7d&minConfidence=5&sortBy=TIME&sortOrder=DESC&per_page=10&format=JSON`,
+    `${RADAR_BASE}/bgp/leaks/events?involvedCountry=CA&dateRange=7d&per_page=10&format=JSON`,
+  ] as const;
+
+  const [outagesS, dnssecS, rcodeS, hijacksS, leaksS] = await mapWithConcurrency(
+    radarUrls,
+    MAX_CONCURRENCY,
+    async (url): Promise<PromiseSettledResult<Record<string, unknown>>> => {
+      try {
+        return { status: "fulfilled", value: await radarGetJson(url, token, fetchFn) };
+      } catch (reason) {
+        return { status: "rejected", reason };
+      }
+    },
+  );
 
   if (outagesS.status === "fulfilled") {
     succeededCount += 1;

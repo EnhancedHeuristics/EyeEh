@@ -649,6 +649,7 @@ export async function pollPlatformProbe(
   let retriedRecovered = false;
   let confirmOk = false;
   let confirmLabel: string | null = null;
+  let confirmColo: string | null = null;
   let onDemandDns: OnDemandDnsCheck | null = null;
   let totalAttempts = 1;
 
@@ -661,7 +662,8 @@ export async function pollPlatformProbe(
     !initialRateLimitedOnly &&
     outcomes.some((o) => !o.ok)
   ) {
-    const firstFailIdx = outcomes.findIndex((o) => !o.ok);
+    const nonRlFailIdx = outcomes.findIndex((o) => !o.ok && !o.rateLimited);
+    const firstFailIdx = nonRlFailIdx >= 0 ? nonRlFailIdx : outcomes.findIndex((o) => !o.ok);
     const firstFailOut = outcomes[firstFailIdx];
 
     // 1) In-tick retry for fresh or suspect network/5xx failures.
@@ -714,6 +716,7 @@ export async function pollPlatformProbe(
       if (checks.length < 3) {
         checks.push(toCheckAttempt(confirmOut));
       }
+      confirmColo = confirmOut.cfRayColo;
       if (confirmOut.ok) {
         confirmOk = true;
       }
@@ -737,7 +740,8 @@ export async function pollPlatformProbe(
     .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
   const maxLatencyMs = latencies.length > 0 ? Math.max(...latencies) : null;
   const primaryHttpStatus = primary.httpStatus;
-  const observedColo = outcomes.map((o) => o.cfRayColo).find((c): c is string => c !== null) ?? null;
+  const observedColo =
+    outcomes.map((o) => o.cfRayColo).find((c): c is string => c !== null) ?? confirmColo;
   const prevColo = options.prevColo ?? prevState?.lat_last_colo ?? null;
   const coloChanged = Boolean(observedColo && prevColo && observedColo !== prevColo);
 
@@ -846,10 +850,14 @@ export async function pollPlatformProbe(
         for (const o of outcomes) {
           fallbackSummary[o.label] = `Direct confirm OK (${fallbackConfirmLabel}, ${confirmOut.latencyMs ?? 0}ms; RIPEstat ${failKind})`;
         }
+        const effectiveConfirmColo = confirmOut.cfRayColo ?? observedColo;
+        const confirmColoChanged = Boolean(
+          effectiveConfirmColo && prevColo && effectiveConfirmColo !== prevColo,
+        );
         const latUpdate = updateLatencyModel(prevLatState, {
           latencyMs: confirmOut.latencyMs ?? firstFail.latencyMs,
           probeOk: true,
-          coloChanged,
+          coloChanged: confirmColoChanged,
           hardThresholdMs: config.degraded_latency_ms,
         });
         return {
@@ -896,8 +904,14 @@ export async function pollPlatformProbe(
     let consecutiveFailures = 0;
     let backoffUntilMs = 0;
     if (firstFail.rateLimited) {
-      consecutiveFailures = (prevState?.consecutive_failures ?? 0) + 1;
-      backoffUntilMs = computeBackoffMs(consecutiveFailures, firstFail.retryAfter, nowMs);
+      const rateLimitStep =
+        (prevState?.failure_class &&
+        prevState.failure_class !== "rate_limited" &&
+        prevState.failure_class !== "none"
+          ? 0
+          : (prevState?.consecutive_failures ?? 0)) + 1;
+      consecutiveFailures = rateLimitStep;
+      backoffUntilMs = computeBackoffMs(rateLimitStep, firstFail.retryAfter, nowMs);
       detail = `RIPEstat telemetry rate-limited (HTTP 429; ${asnLabel} route status unverified)`;
     } else if (isTimeout) {
       detail = `RIPEstat telemetry timeout (${asnLabel} route status unverified)`;
@@ -947,7 +961,12 @@ export async function pollPlatformProbe(
     failedOutcomes.length > 0 &&
     failedOutcomes.every((o) => o.rateLimited)
   ) {
-    const consecutiveFailures = (prevState?.consecutive_failures ?? 0) + 1;
+    const rateLimitStep =
+      (prevState?.failure_class &&
+      prevState.failure_class !== "rate_limited" &&
+      prevState.failure_class !== "none"
+        ? 0
+        : (prevState?.consecutive_failures ?? 0)) + 1;
     const preservedStatus: CanonicalStatus =
       prevState && prevState.status !== "link_only" ? prevState.status : "unknown";
     return {
@@ -965,8 +984,8 @@ export async function pollPlatformProbe(
       http_status: 429,
       not_modified: false,
       failed: true,
-      consecutive_failures: consecutiveFailures,
-      backoff_until_ms: computeBackoffMs(consecutiveFailures, rateLimitedOutcome.retryAfter, nowMs),
+      consecutive_failures: rateLimitStep,
+      backoff_until_ms: computeBackoffMs(rateLimitStep, rateLimitedOutcome.retryAfter, nowMs),
       incidents_authoritative: false,
       probe_phase: "held",
       failure_class: "rate_limited",
@@ -992,6 +1011,74 @@ export async function pollPlatformProbe(
       coloChanged,
       hardThresholdMs: threshold,
     });
+
+    const prevWasOutage = prevPhase === "outage";
+    const prevWasRecovering = prevPhase === "recovering";
+    const prevWasSuspect = prevPhase === "suspect";
+    const openInc = options.openProbeIncident ?? null;
+
+    // Hysteresis recovery step: first success after confirmed outage enters "recovering"
+    // so a transient 1-tick recovery (even with slow HTTP 200) does not close and re-open a duplicate incident.
+    if (prevWasOutage && openInc) {
+      const slowRecovery = latUpdate.shouldDegradeStatus && service.probe_type !== "bgp_as_overview";
+      const monitoringIncident: NormalizedIncident = {
+        incident_id: openInc.incident_id,
+        slug: service.slug,
+        vendor_incident_id: openInc.vendor_incident_id,
+        title: stripHtmlAndControl(
+          `${service.display_name} direct platform probe recovering`,
+          MAX_TITLE_LEN,
+        ),
+        summary: stripHtmlAndControl(
+          slowRecovery
+            ? `Direct probe succeeded on ${primary.host} with elevated latency (HTTP ${primaryHttpStatus ?? 200}, ${maxLatencyMs ?? 0}ms > ${threshold}ms); monitoring for consecutive confirmation before resolving.`
+            : `Direct probe succeeded on ${primary.host} (HTTP ${primaryHttpStatus ?? 200}, ${maxLatencyMs ?? 0}ms); monitoring for consecutive confirmation before resolving.`,
+          MAX_SUMMARY_LEN,
+        ),
+        impact: prevState?.status === "major_outage" ? "major_outage" : "partial_outage",
+        status: "monitoring",
+        vendor_url: service.official_status_url,
+        regions: [...service.region_filters],
+        ca_impacted: true,
+        started_at_ms: Math.trunc(openInc.started_at_ms),
+        updated_at_ms: nowMs,
+        resolved_at_ms: null,
+        source: "platform_probe",
+      };
+      return {
+        slug: service.slug,
+        shard: service.shard,
+        status: slowRecovery ? "degraded" : "operational",
+        status_detail: slowRecovery
+          ? `Direct probe recovering with elevated latency (${maxLatencyMs ?? 0}ms > ${threshold}ms) on ${primary.host}; confirming`
+          : `Direct probe recovering (HTTP ${primaryHttpStatus ?? 200}, ${maxLatencyMs ?? 0}ms; confirming)`,
+        region_summary: regionSummary,
+        incidents: [monitoringIncident],
+        etag: null,
+        last_modified: null,
+        content_sha256: primary.contentSha256,
+        checked_at_ms: nowMs,
+        latency_ms: maxLatencyMs,
+        http_status: primaryHttpStatus,
+        not_modified: false,
+        failed: false,
+        consecutive_failures: 0,
+        backoff_until_ms: 0,
+        incidents_authoritative: false,
+        probe_phase: "recovering",
+        failure_class: "none",
+        consecutive_successes: 1,
+        first_failure_at_ms: prevState?.first_failure_at_ms ?? openInc.started_at_ms,
+        recovery_started_at_ms: nowMs,
+        probe_attempts: totalAttempts,
+        colo: observedColo,
+        checks,
+        latency_model: latUpdate.nextState,
+        latency_anomalous: latUpdate.sustainedAnomaly,
+        relearned_latency: latUpdate.relearned,
+        flap: retriedRecovered,
+      };
+    }
 
     if (latUpdate.shouldDegradeStatus) {
       // Third-party BGP telemetry API latency does not indicate a vendor ISP outage.
@@ -1053,69 +1140,6 @@ export async function pollPlatformProbe(
         latency_model: latUpdate.nextState,
         latency_anomalous: latUpdate.sustainedAnomaly,
         relearned_latency: latUpdate.relearned,
-      };
-    }
-
-    const prevWasOutage = prevPhase === "outage";
-    const prevWasRecovering = prevPhase === "recovering";
-    const prevWasSuspect = prevPhase === "suspect";
-    const openInc = options.openProbeIncident ?? null;
-
-    // Hysteresis recovery step: first success after confirmed outage enters "recovering"
-    // so a transient 1-tick recovery does not close and re-open a duplicate incident.
-    if (prevWasOutage && openInc) {
-      const monitoringIncident: NormalizedIncident = {
-        incident_id: openInc.incident_id,
-        slug: service.slug,
-        vendor_incident_id: openInc.vendor_incident_id,
-        title: stripHtmlAndControl(
-          `${service.display_name} direct platform probe recovering`,
-          MAX_TITLE_LEN,
-        ),
-        summary: stripHtmlAndControl(
-          `Direct probe succeeded on ${primary.host} (HTTP ${primaryHttpStatus ?? 200}, ${maxLatencyMs ?? 0}ms); monitoring for consecutive confirmation before resolving.`,
-          MAX_SUMMARY_LEN,
-        ),
-        impact: prevState?.status === "major_outage" ? "major_outage" : "partial_outage",
-        status: "monitoring",
-        vendor_url: service.official_status_url,
-        regions: [...service.region_filters],
-        ca_impacted: true,
-        started_at_ms: Math.trunc(openInc.started_at_ms),
-        updated_at_ms: nowMs,
-        resolved_at_ms: null,
-        source: "platform_probe",
-      };
-      return {
-        slug: service.slug,
-        shard: service.shard,
-        status: "operational",
-        status_detail: `Direct probe recovering (HTTP ${primaryHttpStatus ?? 200}, ${maxLatencyMs ?? 0}ms; confirming)`,
-        region_summary: regionSummary,
-        incidents: [monitoringIncident],
-        etag: null,
-        last_modified: null,
-        content_sha256: primary.contentSha256,
-        checked_at_ms: nowMs,
-        latency_ms: maxLatencyMs,
-        http_status: primaryHttpStatus,
-        not_modified: false,
-        failed: false,
-        consecutive_failures: 0,
-        backoff_until_ms: 0,
-        incidents_authoritative: false,
-        probe_phase: "recovering",
-        failure_class: "none",
-        consecutive_successes: 1,
-        first_failure_at_ms: prevState?.first_failure_at_ms ?? openInc.started_at_ms,
-        recovery_started_at_ms: nowMs,
-        probe_attempts: totalAttempts,
-        colo: observedColo,
-        checks,
-        latency_model: latUpdate.nextState,
-        latency_anomalous: latUpdate.sustainedAnomaly,
-        relearned_latency: latUpdate.relearned,
-        flap: retriedRecovered,
       };
     }
 
@@ -1207,8 +1231,25 @@ export async function pollPlatformProbe(
   }
 
   // One or more targets failed: flap-resistant confirmation ladder.
-  const consecutiveFailures = (prevState?.consecutive_failures ?? 0) + 1;
-  const firstFail = failedOutcomes[0];
+  // Keep 429 rate-limit backoff independent from outage failure counts unless already in confirmed outage.
+  const wasConfirmedOutage =
+    prevPhase === "outage" ||
+    Boolean(options.openProbeIncident) ||
+    prevState?.status === "major_outage" ||
+    prevState?.status === "partial_outage";
+  const priorOutageFailures =
+    prevState?.failure_class === "rate_limited" && !wasConfirmedOutage
+      ? 0
+      : (prevState?.consecutive_failures ?? 0);
+  const consecutiveFailures = priorOutageFailures + 1;
+  const firstFail = failedOutcomes.find((o) => !o.rateLimited) ?? failedOutcomes[0];
+  const mixedBackoffUntilMs = rateLimitedOutcome
+    ? computeBackoffMs(
+        (prevState?.failure_class === "rate_limited" ? (prevState.consecutive_failures ?? 0) : 0) + 1,
+        rateLimitedOutcome.retryAfter,
+        nowMs,
+      )
+    : 0;
   const failSummary = failedOutcomes
     .map((o) => `${o.label}: ${o.reason}`)
     .join("; ");
@@ -1221,7 +1262,9 @@ export async function pollPlatformProbe(
 
   const prevWasRecovering = prevPhase === "recovering";
   const firstFailureAtMs =
-    prevState?.first_failure_at_ms && prevState.first_failure_at_ms > 0
+    prevState?.failure_class !== "rate_limited" &&
+    prevState?.first_failure_at_ms &&
+    prevState.first_failure_at_ms > 0
       ? Math.trunc(prevState.first_failure_at_ms)
       : nowMs;
 
@@ -1253,7 +1296,7 @@ export async function pollPlatformProbe(
         not_modified: false,
         failed: true,
         consecutive_failures: consecutiveFailures,
-        backoff_until_ms: 0,
+        backoff_until_ms: mixedBackoffUntilMs,
         incidents_authoritative: false,
         probe_phase: "suspect",
         failure_class: firstFail.failureClass,
@@ -1289,7 +1332,7 @@ export async function pollPlatformProbe(
         not_modified: false,
         failed: true,
         consecutive_failures: consecutiveFailures,
-        backoff_until_ms: 0,
+        backoff_until_ms: mixedBackoffUntilMs,
         incidents_authoritative: false,
         probe_phase: "suspect",
         failure_class: firstFail.failureClass,
@@ -1324,7 +1367,7 @@ export async function pollPlatformProbe(
         not_modified: false,
         failed: true,
         consecutive_failures: consecutiveFailures,
-        backoff_until_ms: 0,
+        backoff_until_ms: mixedBackoffUntilMs,
         incidents_authoritative: false,
         probe_phase: "suspect",
         failure_class: firstFail.failureClass,
@@ -1365,7 +1408,7 @@ export async function pollPlatformProbe(
       not_modified: false,
       failed: true,
       consecutive_failures: consecutiveFailures,
-      backoff_until_ms: 0,
+      backoff_until_ms: mixedBackoffUntilMs,
       incidents_authoritative: false,
       probe_phase: "suspect",
       failure_class: firstFail.failureClass,
@@ -1434,7 +1477,7 @@ export async function pollPlatformProbe(
     not_modified: false,
     failed: true,
     consecutive_failures: consecutiveFailures,
-    backoff_until_ms: 0,
+    backoff_until_ms: mixedBackoffUntilMs,
     incidents_authoritative: false,
     probe_phase: "outage",
     failure_class: firstFail.failureClass,

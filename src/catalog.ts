@@ -95,20 +95,27 @@ function validateProbeTargetRules(
   ) {
     throw new Error(`${labelPrefix} HEAD probe cannot define body or JSON assertions`);
   }
-  const hasExpectHeaders =
-    typeof cfg.expect_headers === "object" &&
-    cfg.expect_headers !== null &&
-    !Array.isArray(cfg.expect_headers) &&
-    Object.keys(cfg.expect_headers as Record<string, unknown>).length > 0;
+  const hasStructuredMarker =
+    (typeof cfg.expect_body_contains === "string" && cfg.expect_body_contains.trim().length > 0) ||
+    (Array.isArray(cfg.expect_json_keys) && cfg.expect_json_keys.length > 0) ||
+    (Array.isArray(cfg.expect_json_nonempty) && cfg.expect_json_nonempty.length > 0) ||
+    (typeof cfg.expect_json_equals === "object" &&
+      cfg.expect_json_equals !== null &&
+      !Array.isArray(cfg.expect_json_equals) &&
+      Object.keys(cfg.expect_json_equals as Record<string, unknown>).length > 0);
+  const ctLower =
+    typeof cfg.expect_content_type === "string"
+      ? cfg.expect_content_type.trim().toLowerCase()
+      : "";
+  const hasNonHtmlStructuredCt =
+    ctLower.length > 0 &&
+    !ctLower.includes("html") &&
+    !ctLower.includes("text/plain") &&
+    (ctLower.includes("json") || ctLower.includes("xml") || ctLower.includes("jwt") || ctLower.includes("problem+"));
   const expectsAuth = cfg.expect_status.some((st) => st === 401 || st === 403);
-  if (
-    expectsAuth &&
-    typeof cfg.expect_content_type !== "string" &&
-    typeof cfg.expect_body_contains !== "string" &&
-    !hasExpectHeaders
-  ) {
+  if (expectsAuth && (!hasNonHtmlStructuredCt || !hasStructuredMarker)) {
     throw new Error(
-      `${labelPrefix} accepting 401/403 must declare expect_content_type, expect_body_contains, or expect_headers`,
+      `${labelPrefix} accepting 401/403 must declare a non-HTML structured expect_content_type (json/xml) and body/JSON markers`,
     );
   }
 }

@@ -38,6 +38,8 @@ export const WEIGHT_NETWORK = 1;
 
 export const ADVISORY_FRESH_MAX_AGE_S = 1_800; // 30 minutes
 export const DNS_FRESH_MAX_AGE_S = 10_800; // 3 hours
+export const ISP_FRESH_MAX_AGE_S = 28_800; // 8 hours (covers 6h RIPEstat ASN cadence)
+export const PEER_FRESH_MAX_AGE_S = 3_600; // 1 hour (covers 6m shard probe cadence)
 
 export const CONFIDENCE_HIGH_MIN = 80;
 export const CONFIDENCE_MEDIUM_MIN = 55;
@@ -89,6 +91,7 @@ export interface ConfidenceEvaluationInput {
   readonly ispStatus?: NetworkHealthStatus | null;
   readonly ispUpdatedAtMs?: number | null;
   readonly peersImpaired?: number;
+  readonly peersOperational?: number;
   readonly peersTotal?: number;
   readonly inCorrelationCluster?: boolean;
 }
@@ -317,14 +320,22 @@ function evaluateNetworkSignal(input: ConfidenceEvaluationInput): {
   const ispStatus = input.ispStatus ?? null;
   const peersImpaired = Math.max(0, Math.trunc(input.peersImpaired ?? 0));
   const peersTotal = Math.max(0, Math.trunc(input.peersTotal ?? 0));
+  const peersHealthy =
+    typeof input.peersOperational === "number"
+      ? Math.max(0, Math.trunc(input.peersOperational))
+      : peersTotal;
   const ageS = toAgeSeconds(input.nowMs, input.ispUpdatedAtMs);
+  const ispFresh = ageS !== null && ageS <= ISP_FRESH_MAX_AGE_S;
 
   let state: SignalVerdict = "unknown";
-  if (ispStatus === "partial_outage" || ispStatus === "major_outage" || peersImpaired >= 2) {
+  if (
+    ((ispStatus === "partial_outage" || ispStatus === "major_outage") && ispFresh) ||
+    peersImpaired >= 2
+  ) {
     state = "impaired";
   } else if (
-    (ispStatus === "operational" && peersImpaired === 0) ||
-    (ispStatus === null && peersTotal >= 1 && peersImpaired === 0)
+    (ispStatus === "operational" && ispFresh && peersImpaired === 0) ||
+    (ispStatus === null && peersHealthy >= 1 && peersImpaired === 0)
   ) {
     state = "ok";
   }
