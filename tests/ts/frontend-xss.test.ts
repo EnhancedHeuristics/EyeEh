@@ -278,6 +278,9 @@ describe("EyeEh pure-static frontend security & invariants", () => {
     const reportHtml = readFileSync(join(SITE_DIR, "breaches", "report", "index.html"), "utf8");
     assertSingleDeferredScript(reportHtml, "breach-report.js", "breaches/report/index.html");
 
+    const atlasHtml = readFileSync(join(SITE_DIR, "atlas", "index.html"), "utf8");
+    assertSingleDeferredScript(atlasHtml, "atlas.js", "atlas/index.html");
+
     const notFoundHtml = readFileSync(NOT_FOUND_PATH, "utf8");
     assert.equal(/<script\b/i.test(notFoundHtml), false, "404.html must contain zero script tags");
     const regionUnavailableHtml = readFileSync(join(SITE_DIR, "region-unavailable", "index.html"), "utf8");
@@ -299,6 +302,7 @@ describe("EyeEh pure-static frontend security & invariants", () => {
       "https://eyeeh.ca/sectors/energy-utilities/",
       "https://eyeeh.ca/sectors/saas-digital-commerce/",
       "https://eyeeh.ca/network/",
+      "https://eyeeh.ca/atlas/",
       "https://eyeeh.ca/breaches/",
       "https://eyeeh.ca/breaches/report/",
       "https://eyeeh.ca/knowledge/",

@@ -62,6 +62,7 @@
     nav_status: ["Status", "État"],
     nav_sectors: ["Sectors", "Secteurs"],
     nav_network: ["Network (CA)", "Réseau (CA)"],
+    nav_atlas: ["Atlas", "Atlas"],
     nav_breaches: ["Breaches", "Fuites"],
     nav_knowledge: ["Knowledge", "Guides"],
     nav_intelligence: ["Intelligence", "Renseignements"],

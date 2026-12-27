@@ -1,0 +1,61 @@
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts import build_atlas
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+class TestAtlasGenerator(unittest.TestCase):
+    def test_atlas_config_counts_and_invariants(self) -> None:
+        cfg_path = REPO_ROOT / "config" / "atlas.json"
+        self.assertTrue(cfg_path.is_file())
+        raw_bytes = cfg_path.read_bytes()
+        self.assertFalse(raw_bytes.startswith(b"\xef\xbb\xbf"))
+        self.assertNotIn(b"\r\n", raw_bytes)
+
+        raw_text = raw_bytes.decode("utf-8")
+        cfg = json.loads(raw_text)
+        build_atlas.validate_atlas_config(cfg, raw_text)
+
+        self.assertGreaterEqual(len(cfg["facilities"]), 120)
+        self.assertGreaterEqual(len(cfg["physical_networks"]), 40)
+        self.assertEqual(len(cfg["grid_profiles"]), 13)
+        self.assertGreaterEqual(len(cfg["corridors"]), 6)
+        self.assertGreaterEqual(len(cfg["external_resources"]), 30)
+
+        # Ensure audited Richmond Hill / Markham / Toronto DC7 / Gatineau OT1 facts are accurate
+        by_id = {f["id"]: f for f in cfg["facilities"]}
+        self.assertEqual(by_id["on-urbacon-data-centre-solutions-toronto-dc7"]["city"], "Toronto")
+        self.assertEqual(by_id["on-centersquare-markham-yyz2"]["power_mw"], 4.3)
+        self.assertEqual(by_id["on-centersquare-mississauga-yyz1"]["power_mw"], 3.2)
+        self.assertEqual(by_id["qc-equinix-ot1"]["province"], "QC")
+        self.assertIn("Gatineau", by_id["qc-equinix-ot1"]["city"])
+
+    def test_build_atlas_check_and_drift_detection(self) -> None:
+        self.assertEqual(build_atlas.main(["--check", "--repo-root", str(REPO_ROOT)]), 0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config").mkdir(parents=True)
+            shutil.copy2(REPO_ROOT / "config" / "atlas.json", root / "config" / "atlas.json")
+            self.assertEqual(build_atlas.main(["--repo-root", str(root)]), 0)
+            self.assertEqual(build_atlas.main(["--check", "--repo-root", str(root)]), 0)
+
+            # Mutating HTML triggers drift failure
+            html_path = root / "site" / "atlas" / "index.html"
+            html_path.write_text(html_path.read_text(encoding="utf-8") + "<!-- drift -->\n", encoding="utf-8", newline="\n")
+            self.assertNotEqual(build_atlas.main(["--check", "--repo-root", str(root)]), 0)
+
+            # Restore HTML and mutate mirrored JSON -> drift failure
+            self.assertEqual(build_atlas.main(["--repo-root", str(root)]), 0)
+            json_path = root / "site" / "assets" / "data" / "atlas.json"
+            json_path.write_text(json_path.read_text(encoding="utf-8") + " ", encoding="utf-8", newline="\n")
+            self.assertNotEqual(build_atlas.main(["--check", "--repo-root", str(root)]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

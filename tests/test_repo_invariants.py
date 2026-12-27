@@ -43,6 +43,12 @@ def _populate_valid_site(root: Path, config: dict) -> None:
                 '<!DOCTYPE html><html lang="en"><head></head><body><h1>Network</h1>'
                 '<script src="/assets/js/network.js?v=1" defer></script></body></html>\n',
             )
+        elif rel == "atlas/index.html":
+            _write_utf8_lf(
+                target,
+                '<!DOCTYPE html><html lang="en"><head></head><body><h1>Atlas</h1>'
+                '<script src="/assets/js/atlas.js?v=1" defer></script></body></html>\n',
+            )
         elif rel in verify_repo.SECTOR_HTML_REL_PATHS:
             _write_utf8_lf(
                 target,
@@ -76,6 +82,7 @@ def _populate_valid_site(root: Path, config: dict) -> None:
             "assets/js/breaches.js",
             "assets/js/breach-report.js",
             "assets/js/network.js",
+            "assets/js/atlas.js",
             "assets/js/sector.js",
             "assets/js/builder.js",
         ):

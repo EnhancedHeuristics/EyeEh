@@ -1,0 +1,629 @@
+/* EyeEh — Canadian Physical Digital Infrastructure Atlas Styles
+ * Pure-static, zero inline styles, WCAG 2.2 AA contrast (light/dark/forced-colors),
+ * container-query responsive tables, single-row accessible tabs, 13-PT cartogram,
+ * and native <dialog> inspector.
+ */
+
+/* ==========================================================================
+ * 13-Jurisdiction Interactive Cartogram Filter
+ * ========================================================================== */
+
+.atlas-cartogram-section {
+  margin-block: 1.25rem 1.5rem;
+}
+
+.atlas-cartogram-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.atlas-cartogram-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin-block-start: 0.75rem;
+}
+
+.atlas-pt-tile {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.25rem;
+  min-block-size: 4.1rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.atlas-pt-tile:hover {
+  background-color: var(--surface-hover);
+  border-color: var(--accent);
+}
+
+.atlas-pt-tile[aria-pressed="true"] {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+  border-width: 2px;
+}
+
+.atlas-pt-code {
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.atlas-pt-name {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.2;
+}
+
+.atlas-pt-counts {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--fg-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Desktop cartogram tile placement matching regions-ca.json */
+.atlas-pt--YT { grid-row: 1; grid-column: 1; }
+.atlas-pt--NT { grid-row: 1; grid-column: 2; }
+.atlas-pt--NU { grid-row: 1; grid-column: 3; }
+.atlas-pt--BC { grid-row: 2; grid-column: 1; }
+.atlas-pt--AB { grid-row: 2; grid-column: 2; }
+.atlas-pt--SK { grid-row: 2; grid-column: 3; }
+.atlas-pt--MB { grid-row: 2; grid-column: 4; }
+.atlas-pt--ON { grid-row: 2; grid-column: 5; }
+.atlas-pt--QC { grid-row: 2; grid-column: 6; }
+.atlas-pt--NL { grid-row: 2; grid-column: 7; }
+.atlas-pt--NB { grid-row: 3; grid-column: 6; }
+.atlas-pt--PE { grid-row: 3; grid-column: 7; }
+.atlas-pt--NS { grid-row: 3; grid-column: 8; }
+
+@media (max-width: 780px) {
+  .atlas-cartogram-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.5rem), 1fr));
+  }
+
+  .atlas-pt--YT,
+  .atlas-pt--NT,
+  .atlas-pt--NU,
+  .atlas-pt--BC,
+  .atlas-pt--AB,
+  .atlas-pt--SK,
+  .atlas-pt--MB,
+  .atlas-pt--ON,
+  .atlas-pt--QC,
+  .atlas-pt--NL,
+  .atlas-pt--NB,
+  .atlas-pt--PE,
+  .atlas-pt--NS {
+    grid-row: auto;
+    grid-column: auto;
+  }
+}
+
+/* ==========================================================================
+ * Single-Row Accessible Tabs (Modern Web Guidance `tabs`)
+ * ========================================================================== */
+
+.atlas-tabs-wrap {
+  margin-block: 1rem 0;
+  border-block-end: 1px solid var(--border-strong);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: inline proximity;
+  scrollbar-width: none;
+}
+
+.atlas-tabs-wrap::-webkit-scrollbar {
+  display: none;
+}
+
+.atlas-tablist {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+  min-inline-size: max-content;
+}
+
+.atlas-tab {
+  position: relative;
+  flex: none;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  padding: 0.7rem 0.95rem;
+  min-block-size: 44px;
+  white-space: nowrap;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.atlas-tab:hover {
+  color: var(--text);
+  background-color: var(--surface-subtle);
+}
+
+.atlas-tab[aria-selected="true"] {
+  color: var(--accent);
+}
+
+.atlas-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid var(--accent);
+}
+
+/* Zero padding/border/margin/bg on panel itself so hidden="until-found" leaves no strip */
+.atlas-tabpanel {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+
+.atlas-tabpanel-inner {
+  padding-block: 1.25rem 2rem;
+}
+
+/* ==========================================================================
+ * Toolbars & Filters
+ * ========================================================================== */
+
+.atlas-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-block-end: 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-subtle);
+}
+
+.atlas-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-inline-size: 9.5rem;
+  flex: 1 1 10rem;
+}
+
+.atlas-field--search {
+  flex: 2 1 15rem;
+}
+
+.atlas-field label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.atlas-field input[type="search"],
+.atlas-field select {
+  inline-size: 100%;
+  min-block-size: 40px;
+  padding: 0.42rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.atlas-check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-block-size: 40px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.atlas-check input[type="checkbox"] {
+  inline-size: 1.15rem;
+  block-size: 1.15rem;
+}
+
+.atlas-results-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-block-end: 0.9rem;
+}
+
+.atlas-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* ==========================================================================
+ * Container-Query Responsive Data Tables (Modern Web Guidance)
+ * ========================================================================== */
+
+.atlas-table-wrap {
+  container-type: inline-size;
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(640px, 75vh);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+}
+
+.atlas-table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.88rem;
+}
+
+.atlas-table caption {
+  text-align: left;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background-color: var(--surface-subtle);
+  border-block-end: 1px solid var(--border);
+}
+
+.atlas-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.atlas-table thead th {
+  text-align: left;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  background-color: var(--surface-subtle);
+  border-block-end: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+
+.atlas-table tbody th,
+.atlas-table tbody td {
+  padding: 0.65rem 0.75rem;
+  border-block-end: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.atlas-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background-color: var(--surface);
+  font-weight: 700;
+  text-align: left;
+  min-inline-size: 11rem;
+}
+
+.atlas-table tbody tr:hover td,
+.atlas-table tbody tr:hover th {
+  background-color: var(--surface-subtle);
+}
+
+.atlas-subtext {
+  display: block;
+  margin-block-start: 0.15rem;
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.atlas-row-btn {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+@container (width < 680px) {
+  .atlas-table,
+  .atlas-table thead,
+  .atlas-table tbody,
+  .atlas-table tr,
+  .atlas-table th,
+  .atlas-table td {
+    display: block;
+  }
+
+  .atlas-table thead {
+    display: none;
+  }
+
+  .atlas-table tbody tr {
+    margin: 0.65rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--surface);
+  }
+
+  .atlas-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background-color: var(--surface-subtle);
+    border-block-end: 1px solid var(--border);
+  }
+
+  .atlas-table tbody td {
+    border-block-end: 1px solid var(--border);
+    padding: 0.45rem 0.75rem;
+  }
+
+  .atlas-table tbody td:last-child {
+    border-block-end: 0;
+  }
+
+  .atlas-table tbody td::before {
+    content: attr(data-label) ": ";
+    font-weight: 700;
+    color: var(--text-muted);
+  }
+}
+
+/* ==========================================================================
+ * Cards Grids (Facilities, Grids, Corridors, Resources)
+ * ========================================================================== */
+
+.atlas-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 0.9rem;
+}
+
+.atlas-card-grid--wide {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
+}
+
+.atlas-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  min-inline-size: 0;
+}
+
+.atlas-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.atlas-card-title {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.25;
+}
+
+.atlas-card-meta {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.atlas-card-body {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.46;
+}
+
+.atlas-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-block-start: auto;
+  padding-block-start: 0.35rem;
+}
+
+.atlas-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.atlas-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.48rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-subtle);
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.atlas-pill--operating {
+  background-color: var(--banner-op-bg);
+  border-color: var(--banner-op-border);
+  color: var(--banner-op-fg);
+}
+
+.atlas-pill--expanding,
+.atlas-pill--available_lease {
+  background-color: var(--banner-deg-bg);
+  border-color: var(--banner-deg-border);
+  color: var(--banner-deg-fg);
+}
+
+.atlas-pill--development,
+.atlas-pill--planned {
+  background-color: var(--banner-unk-bg);
+  border-color: var(--banner-unk-border);
+  color: var(--banner-unk-fg);
+}
+
+.atlas-pill--ca {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Corridor KPI mini-grid */
+.atlas-corridor-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin: 0.2rem 0;
+}
+
+.atlas-metric-box {
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background-color: var(--surface-subtle);
+}
+
+.atlas-metric-val {
+  display: block;
+  font-size: 1rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.atlas-metric-label {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.atlas-dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.4rem 0.9rem;
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.atlas-dl dt {
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.atlas-dl dd {
+  margin: 0;
+  word-break: break-word;
+}
+
+/* ==========================================================================
+ * Native <dialog> Inspector
+ * ========================================================================== */
+
+.atlas-dialog {
+  max-inline-size: min(44rem, 94vw);
+  inline-size: 100%;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+.atlas-dialog::backdrop {
+  background-color: rgba(15, 23, 42, 0.55);
+}
+
+.atlas-dialog-card {
+  padding: 1.15rem 1.25rem;
+}
+
+.atlas-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-block-end: 0.9rem;
+  padding-block-end: 0.65rem;
+  border-block-end: 1px solid var(--border);
+}
+
+.atlas-dialog-title {
+  margin: 0;
+  font-size: 1.2rem;
+  line-height: 1.25;
+}
+
+.atlas-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.atlas-empty {
+  padding: 1.5rem;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* Focus indicators & coarse pointers */
+:where(.atlas-pt-tile, .atlas-tab, .atlas-row-btn):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .atlas-pt-tile,
+  .atlas-tab,
+  .atlas-field input[type="search"],
+  .atlas-field select {
+    min-block-size: 44px;
+  }
+}
+
+@media (forced-colors: active) {
+  .atlas-pt-tile[aria-pressed="true"],
+  .atlas-tab[aria-selected="true"]::after {
+    border-color: Highlight;
+  }
+}

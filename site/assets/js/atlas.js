@@ -1,0 +1,1256 @@
+(function () {
+  "use strict";
+
+  var THEME_STORAGE_KEY = "eyeeh-theme";
+  var LANG_STORAGE_KEY = "eyeeh-lang";
+  var ATLAS_DATA_URL = "/assets/data/atlas.json";
+  var VALID_TABS = ["facilities", "networks", "energy_grid", "corridors", "resources"];
+  var VALID_PTS = ["YT", "NT", "NU", "BC", "AB", "SK", "MB", "ON", "QC", "NL", "NB", "PE", "NS"];
+
+  var PT_NAMES = {
+    BC: ["British Columbia", "Colombie-Britannique"],
+    AB: ["Alberta", "Alberta"],
+    SK: ["Saskatchewan", "Saskatchewan"],
+    MB: ["Manitoba", "Manitoba"],
+    ON: ["Ontario", "Ontario"],
+    QC: ["Québec", "Québec"],
+    NB: ["New Brunswick", "Nouveau-Brunswick"],
+    NS: ["Nova Scotia", "Nouvelle-Écosse"],
+    PE: ["PEI", "Î.-P.-É."],
+    NL: ["Newfoundland & Lab.", "T.-N.-L."],
+    YT: ["Yukon", "Yukon"],
+    NT: ["NWT", "T.N.-O."],
+    NU: ["Nunavut", "Nunavut"]
+  };
+
+  var FAC_CATEGORY_LABELS = {
+    carrier_hotel: ["Carrier Hotel", "Hôtel de télécoms"],
+    colocation: ["Colocation", "Colocation"],
+    wholesale_hyperscale: ["Wholesale / Hyperscale", "Gros / Hyperscale"],
+    ai_hpc: ["AI / HPC Campus", "Campus IA / CHP"],
+    cloud_region: ["Public Cloud Region", "Région infonuagique"],
+    enterprise_carrier: ["Carrier / Enterprise", "Opérateur / Entreprise"]
+  };
+
+  var NET_CATEGORY_LABELS = {
+    submarine_cable: ["Submarine Cable", "Câble sous-marin"],
+    terrestrial_backbone: ["Terrestrial / Arctic Fibre", "Fibre terrestre / arctique"],
+    research_education: ["NREN Optical Network", "Réseau RNRE optique"],
+    satellite_gateway: ["Satellite Gateway", "Passerelle satellite"],
+    carrier_hotel_ixp: ["Carrier Hotel / IXP", "Hôtel de télécoms / IXP"]
+  };
+
+  var RES_CATEGORY_LABELS = {
+    subsea_fibre_maps: ["Subsea & Fibre Maps", "Cartes sous-marines et fibre"],
+    peering_routing_telemetry: ["Peering & BGP Telemetry", "Appairage et télémétrie BGP"],
+    datacentre_directories: ["Data Centre Directories & Operators", "Répertoires et opérateurs"],
+    grid_satellite_policy: ["Power Grids, Satellite & Policy", "Réseaux électriques, satellite et politiques"]
+  };
+
+  var STATUS_LABELS = {
+    operating: ["Operating", "En exploitation"],
+    expanding: ["Expanding", "En expansion"],
+    available_lease: ["Available for Lease", "Disponible à louer"],
+    development: ["Development / Planned", "Développement / Prévu"],
+    planned: ["Planned", "Prévu"]
+  };
+
+  var ALLOWED_TAGS = {
+    a: true, article: true, button: true, code: true, dd: true, div: true, dl: true,
+    dt: true, caption: true, h2: true, h3: true, input: true, kbd: true, label: true,
+    li: true, option: true, p: true, section: true, select: true, span: true,
+    strong: true, table: true, tbody: true, td: true, th: true, thead: true, tr: true,
+    ul: true
+  };
+  var FORBIDDEN_ATTR_RE = /^(on|style$|srcdoc$|formaction$)/i;
+  var CSV_FORMULA_RE = /^[=+\-@\t\r]/;
+
+  var I18N = {
+    skip_to_main: ["Skip to main content", "Aller au contenu principal"],
+    tagline: ["Canadian Infrastructure Atlas", "Atlas de l'infrastructure canadienne"],
+    nav_primary: ["Primary", "Navigation principale"],
+    nav_menu: ["Menu", "Menu"],
+    nav_status: ["Status", "État"],
+    nav_sectors: ["Sectors", "Secteurs"],
+    nav_network: ["Network (CA)", "Réseau (CA)"],
+    nav_atlas: ["Atlas", "Atlas"],
+    nav_breaches: ["Breaches", "Fuites"],
+    nav_knowledge: ["Knowledge", "Guides"],
+    nav_intelligence: ["Intelligence", "Renseignements"],
+    nav_builder: ["Custom Builder", "Concepteur"],
+    lang_group: ["Language", "Langue"],
+    theme_group: ["Color theme", "Thème de couleur"],
+    theme_system: ["System", "Système"],
+    theme_light: ["Light", "Clair"],
+    theme_dark: ["Dark", "Sombre"],
+    bc_nav: ["Breadcrumb", "Fil d'Ariane"],
+    page_heading: ["Canadian Physical Digital Infrastructure Atlas", "Atlas canadien de l'infrastructure numérique physique"],
+    btn_live_network: ["Live BGP & DNS Health", "Santé BGP et DNS en direct"],
+    btn_telecom_kb: ["Telecom & MSP Guide", "Guide télécoms et FGS"],
+    page_tagline: [
+      "Structured inventory of Canadian data centres, carrier hotels, hyperscale campuses, submarine cables, terrestrial and Arctic fibre backbones, NREN optical networks, satellite ground stations, provincial power grids, and open mapping sources.",
+      "Inventaire structuré des centres de données, hôtels de télécoms, campus hyperscale, câbles sous-marins, dorsales optiques terrestres et arctiques, réseaux RNRE, stations satellites, réseaux électriques provinciaux et sources cartographiques ouvertes au Canada."
+    ],
+    atlas_disclaimer: [
+      "Informational reference only. Capacities reflect disclosed operator specs, archived public sites, and official mapping portals; critical IT/UPS load is distinguished from raw utility feeds wherever disclosed. Verify live availability directly with operators and utilities.",
+      "Référence informative uniquement. Les capacités reflètent les fiches publiques des opérateurs et portails officiels; la charge critique TI/onduleur est distinguée de l'alimentation brute lorsqu'indiquée. Vérifiez directement auprès des opérateurs."
+    ],
+    kpi_aria: ["Atlas summary", "Résumé de l'atlas"],
+    kpi_facilities: ["Facilities & Cloud Regions", "Installations et régions nuage"],
+    kpi_facilities_note: ["Carrier hotels, colocation, AI/HPC campuses & public cloud regions across Canada", "Hôtels de télécoms, colocation, campus IA/CHP et régions infonuagiques"],
+    kpi_networks: ["Physical Networks & Cables", "Réseaux physiques et câbles"],
+    kpi_networks_note: ["Subsea trunks, long-haul/Arctic fibre, NREN optical rings, satellite gateways & IXPs", "Câbles sous-marins, fibre longue distance/arctique, RNRE, satellite et IXP"],
+    kpi_grids: ["Jurisdictions & Power Grids", "Provinces et réseaux électriques"],
+    kpi_grids_note: ["All 13 provinces & territories with clean-energy share, cooling & 2026 policy context", "Les 13 provinces et territoires avec part propre, refroidissement et contexte 2026"],
+    kpi_resources: ["External Data Sources", "Sources externes"],
+    kpi_resources_note: ["Open cable maps, PeeringDB, ISED/CRTC GIS portals, grid dashboards & operators", "Cartes ouvertes, PeeringDB, portails SIG ISDE/CRTC, tableaux électriques et opérateurs"],
+    cartogram_heading: ["Filter by Province or Territory", "Filtrer par province ou territoire"],
+    pt_all_selected: ["All Canada selected", "Tout le Canada sélectionné"],
+    btn_all_canada: ["All Canada", "Tout le Canada"],
+    cartogram_aria: ["Canadian provinces and territories filter", "Filtre des provinces et territoires canadiens"],
+    tabs_aria: ["Atlas sections", "Sections de l'atlas"],
+    tab_facilities: ["Facilities Directory", "Répertoire des installations"],
+    tab_networks: ["Physical Networks", "Réseaux physiques"],
+    tab_energy_grid: ["Power Grids & Policy", "Réseaux électriques et politiques"],
+    tab_corridors: ["Regional Corridors", "Corridors régionaux"],
+    tab_resources: ["External Resources", "Ressources externes"],
+    err_load: [
+      "Unable to load the static infrastructure atlas dataset right now. Try refreshing or inspect atlas.json directly below.",
+      "Impossible de charger le jeu de données statique de l'atlas pour le moment. Réessayez ou consultez atlas.json ci-dessous."
+    ],
+    dialog_default_title: ["Infrastructure Details", "Détails de l'infrastructure"],
+    btn_close: ["Close", "Fermer"],
+    footer_updated: ["Atlas snapshot:", "Instantané de l'atlas :"],
+    footer_privacy: [
+      "Privacy: This dashboard uses cookieless Cloudflare Web Analytics. Static atlas data runs with zero Worker invocations; external mapping portals are linked directly and attributed.",
+      "Confidentialité : Ce tableau utilise Cloudflare Web Analytics sans témoins. L'atlas statique n'invoque aucun Worker; les portails externes sont liés directement."
+    ]
+  };
+
+  function isBlockedHost(hostname) {
+    var h = String(hostname || "").toLowerCase();
+    if (!h || h === "localhost" || h.endsWith(".local") || h.endsWith(".")) return true;
+    if (h.indexOf(":") !== -1 || h.indexOf("[") !== -1) return true;
+    if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h)) return true;
+    var parts = h.split(".");
+    if (parts.length === 4 && parts.every(function (p) { return /^\d+$/.test(p); })) {
+      var a = Number(parts[0]);
+      var b = Number(parts[1]);
+      if (a === 10 || a === 127 || a === 0) return true;
+      if (a === 169 && b === 254) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 192 && b === 168) return true;
+    }
+    return false;
+  }
+
+  function safeHttpsUrl(raw) {
+    if (typeof raw !== "string") return null;
+    var trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 512 || /[\u0000-\u001f\u007f\\]/.test(trimmed)) return null;
+    var parsed;
+    try { parsed = new URL(trimmed); } catch (_e) { return null; }
+    if (parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    if (parsed.port && parsed.port !== "443") return null;
+    if (isBlockedHost(parsed.hostname)) return null;
+    return parsed.toString();
+  }
+
+  function csvCell(raw) {
+    var s = String(raw === null || raw === undefined ? "" : raw);
+    if (CSV_FORMULA_RE.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+
+  function el(tag, attrs, children) {
+    var lower = String(tag || "").toLowerCase();
+    if (!ALLOWED_TAGS[lower]) throw new Error("Disallowed tag: " + lower);
+    var node = document.createElement(lower);
+    if (attrs && typeof attrs === "object") {
+      Object.keys(attrs).forEach(function (k) {
+        var v = attrs[k];
+        if (v === null || v === undefined || v === false) return;
+        if (FORBIDDEN_ATTR_RE.test(k)) throw new Error("Disallowed attribute: " + k);
+        if (k === "href") {
+          var sv = String(v);
+          if (sv.startsWith("#") || (sv.startsWith("/") && !sv.startsWith("//"))) {
+            node.setAttribute("href", sv);
+            return;
+          }
+          var checked = safeHttpsUrl(sv);
+          if (!checked) throw new Error("Unsafe href: " + sv);
+          node.setAttribute("href", checked);
+          return;
+        }
+        if (k === "hidden" || k === "disabled" || k === "checked" || k === "selected") {
+          node[k] = Boolean(v);
+          return;
+        }
+        if (k === "value") {
+          node.value = String(v);
+          return;
+        }
+        node.setAttribute(k, v === true ? "" : String(v));
+      });
+    }
+    if (children !== null && children !== undefined && children !== false) {
+      var list = Array.isArray(children) ? children : [children];
+      list.forEach(function (c) {
+        if (c === null || c === undefined || c === false) return;
+        if (typeof c === "string" || typeof c === "number") {
+          node.appendChild(document.createTextNode(String(c)));
+        } else {
+          node.appendChild(c);
+        }
+      });
+    }
+    return node;
+  }
+
+  function clearNode(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function parseHash(hashStr) {
+    var raw = String(hashStr || "").replace(/^#/, "");
+    var params = new URLSearchParams(raw.indexOf("=") !== -1 ? raw : ("tab=" + raw));
+    var tab = String(params.get("tab") || "facilities").toLowerCase();
+    var pt = String(params.get("pt") || "ALL").toUpperCase();
+    var view = String(params.get("view") || "table").toLowerCase();
+    return {
+      tab: VALID_TABS.indexOf(tab) !== -1 ? tab : "facilities",
+      pt: VALID_PTS.indexOf(pt) !== -1 ? pt : "ALL",
+      cat: String(params.get("cat") || "all").toLowerCase(),
+      status: String(params.get("status") || "all").toLowerCase(),
+      caOnly: params.get("ca") === "1",
+      view: view === "cards" ? "cards" : "table",
+      q: String(params.get("q") || "").slice(0, 120)
+    };
+  }
+
+  function buildHash(st) {
+    var params = new URLSearchParams();
+    var tab = VALID_TABS.indexOf(st.tab) !== -1 ? st.tab : "facilities";
+    params.set("tab", tab);
+    if (st.pt && VALID_PTS.indexOf(st.pt) !== -1) params.set("pt", st.pt);
+    if (st.cat && st.cat !== "all") params.set("cat", st.cat);
+    if (st.status && st.status !== "all") params.set("status", st.status);
+    if (st.caOnly) params.set("ca", "1");
+    if (st.view === "cards") params.set("view", "cards");
+    if (st.q && String(st.q).trim()) params.set("q", String(st.q).trim().slice(0, 120));
+    return "#" + params.toString();
+  }
+
+  function filterFacilities(list, opts) {
+    var arr = Array.isArray(list) ? list : [];
+    var o = opts || {};
+    var pt = o.pt || "ALL";
+    var cat = o.cat || "all";
+    var status = o.status || "all";
+    var caOnly = Boolean(o.caOnly);
+    var q = String(o.q || "").trim().toLowerCase();
+    return arr.filter(function (f) {
+      if (pt !== "ALL" && f.province !== pt) return false;
+      if (cat !== "all" && f.category !== cat) return false;
+      if (status !== "all" && f.status !== status) return false;
+      if (caOnly && !f.canadian_owned) return false;
+      if (!q) return true;
+      var hay = [
+        f.operator, f.name, f.city, f.metro, f.address, f.province, f.power_note,
+        f.cooling_energy, f.highlights_en, f.highlights_fr,
+        (f.ixps || []).join(" "), (f.certifications || []).join(" ")
+      ].join(" ").toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+  }
+
+  function filterNetworks(list, opts) {
+    var arr = Array.isArray(list) ? list : [];
+    var o = opts || {};
+    var pt = o.pt || "ALL";
+    var cat = o.cat || "all";
+    var status = o.status || "all";
+    var q = String(o.q || "").trim().toLowerCase();
+    return arr.filter(function (n) {
+      if (pt !== "ALL" && (!Array.isArray(n.provinces) || n.provinces.indexOf(pt) === -1)) return false;
+      if (cat !== "all" && n.category !== cat) return false;
+      if (status !== "all" && n.status !== status) return false;
+      if (!q) return true;
+      var hay = [
+        n.name, n.operator, n.category, n.capacity_or_scale,
+        n.route_or_endpoints_en, n.route_or_endpoints_fr,
+        n.resilience_role_en, n.resilience_role_fr,
+        (n.provinces || []).join(" "),
+        (n.asns || []).map(function (a) { return "AS" + a; }).join(" ")
+      ].join(" ").toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+  }
+
+  function filterResources(list, opts) {
+    var arr = Array.isArray(list) ? list : [];
+    var o = opts || {};
+    var cat = o.cat || "all";
+    var q = String(o.q || "").trim().toLowerCase();
+    return arr.filter(function (r) {
+      if (cat !== "all" && r.category !== cat) return false;
+      if (!q) return true;
+      var hay = [r.name, r.organization, r.description_en, r.description_fr, r.data_format].join(" ").toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+  }
+
+  function summarizeByProvince(facilities, networks) {
+    var map = {};
+    VALID_PTS.forEach(function (pt) {
+      map[pt] = { facilities: 0, networks: 0 };
+    });
+    (Array.isArray(facilities) ? facilities : []).forEach(function (f) {
+      if (map[f.province]) map[f.province].facilities += 1;
+    });
+    (Array.isArray(networks) ? networks : []).forEach(function (n) {
+      (Array.isArray(n.provinces) ? n.provinces : []).forEach(function (pt) {
+        if (map[pt]) map[pt].networks += 1;
+      });
+    });
+    return map;
+  }
+
+  globalThis.__EYEEH_ATLAS_PURE__ = {
+    safeHttpsUrl: safeHttpsUrl,
+    csvCell: csvCell,
+    el: el,
+    parseHash: parseHash,
+    buildHash: buildHash,
+    filterFacilities: filterFacilities,
+    filterNetworks: filterNetworks,
+    filterResources: filterResources,
+    summarizeByProvince: summarizeByProvince,
+    I18N: I18N
+  };
+
+  if (typeof window === "undefined" || typeof document === "undefined" || !document.getElementById) {
+    return;
+  }
+
+  var state = {
+    lang: "en",
+    theme: "system",
+    tab: "facilities",
+    pt: "ALL",
+    facCat: "all",
+    facStatus: "all",
+    facCaOnly: false,
+    facView: "table",
+    facQuery: "",
+    netCat: "all",
+    netStatus: "all",
+    netQuery: "",
+    resCat: "all",
+    resQuery: "",
+    data: null
+  };
+
+  function isFr() {
+    return state.lang === "fr";
+  }
+
+  function t(en, fr) {
+    return isFr() ? fr : en;
+  }
+
+  function labelPair(map, key) {
+    var entry = map[key];
+    if (!entry) return key || "";
+    return isFr() ? entry[1] : entry[0];
+  }
+
+  function announce(msg) {
+    var live = document.getElementById("announcer");
+    if (live) {
+      live.textContent = "";
+      setTimeout(function () { live.textContent = msg; }, 20);
+    }
+  }
+
+  function downloadFile(filename, content, mime) {
+    var blob = new Blob([content], { type: mime });
+    var url = URL.createObjectURL(blob);
+    var a = el("a", { href: url, download: filename });
+    // allow blob URL for synthetic download
+    a.setAttribute("href", url);
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function applyTheme(choice) {
+    state.theme = choice === "light" || choice === "dark" ? choice : "system";
+    if (state.theme === "system") {
+      document.documentElement.removeAttribute("data-theme");
+    } else {
+      document.documentElement.setAttribute("data-theme", state.theme);
+    }
+    try { localStorage.setItem(THEME_STORAGE_KEY, state.theme); } catch (_e) {}
+    var btns = document.querySelectorAll("[data-theme-choice]");
+    for (var i = 0; i < btns.length; i += 1) {
+      btns[i].setAttribute("aria-pressed", btns[i].getAttribute("data-theme-choice") === state.theme ? "true" : "false");
+    }
+  }
+
+  function applyI18n() {
+    document.documentElement.lang = isFr() ? "fr-CA" : "en";
+    var nodes = document.querySelectorAll("[data-i18n]");
+    for (var i = 0; i < nodes.length; i += 1) {
+      var k = nodes[i].getAttribute("data-i18n");
+      if (I18N[k]) nodes[i].textContent = isFr() ? I18N[k][1] : I18N[k][0];
+    }
+    var ariaNodes = document.querySelectorAll("[data-i18n-aria]");
+    for (var j = 0; j < ariaNodes.length; j += 1) {
+      var ak = ariaNodes[j].getAttribute("data-i18n-aria");
+      if (I18N[ak]) ariaNodes[j].setAttribute("aria-label", isFr() ? I18N[ak][1] : I18N[ak][0]);
+    }
+    var lbtns = document.querySelectorAll("[data-lang-choice]");
+    for (var l = 0; l < lbtns.length; l += 1) {
+      lbtns[l].setAttribute("aria-pressed", lbtns[l].getAttribute("data-lang-choice") === state.lang ? "true" : "false");
+    }
+    if (state.data) {
+      renderAll();
+    }
+  }
+
+  function syncHash() {
+    var cat = state.tab === "facilities" ? state.facCat : (state.tab === "networks" ? state.netCat : (state.tab === "resources" ? state.resCat : "all"));
+    var status = state.tab === "facilities" ? state.facStatus : (state.tab === "networks" ? state.netStatus : "all");
+    var q = state.tab === "facilities" ? state.facQuery : (state.tab === "networks" ? state.netQuery : (state.tab === "resources" ? state.resQuery : ""));
+    var next = buildHash({
+      tab: state.tab,
+      pt: state.pt,
+      cat: cat,
+      status: status,
+      caOnly: state.tab === "facilities" && state.facCaOnly,
+      view: state.tab === "facilities" ? state.facView : "table",
+      q: q
+    });
+    if (window.location.hash !== next) {
+      try { window.history.replaceState(null, "", next); } catch (_e) {}
+    }
+  }
+
+  function selectTab(tabName, opts) {
+    if (VALID_TABS.indexOf(tabName) === -1) return;
+    state.tab = tabName;
+    var tabs = document.querySelectorAll("#atlas-tablist [role='tab']");
+    for (var i = 0; i < tabs.length; i += 1) {
+      var tb = tabs[i];
+      var match = tb.getAttribute("data-tab") === tabName;
+      tb.setAttribute("aria-selected", match ? "true" : "false");
+      tb.setAttribute("tabindex", match ? "0" : "-1");
+      if (match && opts && opts.scrollTab) {
+        try { tb.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (_e) {}
+      }
+      if (match && opts && opts.focusTab) {
+        tb.focus();
+      }
+    }
+    for (var j = 0; j < VALID_TABS.length; j += 1) {
+      var id = VALID_TABS[j];
+      var panel = document.getElementById("panel-" + id);
+      if (!panel) continue;
+      if (id === tabName) {
+        panel.removeAttribute("hidden");
+        panel.setAttribute("tabindex", "0");
+      } else {
+        panel.setAttribute("hidden", "until-found");
+        panel.removeAttribute("tabindex");
+      }
+    }
+    if (!opts || opts.updateHash !== false) {
+      syncHash();
+    }
+  }
+
+  function openDetailDialog(title, rows, extUrl, extLabel) {
+    var dialog = document.getElementById("atlas-detail-dialog");
+    var titleEl = document.getElementById("atlas-dialog-title");
+    var bodyEl = document.getElementById("atlas-dialog-body");
+    if (!dialog || !titleEl || !bodyEl) return;
+    titleEl.textContent = title;
+    clearNode(bodyEl);
+    var dl = el("dl", { class: "atlas-dl" });
+    rows.forEach(function (pair) {
+      if (!pair[1]) return;
+      dl.appendChild(el("dt", null, pair[0]));
+      dl.appendChild(el("dd", null, String(pair[1])));
+    });
+    bodyEl.appendChild(dl);
+    var safe = safeHttpsUrl(extUrl);
+    if (safe) {
+      bodyEl.appendChild(el("p", null, el("a", {
+        href: safe,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        class: "btn btn-small btn-primary"
+      }, extLabel || t("Visit official source", "Ouvrir la source officielle"))));
+    }
+    if (typeof dialog.showModal === "function") {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute("open", "");
+    }
+  }
+
+  function renderCartogram() {
+    var wrap = document.getElementById("atlas-cartogram");
+    var labelEl = document.getElementById("atlas-active-pt-label");
+    var clearBtn = document.getElementById("atlas-clear-pt-btn");
+    if (!wrap || !state.data) return;
+    clearNode(wrap);
+    var counts = summarizeByProvince(state.data.facilities, state.data.physical_networks);
+    VALID_PTS.forEach(function (pt) {
+      var c = counts[pt] || { facilities: 0, networks: 0 };
+      var ptName = labelPair(PT_NAMES, pt);
+      var btn = el("button", {
+        type: "button",
+        class: "atlas-pt-tile atlas-pt--" + pt,
+        "data-pt": pt,
+        "aria-pressed": state.pt === pt ? "true" : "false",
+        "aria-label": ptName + ": " + c.facilities + " " + t("facilities", "installations") + ", " + c.networks + " " + t("networks", "réseaux")
+      }, [
+        el("span", { class: "atlas-pt-code" }, pt),
+        el("span", { class: "atlas-pt-name" }, ptName),
+        el("span", { class: "atlas-pt-counts" }, c.facilities + "F · " + c.networks + "N")
+      ]);
+      btn.addEventListener("click", function () {
+        state.pt = state.pt === pt ? "ALL" : pt;
+        syncHash();
+        renderAll();
+        announce(state.pt === "ALL" ? t("Showing all Canada", "Affichage : tout le Canada") : t("Filtered to " + ptName, "Filtré : " + ptName));
+      });
+      wrap.appendChild(btn);
+    });
+    if (labelEl) {
+      labelEl.textContent = state.pt === "ALL"
+        ? t("All Canada selected", "Tout le Canada sélectionné")
+        : t("Province/Territory filter: ", "Filtre province/territoire : ") + labelPair(PT_NAMES, state.pt) + " (" + state.pt + ")";
+    }
+    if (clearBtn) {
+      clearBtn.hidden = state.pt === "ALL";
+    }
+  }
+
+  function formatArea(area) {
+    if (typeof area !== "number" || !isFinite(area)) return "—";
+    return area.toLocaleString(isFr() ? "fr-CA" : "en-CA") + " " + t("sq ft", "pi²");
+  }
+
+  function openFacility(f) {
+    openDetailDialog(f.operator + " — " + f.name, [
+      [t("Province / Metro", "Province / Métro"), labelPair(PT_NAMES, f.province) + " · " + f.metro],
+      [t("City / Address", "Ville / Adresse"), f.city + " — " + f.address],
+      [t("Category", "Catégorie"), labelPair(FAC_CATEGORY_LABELS, f.category)],
+      [t("Status", "Statut"), labelPair(STATUS_LABELS, f.status)],
+      [t("Capacity", "Capacité"), f.power_note],
+      [t("Floor Area", "Superficie"), formatArea(f.area_sqft)],
+      [t("Ownership", "Propriété"), f.canadian_owned ? t("Canadian-owned", "Propriété canadienne") : t("International / Multinational", "International / Multinational")],
+      [t("IXPs", "Points d'échange (IXP)"), (f.ixps || []).join(", ") || "—"],
+      [t("Certifications", "Certifications"), (f.certifications || []).join(", ") || "—"],
+      [t("Cooling & Energy", "Refroidissement et énergie"), f.cooling_energy],
+      [t("Highlights", "Points clés"), isFr() ? f.highlights_fr : f.highlights_en]
+    ], f.official_url, t("Official Operator Page", "Page officielle de l'opérateur"));
+  }
+
+  function renderFacilities() {
+    var inner = document.getElementById("panel-facilities-inner");
+    if (!inner || !state.data) return;
+    clearNode(inner);
+
+    var filtered = filterFacilities(state.data.facilities, {
+      pt: state.pt,
+      cat: state.facCat,
+      status: state.facStatus,
+      caOnly: state.facCaOnly,
+      q: state.facQuery
+    });
+
+    // Controls
+    var searchId = "atlas-fac-search";
+    var searchInput = el("input", {
+      id: searchId,
+      type: "search",
+      value: state.facQuery,
+      placeholder: t("Operator, city, 151 Front, TorIX, MW...", "Opérateur, ville, 151 Front, TorIX, MW...")
+    });
+    searchInput.addEventListener("input", function () {
+      state.facQuery = searchInput.value;
+      syncHash();
+      renderFacilitiesList(listHost);
+    });
+
+    var catSel = el("select", { id: "atlas-fac-cat" }, [
+      el("option", { value: "all", selected: state.facCat === "all" }, t("All categories", "Toutes les catégories"))
+    ].concat(Object.keys(FAC_CATEGORY_LABELS).map(function (k) {
+      return el("option", { value: k, selected: state.facCat === k }, labelPair(FAC_CATEGORY_LABELS, k));
+    })));
+    catSel.addEventListener("change", function () {
+      state.facCat = catSel.value;
+      syncHash();
+      renderFacilitiesList(listHost);
+    });
+
+    var statusSel = el("select", { id: "atlas-fac-status" }, [
+      el("option", { value: "all", selected: state.facStatus === "all" }, t("All statuses", "Tous les statuts")),
+      el("option", { value: "operating", selected: state.facStatus === "operating" }, labelPair(STATUS_LABELS, "operating")),
+      el("option", { value: "expanding", selected: state.facStatus === "expanding" }, labelPair(STATUS_LABELS, "expanding")),
+      el("option", { value: "available_lease", selected: state.facStatus === "available_lease" }, labelPair(STATUS_LABELS, "available_lease")),
+      el("option", { value: "development", selected: state.facStatus === "development" }, labelPair(STATUS_LABELS, "development"))
+    ]);
+    statusSel.addEventListener("change", function () {
+      state.facStatus = statusSel.value;
+      syncHash();
+      renderFacilitiesList(listHost);
+    });
+
+    var caCheck = el("input", { id: "atlas-fac-ca", type: "checkbox", checked: state.facCaOnly });
+    caCheck.addEventListener("change", function () {
+      state.facCaOnly = caCheck.checked;
+      syncHash();
+      renderFacilitiesList(listHost);
+    });
+
+    var controls = el("div", { class: "atlas-controls" }, [
+      el("div", { class: "atlas-field atlas-field--search" }, [
+        el("label", { for: searchId }, t("Search facilities", "Rechercher des installations")),
+        searchInput
+      ]),
+      el("div", { class: "atlas-field" }, [
+        el("label", { for: "atlas-fac-cat" }, t("Category", "Catégorie")),
+        catSel
+      ]),
+      el("div", { class: "atlas-field" }, [
+        el("label", { for: "atlas-fac-status" }, t("Status", "Statut")),
+        statusSel
+      ]),
+      el("label", { class: "atlas-check", for: "atlas-fac-ca" }, [
+        caCheck,
+        el("span", null, t("Canadian-owned only", "Propriété canadienne"))
+      ])
+    ]);
+    inner.appendChild(controls);
+
+    var countEl = el("p", { class: "results-count", id: "atlas-fac-count", "aria-live": "polite" });
+    var tableBtn = el("button", { type: "button", class: "view-btn", "aria-pressed": state.facView === "table" ? "true" : "false" }, t("Table", "Tableau"));
+    var cardsBtn = el("button", { type: "button", class: "view-btn", "aria-pressed": state.facView === "cards" ? "true" : "false" }, t("Cards", "Cartes"));
+    tableBtn.addEventListener("click", function () {
+      state.facView = "table";
+      tableBtn.setAttribute("aria-pressed", "true");
+      cardsBtn.setAttribute("aria-pressed", "false");
+      syncHash();
+      renderFacilitiesList(listHost);
+    });
+    cardsBtn.addEventListener("click", function () {
+      state.facView = "cards";
+      cardsBtn.setAttribute("aria-pressed", "true");
+      tableBtn.setAttribute("aria-pressed", "false");
+      syncHash();
+      renderFacilitiesList(listHost);
+    });
+
+    var csvBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Export CSV", "Exporter CSV"));
+    csvBtn.addEventListener("click", function () {
+      var rows = filterFacilities(state.data.facilities, {
+        pt: state.pt, cat: state.facCat, status: state.facStatus, caOnly: state.facCaOnly, q: state.facQuery
+      });
+      var hdr = ["id", "province", "metro", "city", "operator", "name", "address", "category", "status", "power_mw", "power_note", "area_sqft", "canadian_owned", "ixps", "certifications", "official_url"];
+      var lines = [hdr.map(csvCell).join(",")];
+      rows.forEach(function (r) {
+        lines.push([
+          r.id, r.province, r.metro, r.city, r.operator, r.name, r.address, r.category, r.status,
+          r.power_mw === null ? "" : r.power_mw, r.power_note, r.area_sqft === null ? "" : r.area_sqft,
+          r.canadian_owned ? "true" : "false", (r.ixps || []).join("; "), (r.certifications || []).join("; "),
+          safeHttpsUrl(r.official_url) || ""
+        ].map(csvCell).join(","));
+      });
+      downloadFile("eyeeh-ca-facilities.csv", lines.join("\n") + "\n", "text/csv;charset=utf-8");
+    });
+
+    var jsonBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Export JSON", "Exporter JSON"));
+    jsonBtn.addEventListener("click", function () {
+      var rows = filterFacilities(state.data.facilities, {
+        pt: state.pt, cat: state.facCat, status: state.facStatus, caOnly: state.facCaOnly, q: state.facQuery
+      });
+      downloadFile("eyeeh-ca-facilities.json", JSON.stringify(rows, null, 2) + "\n", "application/json;charset=utf-8");
+    });
+
+    inner.appendChild(el("div", { class: "atlas-results-bar" }, [
+      countEl,
+      el("div", { class: "atlas-actions" }, [
+        el("div", { class: "segmented", role: "group", "aria-label": t("View mode", "Mode d'affichage") }, [tableBtn, cardsBtn]),
+        csvBtn,
+        jsonBtn
+      ])
+    ]));
+
+    var listHost = el("div", { id: "atlas-fac-list" });
+    inner.appendChild(listHost);
+    renderFacilitiesList(listHost, filtered);
+  }
+
+  function renderFacilitiesList(host, prefiltered) {
+    if (!host || !state.data) return;
+    clearNode(host);
+    var rows = prefiltered || filterFacilities(state.data.facilities, {
+      pt: state.pt, cat: state.facCat, status: state.facStatus, caOnly: state.facCaOnly, q: state.facQuery
+    });
+    var countEl = document.getElementById("atlas-fac-count");
+    if (countEl) {
+      countEl.textContent = t(
+        "Showing " + rows.length + " of " + state.data.facilities.length + " facilities",
+        "Affichage de " + rows.length + " sur " + state.data.facilities.length + " installations"
+      );
+    }
+    if (!rows.length) {
+      host.appendChild(el("p", { class: "atlas-empty" }, t("No facilities match the active filters.", "Aucune installation ne correspond aux filtres actifs.")));
+      return;
+    }
+
+    if (state.facView === "cards") {
+      var grid = el("div", { class: "atlas-card-grid" });
+      rows.forEach(function (f) {
+        var badges = [
+          el("li", { class: "atlas-pill atlas-pill--" + f.status }, labelPair(STATUS_LABELS, f.status)),
+          el("li", { class: "atlas-pill" }, f.province)
+        ];
+        if (f.canadian_owned) {
+          badges.push(el("li", { class: "atlas-pill atlas-pill--ca" }, t("CA-Owned", "Canadien")));
+        }
+        var detBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Details", "Détails"));
+        detBtn.addEventListener("click", function () { openFacility(f); });
+        var safeUrl = safeHttpsUrl(f.official_url);
+        var foot = el("div", { class: "atlas-card-foot" }, [
+          detBtn,
+          safeUrl ? el("a", { href: safeUrl, target: "_blank", rel: "noopener noreferrer", class: "btn-link" }, t("Operator", "Opérateur")) : null
+        ]);
+        grid.appendChild(el("article", { class: "atlas-card" }, [
+          el("div", { class: "atlas-card-head" }, [
+            el("h3", { class: "atlas-card-title" }, f.operator + " — " + f.name)
+          ]),
+          el("p", { class: "atlas-card-meta" }, f.city + ", " + f.province + " · " + labelPair(FAC_CATEGORY_LABELS, f.category)),
+          el("p", { class: "atlas-card-body" }, f.power_note + (f.area_sqft ? " · " + formatArea(f.area_sqft) : "")),
+          el("p", { class: "atlas-card-meta" }, isFr() ? f.highlights_fr : f.highlights_en),
+          el("ul", { class: "atlas-badges" }, badges),
+          foot
+        ]));
+      });
+      host.appendChild(grid);
+      return;
+    }
+
+    var captionId = "atlas-fac-caption";
+    var tbody = el("tbody");
+    rows.forEach(function (f) {
+      var btn = el("button", { type: "button", class: "atlas-row-btn" }, f.name);
+      btn.addEventListener("click", function () { openFacility(f); });
+      var safeUrl = safeHttpsUrl(f.official_url);
+      tbody.appendChild(el("tr", null, [
+        el("th", { scope: "row" }, [
+          btn,
+          el("span", { class: "atlas-subtext" }, f.operator + (f.canadian_owned ? " · CA" : ""))
+        ]),
+        el("td", { "data-label": t("Location", "Lieu") }, [
+          f.city + ", " + f.province,
+          el("span", { class: "atlas-subtext" }, f.address)
+        ]),
+        el("td", { "data-label": t("Category", "Catégorie") }, labelPair(FAC_CATEGORY_LABELS, f.category)),
+        el("td", { "data-label": t("Power / Area", "Puissance / Surface") }, [
+          f.power_note,
+          f.area_sqft ? el("span", { class: "atlas-subtext" }, formatArea(f.area_sqft)) : null
+        ]),
+        el("td", { "data-label": t("IXPs", "IXP") }, (f.ixps || []).join(", ") || "—"),
+        el("td", { "data-label": t("Status", "Statut") }, el("span", { class: "atlas-pill atlas-pill--" + f.status }, labelPair(STATUS_LABELS, f.status))),
+        el("td", { "data-label": t("Source", "Source") }, safeUrl ? el("a", { href: safeUrl, target: "_blank", rel: "noopener noreferrer" }, t("Official", "Officiel")) : "—")
+      ]));
+    });
+
+    var tableWrap = el("div", {
+      class: "atlas-table-wrap",
+      tabindex: "0",
+      role: "region",
+      "aria-labelledby": captionId
+    }, el("table", { class: "atlas-table" }, [
+      el("caption", { id: captionId }, t("Canadian Data Centres, Carrier Hotels & Public Cloud Regions", "Centres de données, hôtels de télécoms et régions infonuagiques du Canada")),
+      el("thead", null, el("tr", null, [
+        el("th", { scope: "col" }, t("Facility / Operator", "Installation / Opérateur")),
+        el("th", { scope: "col" }, t("Location", "Lieu")),
+        el("th", { scope: "col" }, t("Category", "Catégorie")),
+        el("th", { scope: "col" }, t("Power / Area", "Puissance / Surface")),
+        el("th", { scope: "col" }, t("IXPs", "IXP")),
+        el("th", { scope: "col" }, t("Status", "Statut")),
+        el("th", { scope: "col" }, t("Source", "Source"))
+      ])),
+      tbody
+    ]));
+    host.appendChild(tableWrap);
+  }
+
+  function renderNetworks() {
+    var inner = document.getElementById("panel-networks-inner");
+    if (!inner || !state.data) return;
+    clearNode(inner);
+
+    var searchId = "atlas-net-search";
+    var searchInput = el("input", {
+      id: searchId,
+      type: "search",
+      value: state.netQuery,
+      placeholder: t("EXA, MVFL, Dempster, CANARIE, AS812, Inuvik...", "EXA, MVFL, Dempster, CANARIE, AS812, Inuvik...")
+    });
+    searchInput.addEventListener("input", function () {
+      state.netQuery = searchInput.value;
+      syncHash();
+      renderNetworksList(listHost);
+    });
+
+    var catSel = el("select", { id: "atlas-net-cat" }, [
+      el("option", { value: "all", selected: state.netCat === "all" }, t("All network layers", "Toutes les couches réseau"))
+    ].concat(Object.keys(NET_CATEGORY_LABELS).map(function (k) {
+      return el("option", { value: k, selected: state.netCat === k }, labelPair(NET_CATEGORY_LABELS, k));
+    })));
+    catSel.addEventListener("change", function () {
+      state.netCat = catSel.value;
+      syncHash();
+      renderNetworksList(listHost);
+    });
+
+    var statusSel = el("select", { id: "atlas-net-status" }, [
+      el("option", { value: "all", selected: state.netStatus === "all" }, t("All statuses", "Tous les statuts")),
+      el("option", { value: "operating", selected: state.netStatus === "operating" }, labelPair(STATUS_LABELS, "operating")),
+      el("option", { value: "expanding", selected: state.netStatus === "expanding" }, labelPair(STATUS_LABELS, "expanding")),
+      el("option", { value: "planned", selected: state.netStatus === "planned" }, labelPair(STATUS_LABELS, "planned"))
+    ]);
+    statusSel.addEventListener("change", function () {
+      state.netStatus = statusSel.value;
+      syncHash();
+      renderNetworksList(listHost);
+    });
+
+    inner.appendChild(el("div", { class: "atlas-controls" }, [
+      el("div", { class: "atlas-field atlas-field--search" }, [
+        el("label", { for: searchId }, t("Search physical networks", "Rechercher des réseaux physiques")),
+        searchInput
+      ]),
+      el("div", { class: "atlas-field" }, [
+        el("label", { for: "atlas-net-cat" }, t("Network layer", "Couche réseau")),
+        catSel
+      ]),
+      el("div", { class: "atlas-field" }, [
+        el("label", { for: "atlas-net-status" }, t("Status", "Statut")),
+        statusSel
+      ])
+    ]));
+
+    var countEl = el("p", { class: "results-count", id: "atlas-net-count", "aria-live": "polite" });
+    var csvBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Export CSV", "Exporter CSV"));
+    csvBtn.addEventListener("click", function () {
+      var rows = filterNetworks(state.data.physical_networks, {
+        pt: state.pt, cat: state.netCat, status: state.netStatus, q: state.netQuery
+      });
+      var hdr = ["id", "name", "category", "operator", "provinces", "asns", "capacity_or_scale", "status", "route_or_endpoints_en", "official_url"];
+      var lines = [hdr.map(csvCell).join(",")];
+      rows.forEach(function (n) {
+        lines.push([
+          n.id, n.name, n.category, n.operator, (n.provinces || []).join("; "),
+          (n.asns || []).map(function (a) { return "AS" + a; }).join("; "),
+          n.capacity_or_scale, n.status, n.route_or_endpoints_en, safeHttpsUrl(n.official_url) || ""
+        ].map(csvCell).join(","));
+      });
+      downloadFile("eyeeh-ca-physical-networks.csv", lines.join("\n") + "\n", "text/csv;charset=utf-8");
+    });
+
+    inner.appendChild(el("div", { class: "atlas-results-bar" }, [
+      countEl,
+      el("div", { class: "atlas-actions" }, [
+        el("a", { href: "/network/", class: "btn btn-small btn-secondary" }, t("Live BGP Health ->", "Santé BGP en direct ->")),
+        csvBtn
+      ])
+    ]));
+
+    var listHost = el("div", { id: "atlas-net-list" });
+    inner.appendChild(listHost);
+    renderNetworksList(listHost);
+  }
+
+  function renderNetworksList(host) {
+    if (!host || !state.data) return;
+    clearNode(host);
+    var rows = filterNetworks(state.data.physical_networks, {
+      pt: state.pt, cat: state.netCat, status: state.netStatus, q: state.netQuery
+    });
+    var countEl = document.getElementById("atlas-net-count");
+    if (countEl) {
+      countEl.textContent = t(
+        "Showing " + rows.length + " of " + state.data.physical_networks.length + " physical networks",
+        "Affichage de " + rows.length + " sur " + state.data.physical_networks.length + " réseaux physiques"
+      );
+    }
+    if (!rows.length) {
+      host.appendChild(el("p", { class: "atlas-empty" }, t("No physical networks match the active filters.", "Aucun réseau physique ne correspond aux filtres actifs.")));
+      return;
+    }
+
+    var captionId = "atlas-net-caption";
+    var tbody = el("tbody");
+    rows.forEach(function (n) {
+      var btn = el("button", { type: "button", class: "atlas-row-btn" }, n.name);
+      btn.addEventListener("click", function () {
+        openDetailDialog(n.name, [
+          [t("Layer", "Couche"), labelPair(NET_CATEGORY_LABELS, n.category)],
+          [t("Operator", "Opérateur"), n.operator],
+          [t("Provinces / Territories", "Provinces / Territoires"), (n.provinces || []).join(", ")],
+          [t("ASNs", "ASN"), (n.asns || []).map(function (a) { return "AS" + a; }).join(", ") || "—"],
+          [t("Route / Endpoints", "Tracé / Points"), isFr() ? n.route_or_endpoints_fr : n.route_or_endpoints_en],
+          [t("Scale / Capacity", "Échelle / Capacité"), n.capacity_or_scale],
+          [t("Status", "Statut"), labelPair(STATUS_LABELS, n.status)],
+          [t("Resilience Role", "Rôle de résilience"), isFr() ? n.resilience_role_fr : n.resilience_role_en]
+        ], n.official_url, t("Official Network Source", "Source réseau officielle"));
+      });
+      var safeUrl = safeHttpsUrl(n.official_url);
+      tbody.appendChild(el("tr", null, [
+        el("th", { scope: "row" }, [
+          btn,
+          el("span", { class: "atlas-subtext" }, n.operator)
+        ]),
+        el("td", { "data-label": t("Layer", "Couche") }, labelPair(NET_CATEGORY_LABELS, n.category)),
+        el("td", { "data-label": t("Route / Endpoints", "Tracé / Points") }, isFr() ? n.route_or_endpoints_fr : n.route_or_endpoints_en),
+        el("td", { "data-label": t("Jurisdictions", "Provinces") }, [
+          (n.provinces || []).join(", "),
+          (n.asns || []).length ? el("span", { class: "atlas-subtext" }, n.asns.map(function (a) { return "AS" + a; }).join(" · ")) : null
+        ]),
+        el("td", { "data-label": t("Scale", "Échelle") }, n.capacity_or_scale),
+        el("td", { "data-label": t("Status", "Statut") }, el("span", { class: "atlas-pill atlas-pill--" + n.status }, labelPair(STATUS_LABELS, n.status))),
+        el("td", { "data-label": t("Source", "Source") }, safeUrl ? el("a", { href: safeUrl, target: "_blank", rel: "noopener noreferrer" }, t("Official", "Officiel")) : "—")
+      ]));
+    });
+
+    host.appendChild(el("div", {
+      class: "atlas-table-wrap",
+      tabindex: "0",
+      role: "region",
+      "aria-labelledby": captionId
+    }, el("table", { class: "atlas-table" }, [
+      el("caption", { id: captionId }, t("Submarine Cables, Long-Haul/Arctic Fibre, NREN Optical Networks, Satellite Gateways & IXPs", "Câbles sous-marins, fibre longue distance/arctique, RNRE, passerelles satellites et IXP")),
+      el("thead", null, el("tr", null, [
+        el("th", { scope: "col" }, t("Network / Operator", "Réseau / Opérateur")),
+        el("th", { scope: "col" }, t("Layer", "Couche")),
+        el("th", { scope: "col" }, t("Route / Endpoints", "Tracé / Points")),
+        el("th", { scope: "col" }, t("Jurisdictions / ASNs", "Provinces / ASN")),
+        el("th", { scope: "col" }, t("Scale", "Échelle")),
+        el("th", { scope: "col" }, t("Status", "Statut")),
+        el("th", { scope: "col" }, t("Source", "Source"))
+      ])),
+      tbody
+    ])));
+  }
+
+  function renderGrids() {
+    var inner = document.getElementById("panel-energy_grid-inner");
+    if (!inner || !state.data) return;
+    clearNode(inner);
+    var grids = state.data.grid_profiles.filter(function (g) {
+      return state.pt === "ALL" || g.province === state.pt;
+    });
+    var gridEl = el("div", { class: "atlas-card-grid atlas-card-grid--wide" });
+    grids.forEach(function (g) {
+      var safeUrl = safeHttpsUrl(g.grid_url);
+      gridEl.appendChild(el("article", { class: "atlas-card" }, [
+        el("div", { class: "atlas-card-head" }, [
+          el("h3", { class: "atlas-card-title" }, (isFr() ? g.name_fr : g.name_en) + " (" + g.province + ")"),
+          el("span", { class: "atlas-pill atlas-pill--operating" }, g.clean_share_label)
+        ]),
+        el("p", { class: "atlas-card-meta" }, t("Grid operator: ", "Exploitant : ") + g.grid_operator),
+        el("p", { class: "atlas-card-body" }, [el("strong", null, t("Generation: ", "Production : ")), isFr() ? g.generation_mix_fr : g.generation_mix_en]),
+        el("p", { class: "atlas-card-body" }, [el("strong", null, t("Cooling: ", "Refroidissement : ")), isFr() ? g.cooling_advantage_fr : g.cooling_advantage_en]),
+        el("p", { class: "atlas-card-meta" }, [el("strong", null, t("Policy & Queue: ", "Politique et file : ")), isFr() ? g.policy_notes_fr : g.policy_notes_en]),
+        safeUrl ? el("div", { class: "atlas-card-foot" }, el("a", { href: safeUrl, target: "_blank", rel: "noopener noreferrer", class: "btn btn-small btn-secondary" }, g.grid_operator)) : null
+      ]));
+    });
+    inner.appendChild(gridEl);
+  }
+
+  function renderCorridors() {
+    var inner = document.getElementById("panel-corridors-inner");
+    if (!inner || !state.data) return;
+    clearNode(inner);
+    var list = state.data.corridors.filter(function (c) {
+      return state.pt === "ALL" || (c.provinces || []).indexOf(state.pt) !== -1;
+    });
+    if (!list.length) {
+      inner.appendChild(el("p", { class: "atlas-empty" }, t("No corridor spotlight specifically matches this province. Click All Canada above.", "Aucun corridor spécifique pour cette province. Cliquez sur Tout le Canada.")));
+      return;
+    }
+    var grid = el("div", { class: "atlas-card-grid atlas-card-grid--wide" });
+    list.forEach(function (c) {
+      var metrics = el("div", { class: "atlas-corridor-metrics" }, (c.metrics || []).map(function (m) {
+        return el("div", { class: "atlas-metric-box" }, [
+          el("span", { class: "atlas-metric-val" }, m.value),
+          el("span", { class: "atlas-metric-label" }, isFr() ? m.label_fr : m.label_en)
+        ]);
+      }));
+      var filterBtn = el("button", { type: "button", class: "btn btn-small btn-primary" }, t("View Facilities", "Voir les installations"));
+      filterBtn.addEventListener("click", function () {
+        if ((c.provinces || []).length === 1) {
+          state.pt = c.provinces[0];
+        } else {
+          state.pt = "ALL";
+        }
+        selectTab("facilities", { scrollTab: true });
+        renderAll();
+      });
+      var linkNodes = [filterBtn];
+      (c.key_links || []).forEach(function (lk) {
+        if (lk.internal) {
+          linkNodes.push(el("a", { href: lk.url, class: "btn btn-small btn-secondary" }, isFr() ? lk.label_fr : lk.label_en));
+        } else {
+          var safe = safeHttpsUrl(lk.url);
+          if (safe) {
+            linkNodes.push(el("a", { href: safe, target: "_blank", rel: "noopener noreferrer", class: "btn btn-small btn-secondary" }, isFr() ? lk.label_fr : lk.label_en));
+          }
+        }
+      });
+      grid.appendChild(el("article", { class: "atlas-card" }, [
+        el("div", { class: "atlas-card-head" }, [
+          el("h3", { class: "atlas-card-title" }, isFr() ? c.title_fr : c.title_en),
+          el("span", { class: "atlas-pill" }, (c.provinces || []).join(", "))
+        ]),
+        metrics,
+        el("p", { class: "atlas-card-body" }, isFr() ? c.summary_fr : c.summary_en),
+        el("div", { class: "atlas-card-foot" }, el("div", { class: "atlas-actions" }, linkNodes))
+      ]));
+    });
+    inner.appendChild(grid);
+  }
+
+  function renderResources() {
+    var inner = document.getElementById("panel-resources-inner");
+    if (!inner || !state.data) return;
+    clearNode(inner);
+
+    var searchId = "atlas-res-search";
+    var searchInput = el("input", {
+      id: searchId,
+      type: "search",
+      value: state.resQuery,
+      placeholder: t("TeleGeography, PeeringDB, ISED, UDCS, IESO...", "TeleGeography, PeeringDB, ISDE, UDCS, SIERE...")
+    });
+    searchInput.addEventListener("input", function () {
+      state.resQuery = searchInput.value;
+      syncHash();
+      renderResourcesList(listHost);
+    });
+
+    var catSel = el("select", { id: "atlas-res-cat" }, [
+      el("option", { value: "all", selected: state.resCat === "all" }, t("All resource categories", "Toutes les catégories"))
+    ].concat(Object.keys(RES_CATEGORY_LABELS).map(function (k) {
+      return el("option", { value: k, selected: state.resCat === k }, labelPair(RES_CATEGORY_LABELS, k));
+    })));
+    catSel.addEventListener("change", function () {
+      state.resCat = catSel.value;
+      syncHash();
+      renderResourcesList(listHost);
+    });
+
+    inner.appendChild(el("div", { class: "atlas-controls" }, [
+      el("div", { class: "atlas-field atlas-field--search" }, [
+        el("label", { for: searchId }, t("Search external resources", "Rechercher des ressources externes")),
+        searchInput
+      ]),
+      el("div", { class: "atlas-field" }, [
+        el("label", { for: "atlas-res-cat" }, t("Category", "Catégorie")),
+        catSel
+      ])
+    ]));
+
+    var listHost = el("div", { id: "atlas-res-list" });
+    inner.appendChild(listHost);
+    renderResourcesList(listHost);
+  }
+
+  function renderResourcesList(host) {
+    if (!host || !state.data) return;
+    clearNode(host);
+    var rows = filterResources(state.data.external_resources, { cat: state.resCat, q: state.resQuery });
+    if (!rows.length) {
+      host.appendChild(el("p", { class: "atlas-empty" }, t("No external resources match the active filters.", "Aucune ressource ne correspond aux filtres actifs.")));
+      return;
+    }
+    var grid = el("div", { class: "atlas-card-grid" });
+    rows.forEach(function (r) {
+      var safe = safeHttpsUrl(r.url);
+      grid.appendChild(el("article", { class: "atlas-card" }, [
+        el("div", { class: "atlas-card-head" }, [
+          el("h3", { class: "atlas-card-title" }, r.name),
+          el("span", { class: "atlas-pill" }, r.data_format)
+        ]),
+        el("p", { class: "atlas-card-meta" }, r.organization + " · " + labelPair(RES_CATEGORY_LABELS, r.category)),
+        el("p", { class: "atlas-card-body" }, isFr() ? r.description_fr : r.description_en),
+        safe ? el("div", { class: "atlas-card-foot" }, el("a", { href: safe, target: "_blank", rel: "noopener noreferrer", class: "btn btn-small btn-secondary" }, t("Open Resource", "Ouvrir la ressource"))) : null
+      ]));
+    });
+    host.appendChild(grid);
+  }
+
+  function renderAll() {
+    renderCartogram();
+    renderFacilities();
+    renderNetworks();
+    renderGrids();
+    renderCorridors();
+    renderResources();
+  }
+
+  function wireControls() {
+    var lbtns = document.querySelectorAll("[data-lang-choice]");
+    for (var i = 0; i < lbtns.length; i += 1) {
+      lbtns[i].addEventListener("click", function (ev) {
+        var next = ev.currentTarget.getAttribute("data-lang-choice");
+        state.lang = next === "fr" ? "fr" : "en";
+        try { localStorage.setItem(LANG_STORAGE_KEY, state.lang); } catch (_e) {}
+        applyI18n();
+      });
+    }
+    var tbtns = document.querySelectorAll("[data-theme-choice]");
+    for (var j = 0; j < tbtns.length; j += 1) {
+      tbtns[j].addEventListener("click", function (ev) {
+        applyTheme(ev.currentTarget.getAttribute("data-theme-choice"));
+      });
+    }
+    var clearPtBtn = document.getElementById("atlas-clear-pt-btn");
+    if (clearPtBtn) {
+      clearPtBtn.addEventListener("click", function () {
+        state.pt = "ALL";
+        syncHash();
+        renderAll();
+        announce(t("Showing all Canada", "Affichage : tout le Canada"));
+      });
+    }
+
+    var tabList = document.getElementById("atlas-tablist");
+    var tabs = document.querySelectorAll("#atlas-tablist [role='tab']");
+    for (var k = 0; k < tabs.length; k += 1) {
+      tabs[k].addEventListener("click", function (ev) {
+        selectTab(ev.currentTarget.getAttribute("data-tab"), { scrollTab: true });
+      });
+    }
+    if (tabList) {
+      tabList.addEventListener("keydown", function (ev) {
+        var idx = VALID_TABS.indexOf(state.tab);
+        if (idx === -1) return;
+        if (ev.key === "ArrowRight") {
+          ev.preventDefault();
+          selectTab(VALID_TABS[(idx + 1) % VALID_TABS.length], { focusTab: true, scrollTab: true });
+        } else if (ev.key === "ArrowLeft") {
+          ev.preventDefault();
+          selectTab(VALID_TABS[(idx - 1 + VALID_TABS.length) % VALID_TABS.length], { focusTab: true, scrollTab: true });
+        } else if (ev.key === "Home") {
+          ev.preventDefault();
+          selectTab(VALID_TABS[0], { focusTab: true, scrollTab: true });
+        } else if (ev.key === "End") {
+          ev.preventDefault();
+          selectTab(VALID_TABS[VALID_TABS.length - 1], { focusTab: true, scrollTab: true });
+        }
+      });
+    }
+
+    // Sync hidden="until-found" find-in-page activation
+    VALID_TABS.forEach(function (tabName) {
+      var panel = document.getElementById("panel-" + tabName);
+      if (panel) {
+        panel.addEventListener("beforematch", function () {
+          selectTab(tabName, { scrollTab: true });
+        });
+      }
+    });
+
+    // Native <dialog> close + light-dismiss backdrop click
+    var dialog = document.getElementById("atlas-detail-dialog");
+    var closeBtn = document.getElementById("atlas-dialog-close");
+    if (closeBtn && dialog) {
+      closeBtn.addEventListener("click", function () { dialog.close(); });
+    }
+    if (dialog) {
+      dialog.addEventListener("click", function (ev) {
+        if (ev.target === dialog) dialog.close();
+      });
+    }
+
+    // '/' keyboard shortcut focuses the active tab's search input
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key !== "/" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      var tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : "";
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      var targetId = state.tab === "facilities" ? "atlas-fac-search" : (state.tab === "networks" ? "atlas-net-search" : (state.tab === "resources" ? "atlas-res-search" : ""));
+      if (!targetId) return;
+      var inp = document.getElementById(targetId);
+      if (inp) {
+        ev.preventDefault();
+        inp.focus();
+      }
+    });
+  }
+
+  function init() {
+    try {
+      var savedLang = localStorage.getItem(LANG_STORAGE_KEY);
+      if (savedLang === "fr" || savedLang === "en") state.lang = savedLang;
+      var savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+      if (savedTheme === "light" || savedTheme === "dark" || savedTheme === "system") state.theme = savedTheme;
+    } catch (_e) {}
+
+    var initial = parseHash(window.location.hash);
+    state.tab = initial.tab;
+    state.pt = initial.pt;
+    if (initial.tab === "facilities") {
+      state.facCat = initial.cat;
+      state.facStatus = initial.status;
+      state.facCaOnly = initial.caOnly;
+      state.facView = initial.view;
+      state.facQuery = initial.q;
+    } else if (initial.tab === "networks") {
+      state.netCat = initial.cat;
+      state.netStatus = initial.status;
+      state.netQuery = initial.q;
+    } else if (initial.tab === "resources") {
+      state.resCat = initial.cat;
+      state.resQuery = initial.q;
+    }
+
+    applyTheme(state.theme);
+    applyI18n();
+    selectTab(state.tab, { updateHash: false });
+    wireControls();
+
+    fetch(ATLAS_DATA_URL, { credentials: "omit" })
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (doc) {
+        state.data = doc;
+        var upd = document.getElementById("atlas-updated");
+        if (upd && doc.snapshot_date) upd.textContent = String(doc.snapshot_date);
+        renderAll();
+      })
+      .catch(function () {
+        var errEl = document.getElementById("atlas-error");
+        if (errEl) errEl.hidden = false;
+      });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

@@ -24,6 +24,7 @@
     "build:dry-run": "cf deploy --dry-run",
     "build:sectors": "python3 scripts/build_sector_editions.py",
     "build:knowledge": "python3 scripts/build_knowledgebase.py",
+    "build:atlas": "python3 scripts/build_atlas.py",
     "generate:edition": "python3 scripts/generate_edition.py"
   }
 }

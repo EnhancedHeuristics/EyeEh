@@ -91,6 +91,7 @@ REQUIRED_SITE_FILES = {
     "breaches/index.html",
     "breaches/report/index.html",
     "network/index.html",
+    "atlas/index.html",
     "builder/index.html",
     *SECTOR_HTML_REL_PATHS,
     *KNOWLEDGE_HTML_REL_PATHS,
@@ -100,10 +101,12 @@ REQUIRED_SITE_FILES = {
     "assets/css/eyeeh.css",
     "assets/css/editions.css",
     "assets/css/knowledge.css",
+    "assets/css/atlas.css",
     "assets/js/eyeeh.js",
     "assets/js/breaches.js",
     "assets/js/breach-report.js",
     "assets/js/network.js",
+    "assets/js/atlas.js",
     "assets/js/sector.js",
     "assets/js/builder.js",
     "assets/js/knowledge.js",
@@ -111,6 +114,7 @@ REQUIRED_SITE_FILES = {
     "assets/data/catalog-fallback.json",
     "assets/data/sectors.json",
     "assets/data/regions-ca.json",
+    "assets/data/atlas.json",
     "assets/data/knowledgebase.json",
     "assets/data/kb-registries.json",
     "assets/data/kb-funding.json",
@@ -135,6 +139,7 @@ ALLOWED_INDEX_SCRIPT_SRC_RE = re.compile(r"^/assets/js/eyeeh\.js(?:\?v=\d+)?$")
 ALLOWED_BREACHES_SCRIPT_SRC_RE = re.compile(r"^/assets/js/breaches\.js(?:\?v=\d+)?$")
 ALLOWED_BREACH_REPORT_SCRIPT_SRC_RE = re.compile(r"^/assets/js/breach-report\.js(?:\?v=\d+)?$")
 ALLOWED_NETWORK_SCRIPT_SRC_RE = re.compile(r"^/assets/js/network\.js(?:\?v=\d+)?$")
+ALLOWED_ATLAS_SCRIPT_SRC_RE = re.compile(r"^/assets/js/atlas\.js(?:\?v=\d+)?$")
 ALLOWED_SECTOR_SCRIPT_SRC_RE = re.compile(r"^/assets/js/sector\.js(?:\?v=\d+)?$")
 ALLOWED_BUILDER_SCRIPT_SRC_RE = re.compile(r"^/assets/js/builder\.js(?:\?v=\d+)?$")
 ALLOWED_KNOWLEDGE_SCRIPT_SRC_RE = re.compile(r"^/assets/js/knowledge\.js(?:\?v=\d+)?$")
@@ -1291,6 +1296,24 @@ def verify_sectors_and_regions_config(
             detail = (proc.stderr or proc.stdout).strip()
             raise AssertionError(f"build_knowledgebase.py --check failed: {detail}")
 
+    atlas_script = repo_root / "scripts" / "build_atlas.py"
+    if atlas_script.is_file():
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(atlas_script),
+                "--check",
+                "--repo-root",
+                str(repo_root),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip()
+            raise AssertionError(f"build_atlas.py --check failed: {detail}")
+
 
 def verify_site(repo_root: Path, services_config: dict | None = None) -> None:
     site_dir = repo_root / "site"
@@ -1329,6 +1352,11 @@ def verify_site(repo_root: Path, services_config: dict | None = None) -> None:
             if not _has_single_allowed_script(text, ALLOWED_NETWORK_SCRIPT_SRC_RE):
                 raise AssertionError(
                     f"{path} must contain only external deferred network.js (no inline or extra <script>)"
+                )
+        elif rel_posix == "atlas/index.html":
+            if not _has_single_allowed_script(text, ALLOWED_ATLAS_SCRIPT_SRC_RE):
+                raise AssertionError(
+                    f"{path} must contain only external deferred atlas.js (no inline or extra <script>)"
                 )
         elif rel_posix in SECTOR_HTML_REL_PATHS:
             if not _has_single_allowed_script(text, ALLOWED_SECTOR_SCRIPT_SRC_RE):

@@ -257,6 +257,7 @@ def render_header() -> str:
           <li><a id="nav-status" href="/" class="nav-link" data-i18n="nav_status">Status</a></li>
           <li><a id="nav-sectors" href="/sectors/" class="nav-link" data-i18n="nav_sectors">Sectors</a></li>
           <li><a id="nav-network" href="/network/" class="nav-link" data-i18n="nav_network">Network (CA)</a></li>
+          <li><a id="nav-atlas" href="/atlas/" class="nav-link" data-i18n="nav_atlas">Atlas</a></li>
           <li><a id="nav-breaches" href="/breaches/" class="nav-link" data-i18n="nav_breaches">Breaches</a></li>
           <li><a id="nav-knowledge" href="/knowledge/" class="nav-link" data-i18n="nav_knowledge" aria-current="page">Knowledge</a></li>
           <li><a id="nav-intelligence" href="/intelligence/" class="nav-link" data-i18n="nav_intelligence">Intelligence</a></li>
@@ -373,6 +374,8 @@ def render_footer(updated_at: str = "2026-12-22") -> str:
           <a href="/sectors/" data-i18n="nav_sectors">Sectors</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/network/" data-i18n="nav_network">Network (CA)</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="/atlas/" data-i18n="nav_atlas">Atlas</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/breaches/" data-i18n="nav_breaches">Breaches</a>
           <span aria-hidden="true">&middot;</span>

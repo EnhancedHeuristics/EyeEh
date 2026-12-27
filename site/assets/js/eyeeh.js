@@ -1548,6 +1548,7 @@
     setText("nav-status", "Status", "État");
     setText("nav-sectors", "Sectors", "Secteurs");
     setText("nav-network", "Network (CA)", "Réseau (CA)");
+    setText("nav-atlas", "Atlas", "Atlas");
     setText("nav-breaches", "Breaches", "Fuites");
     setText("nav-knowledge", "Knowledge", "Guides");
     setText("nav-intelligence", "Intelligence", "Renseignements");

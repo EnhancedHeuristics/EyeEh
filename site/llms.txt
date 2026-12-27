@@ -26,6 +26,8 @@
 - Education & Research IT Knowledgebase: https://eyeeh.ca/knowledge/education-research/
 - Custom Monitoring Edition Builder (BYOS): https://eyeeh.ca/builder/
 - Canadian Network & BGP Health: https://eyeeh.ca/network/
+- Canadian Physical Digital Infrastructure Atlas: https://eyeeh.ca/atlas/
+- Static Physical Infrastructure Atlas JSON (Pages): https://eyeeh.ca/assets/data/atlas.json
 - Breaches & Cyber Advisories Page: https://eyeeh.ca/breaches/
 - Report a Potential Breach (Public Intake UI): https://eyeeh.ca/breaches/report/
 - Entity Impact & Legal Litigation Intelligence Hub: https://eyeeh.ca/intelligence/
