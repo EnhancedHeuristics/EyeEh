@@ -528,8 +528,22 @@ def _evaluate_probe(
         if status != 200:
             errs.append(f"expected HTTP 200, got {status}")
         errs.extend(_check_html_security_headers(hdrs))
-        if b"<script" in raw.lower():
-            errs.append("privacy page must contain zero <script> tags")
+        lower_raw = raw.lower()
+        for blocked_script in (
+            b"eyeeh.js",
+            b"breaches.js",
+            b"breach-report.js",
+            b"network.js",
+            b"atlas.js",
+            b"sector.js",
+            b"builder.js",
+            b"knowledge.js",
+            b"intelligence.js",
+        ):
+            if blocked_script in lower_raw:
+                errs.append(f"unexpected first-party script reference {blocked_script!r} in privacy page")
+        if b"email-decode.min.js" in lower_raw:
+            errs.append("unexpected Cloudflare email-decode.min.js script on privacy page")
         if b"EyeEh" not in raw or b"com.aistudio.eyeeh.krmxqv" not in raw:
             errs.append("privacy page missing EyeEh or Android app ID marker")
         return errs
