@@ -12,6 +12,9 @@ const NUMERIC_OR_HEX_LABEL_RE = /^(?:0x[0-9a-f]+|\d+)$/i;
 const SHORT_IPV4_RE = /^(?:\d+|0x[0-9a-f]+)(?:\.(?:\d+|0x[0-9a-f]+)){1,3}$/i;
 const ENTITY_RE = /&(?:#([0-9]{1,7})|#x([0-9a-fA-F]{1,6})|(amp|lt|gt|quot|apos|nbsp));/g;
 const DISALLOWED_HOST_SUFFIXES = [".localhost", ".local", ".internal", ".home.arpa"] as const;
+const UNPAIRED_SURROGATE_RE =
+  /(?:[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF])/g;
+const UTF8_ENCODER = new TextEncoder();
 
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   amp: "&",
@@ -46,6 +49,9 @@ function decodeBasicEntitiesSinglePass(text: string): string {
 }
 
 function stripBlockElement(input: string, tagName: string): string {
+  if (!input.includes("<")) {
+    return input;
+  }
   const lower = input.toLowerCase();
   const openToken = `<${tagName}`;
   const closeToken = `</${tagName}`;
@@ -87,6 +93,9 @@ function stripBlockElement(input: string, tagName: string): string {
 }
 
 function stripTagsLinear(input: string): string {
+  if (!input.includes("<")) {
+    return input;
+  }
   let out = "";
   let pos = 0;
   const len = input.length;
@@ -136,6 +145,10 @@ function isStrippedControlCodePoint(cp: number): boolean {
   }
   // C0, DEL, C1
   if (cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) {
+    return true;
+  }
+  // Unpaired UTF-16 surrogates (illegal in XML 1.0)
+  if (cp >= 0xd800 && cp <= 0xdfff) {
     return true;
   }
   // Zero-width, directional marks, bidi overrides/isolates, BOM
@@ -413,9 +426,10 @@ export async function safeRfc4151Id(raw: string): Promise<string> {
   return digest.slice(0, 16);
 }
 
-/** Escapes XML special characters for Atom/SVG text and attribute contexts. */
+/** Escapes XML special characters for Atom/SVG text and attribute contexts and strips unpaired UTF-16 surrogates. */
 export function escapeXml(text: string): string {
   return text
+    .replace(UNPAIRED_SURROGATE_RE, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -450,14 +464,18 @@ export function deriveCaImpacted(
   return false;
 }
 
-/** Computes lowercase 64-char SHA-256 hex digest using Web Crypto. */
-export async function sha256Hex(text: string): Promise<string> {
-  const bytes = new TextEncoder().encode(text);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+/** Computes lowercase 64-char SHA-256 hex digest from raw bytes using Web Crypto. */
+export async function sha256HexBytes(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
   const view = new Uint8Array(digest);
   let hex = "";
   for (let i = 0; i < view.length; i += 1) {
     hex += view[i].toString(16).padStart(2, "0");
   }
   return hex;
+}
+
+/** Computes lowercase 64-char SHA-256 hex digest using Web Crypto. */
+export async function sha256Hex(text: string): Promise<string> {
+  return sha256HexBytes(UTF8_ENCODER.encode(text));
 }

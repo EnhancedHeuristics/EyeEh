@@ -83,6 +83,10 @@ export interface PruneRetentionResult extends D1UsageTotals {
   deleted: number;
 }
 
+export interface UpsertNetworkIspResult extends D1UsageTotals {
+  changedAsns: number[];
+}
+
 export function toUtcDay(epochMs: number): string {
   return new Date(epochMs).toISOString().slice(0, 10);
 }
@@ -258,8 +262,10 @@ export function computeNextServiceStateRow(
   let hrFlaps = 0;
 
   if (!isLinkOnly) {
+    const isHeld = result.probe_phase === "held";
+    const hourlyStatus: CanonicalStatus = isHeld ? "unknown" : result.status;
     const bucketMs = toHourBucketMs(lastCheckedAtMs);
-    const inc = hourlyCounterIncrements(result.status);
+    const inc = hourlyCounterIncrements(hourlyStatus);
     const flapInc = result.flap ? 1 : 0;
     const prevBucketMs = Math.max(0, Math.trunc(prev?.hr_bucket_ms ?? 0));
     const prevTotal = Math.max(0, Math.trunc(prev?.hr_total ?? 0));
@@ -272,7 +278,7 @@ export function computeNextServiceStateRow(
       hrOut = Math.max(0, Math.trunc(prev?.hr_out ?? 0)) + inc.out;
       hrMaint = Math.max(0, Math.trunc(prev?.hr_maint ?? 0)) + inc.maint;
       hrUnk = Math.max(0, Math.trunc(prev?.hr_unk ?? 0)) + inc.unk;
-      hrWorst = worseStatus(prev?.hr_worst, result.status);
+      hrWorst = isHeld ? (prev?.hr_worst ?? result.status) : worseStatus(prev?.hr_worst, hourlyStatus);
       hrLatSum =
         Math.max(0, Math.trunc(prev?.hr_lat_sum ?? 0)) + (lastLatencyMs !== null ? lastLatencyMs : 0);
       hrLatCnt =
@@ -314,7 +320,7 @@ export function computeNextServiceStateRow(
       hrOut = inc.out;
       hrMaint = inc.maint;
       hrUnk = inc.unk;
-      hrWorst = result.status;
+      hrWorst = isHeld ? result.status : hourlyStatus;
       hrLatSum = lastLatencyMs !== null ? lastLatencyMs : 0;
       hrLatCnt = lastLatencyMs !== null ? 1 : 0;
       hrLatMax = lastLatencyMs;
@@ -1190,8 +1196,8 @@ export async function pruneRetentionTick(
         `DELETE FROM network_events
          WHERE rowid IN (
            SELECT rowid FROM network_events
-           WHERE (ended_at_ms IS NOT NULL AND started_at_ms < ?1)
-              OR started_at_ms < ?2
+           WHERE started_at_ms < ?1
+             AND (ended_at_ms IS NOT NULL OR started_at_ms < ?2)
            LIMIT ${RETENTION_DELETE_LIMIT}
          )`,
       )
@@ -1307,20 +1313,31 @@ export async function loadRecentIncidents(
       )
       .bind(Math.trunc(sinceMs), safeLimit),
   ]);
-  const merged = new Map<string, IncidentRow>();
+  const activeMap = new Map<string, IncidentRow>();
+  const resolvedMap = new Map<string, IncidentRow>();
   for (const row of activeRes.results ?? []) {
-    merged.set(row.incident_id, row);
+    if (row.resolved_at_ms === null) {
+      activeMap.set(row.incident_id, row);
+    } else {
+      resolvedMap.set(row.incident_id, row);
+    }
   }
   for (const row of recentRes.results ?? []) {
-    merged.set(row.incident_id, row);
+    if (row.resolved_at_ms === null) {
+      activeMap.set(row.incident_id, row);
+      resolvedMap.delete(row.incident_id);
+    } else if (!activeMap.has(row.incident_id)) {
+      resolvedMap.set(row.incident_id, row);
+    }
   }
-  const rows = [...merged.values()]
-    .sort((a, b) =>
-      b.updated_at_ms !== a.updated_at_ms
-        ? b.updated_at_ms - a.updated_at_ms
-        : a.incident_id.localeCompare(b.incident_id),
-    )
-    .slice(0, safeLimit);
+  const byUpdatedDesc = (a: IncidentRow, b: IncidentRow) =>
+    b.updated_at_ms !== a.updated_at_ms
+      ? b.updated_at_ms - a.updated_at_ms
+      : a.incident_id.localeCompare(b.incident_id);
+  const activeRows = [...activeMap.values()].sort(byUpdatedDesc);
+  const remainingSlots = Math.max(0, safeLimit - activeRows.length);
+  const resolvedRows = [...resolvedMap.values()].sort(byUpdatedDesc).slice(0, remainingSlots);
+  const rows = [...activeRows, ...resolvedRows].sort(byUpdatedDesc);
   const usage = sumD1Meta([activeRes, recentRes]);
   return { rows, ...usage };
 }
@@ -1643,13 +1660,13 @@ export async function persistVendorAdvisories(
 export async function updateIncidentAiAnalysis(
   db: D1LikeDatabase,
   incidentId: string,
-  aiAnalysisJson: string,
+  aiAnalysisJson: string | null,
   nowMs: number,
 ): Promise<D1UsageTotals> {
   const res = await db
     .prepare(
       `UPDATE incidents
-       SET ai_analysis_json = ?2,
+       SET ai_analysis_json = COALESCE(?2, ai_analysis_json),
            ai_analyzed_at_ms = ?3
        WHERE incident_id = ?1`,
     )
@@ -1820,7 +1837,7 @@ export async function loadRecentBreaches(
               breach_date, reported_at_ms, pwn_count, data_classes_json,
               sector, severity, verification, is_canadian, reference_url, attribution, ai_summary, updated_at_ms
        FROM breaches
-       ORDER BY reported_at_ms DESC
+       ORDER BY reported_at_ms DESC, breach_id ASC
        LIMIT ?1`,
     )
     .bind(safeLimit)
@@ -1840,7 +1857,7 @@ export async function loadEnrichedRansomLookIds(
       `SELECT breach_id
        FROM breaches
        WHERE source = 'ransomlook_leaks'
-         AND (pwn_count IS NOT NULL OR data_classes_json != '[]')
+         AND (pwn_count IS NOT NULL OR data_classes_json != '[]' OR breach_date IS NOT NULL)
        LIMIT 100`,
     )
     .all<{ breach_id: string }>();
@@ -1900,7 +1917,7 @@ export async function loadNetworkIspStates(
 export async function upsertNetworkIspStates(
   db: D1LikeDatabase,
   rows: readonly NetworkIspStateRow[],
-): Promise<D1UsageTotals> {
+): Promise<UpsertNetworkIspResult> {
   const statements = rows.map((r) =>
     db
       .prepare(
@@ -2006,7 +2023,14 @@ export async function upsertNetworkIspStates(
       ),
   );
   const res = await runChunkedBatch(db, statements);
-  return sumD1Meta(res);
+  const changedAsns: number[] = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    const meta = res[i]?.meta;
+    if ((meta?.changes ?? meta?.rows_written ?? 0) > 0) {
+      changedAsns.push(rows[i].asn);
+    }
+  }
+  return { ...sumD1Meta(res), changedAsns };
 }
 
 export async function loadNetworkDnsStates(

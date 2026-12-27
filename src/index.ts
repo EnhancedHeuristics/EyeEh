@@ -93,6 +93,7 @@ import {
 import { MAX_CONCURRENCY, mapWithConcurrency } from "./quarantine-fetch.ts";
 import { computeR2Key, publishArtifactsDelta } from "./r2-publisher.ts";
 import type { PublishArtifactItem } from "./r2-publisher.ts";
+import { sha256Hex } from "./sanitize.ts";
 import type {
   ArtifactDigestRow,
   BreachRow,
@@ -122,10 +123,21 @@ const EST_TICK_READS = 200;
 const EST_TICK_WRITES = 26;
 const EST_TICK_R2_A = 6;
 const HOURLY_CACHE_KEY = "hourly_prev_23h";
+const BREACH_AI_COOLDOWN_KEY = "breach_ai_cooldown";
 const CONTENT_TYPE_JSON = "application/json; charset=utf-8";
 const CONTENT_TYPE_ATOM = "application/atom+xml; charset=utf-8";
 const CONTENT_TYPE_RSS = "application/rss+xml; charset=utf-8";
 const CONTENT_TYPE_SVG = "image/svg+xml; charset=utf-8";
+
+let cachedCatalogArtifactPromise: Promise<{ body: string; sha256: string }> | null = null;
+
+function getCachedCatalogArtifact(): Promise<{ body: string; sha256: string }> {
+  if (!cachedCatalogArtifactPromise) {
+    const body = JSON.stringify(buildCatalogJson({ catalog: CATALOG }));
+    cachedCatalogArtifactPromise = sha256Hex(body).then((sha256) => ({ body, sha256 }));
+  }
+  return cachedCatalogArtifactPromise;
+}
 
 type HourlyCacheTupleV3 = [
   string,
@@ -212,10 +224,14 @@ const BREACH_AI_DAILY_BUDGET = 6;
 const ADVISORY_QUIET_CADENCE_MS = 18 * 60_000;
 const INCIDENT_AI_COOLDOWN_MS = 2 * HOUR_MS;
 
-export function pickBreachAiCandidate(breaches: readonly BreachRow[]): BreachRow | null {
+export function pickBreachAiCandidate(
+  breaches: readonly BreachRow[],
+  skipIds?: ReadonlySet<string>,
+): BreachRow | null {
   const eligible = breaches.filter(
     (b) =>
       !b.ai_summary &&
+      !(skipIds && skipIds.has(b.breach_id)) &&
       b.is_canadian === 1 &&
       (b.source === "hibp" ||
         b.source === "xposedornot" ||
@@ -399,8 +415,14 @@ export async function runPollTick(
     const statesRes = await loadAllServiceStates(env.EYEEH_DB);
     actualReads += statesRes.rowsRead;
     actualWrites += statesRes.rowsWritten;
+    const prevStatusesBySlug = new Map<string, CanonicalStatus>(
+      statesRes.rows.map((row) => [row.slug, row.status]),
+    );
     const statesMap = new Map<string, ServiceStateRow>(
       statesRes.rows.map((row) => [row.slug, row]),
+    );
+    const priorTickColo = selectTickColo(
+      statesRes.rows.map((row) => row.lat_last_colo ?? null),
     );
 
     const digestsRes = await loadArtifactDigests(env.EYEEH_DB);
@@ -484,7 +506,19 @@ export async function runPollTick(
       dueServices.push(svc);
     }
 
+    // Load shared sync state before computing subrequest headroom so advisoryFeeds reflects due feeds only.
+    const syncRes = await loadFeedSyncStates(env.EYEEH_DB);
+    actualReads += syncRes.rowsRead;
+    actualWrites += syncRes.rowsWritten;
+    const syncMap = new Map(syncRes.rows.map((r) => [r.feed_key, r]));
+
     const advisoryServices = shardServices.filter((svc) => svc.advisory_config !== null);
+    const dueAdvisoryServices = advisoryServices.filter((svc) => {
+      if (openAdvisorySlugs.has(svc.slug) || openProbeSlugs.has(svc.slug)) return true;
+      const prevAdv = syncMap.get(`adv:${svc.slug}`);
+      if (!prevAdv) return true;
+      return nowMs - prevAdv.last_synced_at_ms >= ADVISORY_QUIET_CADENCE_MS;
+    });
     const probeTargets = dueServices.reduce(
       (sum, svc) => sum + (svc.probe_config?.secondary_url ? 2 : 1),
       0,
@@ -495,7 +529,7 @@ export async function runPollTick(
     const { reserved: reservedSubrequests } = computeExtraSubrequestBudget({
       probeTargets,
       iodaFallback,
-      advisoryFeeds: advisoryServices.length,
+      advisoryFeeds: dueAdvisoryServices.length,
       breachSubrequests,
       networkSubrequests,
     });
@@ -504,19 +538,27 @@ export async function runPollTick(
     const pollResults = await mapWithConcurrency(
       dueServices,
       MAX_CONCURRENCY,
-      (svc) =>
-        pollByAdapter(
+      (svc) => {
+        const prev = statesMap.get(svc.slug);
+        const effectivePrev =
+          prev && !prev.lat_last_colo && priorTickColo
+            ? { ...prev, lat_last_colo: priorTickColo }
+            : prev;
+        return pollByAdapter(
           svc,
-          statesMap.get(svc.slug),
+          effectivePrev,
           nowMs,
           fetchImpl,
           subrequestBudget,
           openAdvisorySlugs.has(svc.slug),
           openProbeBySlug.get(svc.slug),
-        ),
+        );
+      },
     );
 
     // Stamp modal Worker colo across polled services and apply 1-tick probe-vantage hold if triggered.
+    // Note (Cycle 3): updateLatencyModel currently runs inside pollPlatformProbe (src/adapters/platform-probe.ts);
+    // decoupling it in Cycle 3 allows observedColo to use tickColo before finalizing EWMA.
     const tickColo = selectTickColo(pollResults.map((r) => r.colo));
     if (tickColo) {
       for (const r of pollResults) {
@@ -548,8 +590,13 @@ export async function runPollTick(
       const dec = vantageEval.decisionsBySlug.get(r.slug);
       if (!dec) continue;
       if (dec.hold) {
+        const prev = statesMap.get(r.slug);
         r.status = dec.status;
         r.consecutive_failures = dec.consecutive_failures;
+        r.consecutive_successes = prev?.consecutive_successes ?? 0;
+        r.first_failure_at_ms = prev?.first_failure_at_ms ?? null;
+        r.recovery_started_at_ms = prev?.recovery_started_at_ms ?? null;
+        r.latency_ms = null;
         r.failure_class = "vantage_hold";
         r.probe_phase = "held";
         r.held_ticks = dec.next_vantage_holds;
@@ -571,19 +618,7 @@ export async function runPollTick(
     actualReads += persistRes.rowsRead;
     actualWrites += persistRes.rowsWritten;
 
-    // Load shared sync state once for vendor advisories, breach feeds, and network collectors.
-    const syncRes = await loadFeedSyncStates(env.EYEEH_DB);
-    actualReads += syncRes.rowsRead;
-    actualWrites += syncRes.rowsWritten;
-    const syncMap = new Map(syncRes.rows.map((r) => [r.feed_key, r]));
-
     // Dual-signal vendor status-page advisories (6m when active, 18m when quiet; conditional GET + SHA-256 skip).
-    const dueAdvisoryServices = advisoryServices.filter((svc) => {
-      if (openAdvisorySlugs.has(svc.slug) || openProbeSlugs.has(svc.slug)) return true;
-      const prevAdv = syncMap.get(`adv:${svc.slug}`);
-      if (!prevAdv) return true;
-      return nowMs - prevAdv.last_synced_at_ms >= ADVISORY_QUIET_CADENCE_MS;
-    });
     const advisoryResults = await mapWithConcurrency(
       dueAdvisoryServices,
       MAX_CONCURRENCY,
@@ -656,6 +691,7 @@ export async function runPollTick(
     }
 
     // Event-driven Cloudflare Workers AI outage analysis (0 neurons on quiet ticks, <=25/day).
+    let aiUpdatedThisTick = false;
     if (env.AI) {
       let aiDoneThisTick = 0;
       for (const inc of incidentsRes.rows) {
@@ -672,7 +708,6 @@ export async function runPollTick(
         }
         if (existingHash === sourceHash) continue;
         if (
-          inc.ai_analysis_json &&
           inc.ai_analyzed_at_ms !== null &&
           inc.ai_analyzed_at_ms !== undefined &&
           nowMs - inc.ai_analyzed_at_ms < INCIDENT_AI_COOLDOWN_MS
@@ -684,19 +719,31 @@ export async function runPollTick(
         actualWrites += aiQuota.rowsWritten;
         if (!aiQuota.allowed) break;
         aiDoneThisTick += 1;
-        const analysis = await analyzeIncidentWithAi(
-          env.AI,
-          SERVICES_BY_SLUG.get(inc.slug),
-          inc,
-          sourceHash,
-          nowMs,
-        );
+        let analysis: Awaited<ReturnType<typeof analyzeIncidentWithAi>> = null;
+        try {
+          analysis = await analyzeIncidentWithAi(
+            env.AI,
+            SERVICES_BY_SLUG.get(inc.slug),
+            inc,
+            sourceHash,
+            nowMs,
+          );
+        } catch {
+          analysis = null;
+        }
         if (analysis) {
           const jsonStr = JSON.stringify(analysis);
           const upd = await updateIncidentAiAnalysis(env.EYEEH_DB, inc.incident_id, jsonStr, nowMs);
           actualReads += upd.rowsRead;
           actualWrites += upd.rowsWritten;
           inc.ai_analysis_json = jsonStr;
+          inc.ai_analyzed_at_ms = nowMs;
+          aiUpdatedThisTick = true;
+        } else {
+          // Stamp attempt timestamp without overwriting any prior valid ai_analysis_json so failures cool down 2h.
+          const upd = await updateIncidentAiAnalysis(env.EYEEH_DB, inc.incident_id, null, nowMs);
+          actualReads += upd.rowsRead;
+          actualWrites += upd.rowsWritten;
           inc.ai_analyzed_at_ms = nowMs;
         }
       }
@@ -753,21 +800,59 @@ export async function runPollTick(
           const breachQuotaCheck = await loadTodayQuotaUsage(env.EYEEH_DB, utcDay);
           actualReads += breachQuotaCheck.rowsRead;
           actualWrites += breachQuotaCheck.rowsWritten;
+          const breachCooldownCache = await loadPollCache(env.EYEEH_DB, BREACH_AI_COOLDOWN_KEY);
+          actualReads += breachCooldownCache.rowsRead;
+          actualWrites += breachCooldownCache.rowsWritten;
+          const activeCooldowns: Record<string, number> = {};
+          const cooldownIds = new Set<string>();
+          if (breachCooldownCache.row) {
+            try {
+              const parsed = JSON.parse(breachCooldownCache.row.payload_json) as Record<string, unknown>;
+              for (const [bid, exp] of Object.entries(parsed)) {
+                if (typeof exp === "number" && exp > nowMs) {
+                  activeCooldowns[bid] = exp;
+                  cooldownIds.add(bid);
+                }
+              }
+            } catch {
+              // Ignore malformed cooldown cache.
+            }
+          }
           const candidate =
             breachQuotaCheck.aiCalls < BREACH_AI_DAILY_BUDGET
-              ? pickBreachAiCandidate(breachRows)
+              ? pickBreachAiCandidate(breachRows, cooldownIds)
               : null;
           if (candidate) {
             const aiQuota = await reserveAiQuota(env.EYEEH_DB, utcDay, 1, nowMs);
             actualReads += aiQuota.rowsRead;
             actualWrites += aiQuota.rowsWritten;
             if (aiQuota.allowed) {
-              const summary = await analyzeBreachWithAi(env.AI, candidate);
+              let summary: string | null = null;
+              try {
+                summary = await analyzeBreachWithAi(env.AI, candidate);
+              } catch {
+                summary = null;
+              }
               if (summary) {
                 const upd = await updateBreachAiSummary(env.EYEEH_DB, candidate.breach_id, summary, nowMs);
                 actualReads += upd.rowsRead;
                 actualWrites += upd.rowsWritten;
                 candidate.ai_summary = summary;
+              } else if (breachCooldownCache.available) {
+                activeCooldowns[candidate.breach_id] = nowMs + INCIDENT_AI_COOLDOWN_MS;
+                const prunedCooldowns = Object.fromEntries(
+                  Object.entries(activeCooldowns)
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 50),
+                );
+                const cdSave = await upsertPollCache(
+                  env.EYEEH_DB,
+                  BREACH_AI_COOLDOWN_KEY,
+                  JSON.stringify(prunedCooldowns),
+                  nowMs,
+                );
+                actualReads += cdSave.rowsRead;
+                actualWrites += cdSave.rowsWritten;
               }
             }
           }
@@ -808,8 +893,15 @@ export async function runPollTick(
           const up = await upsertNetworkIspStates(env.EYEEH_DB, fetchedNet.ispUpdates);
           actualReads += up.rowsRead;
           actualWrites += up.rowsWritten;
-          for (const r of fetchedNet.ispUpdates) ispMap.set(r.asn, r);
-          networkDidWork = true;
+          const changedSet = new Set(up.changedAsns);
+          for (const r of fetchedNet.ispUpdates) {
+            if (changedSet.has(r.asn)) {
+              ispMap.set(r.asn, r);
+            }
+          }
+          if (up.changedAsns.length > 0 || up.rowsWritten > 0) {
+            networkDidWork = true;
+          }
         }
         if (fetchedNet.dnsUpdates.length > 0) {
           const up = await upsertNetworkDnsStates(env.EYEEH_DB, fetchedNet.dnsUpdates);
@@ -1055,6 +1147,38 @@ export async function runPollTick(
     dailyRows = dailyRes.rows;
   }
 
+  const incidentsChanged =
+    persistRes.incidentsMutated || advPersistRes.incidentsMutated || aiUpdatedThisTick;
+  let maxIncidentUpdatedMs = 0;
+  for (const inc of incidentsRes.rows) {
+    if (inc.updated_at_ms > maxIncidentUpdatedMs) {
+      maxIncidentUpdatedMs = inc.updated_at_ms;
+    }
+    if (
+      inc.ai_analyzed_at_ms !== null &&
+      inc.ai_analyzed_at_ms !== undefined &&
+      inc.ai_analyzed_at_ms > maxIncidentUpdatedMs
+    ) {
+      maxIncidentUpdatedMs = inc.ai_analyzed_at_ms;
+    }
+  }
+  const needIncidentArtifact = (
+    digest: ArtifactDigestRow | undefined,
+    expectedContentType: string,
+    expectedCacheControl: string,
+  ): boolean =>
+    incidentsChanged ||
+    isTopOfHour ||
+    !digest ||
+    digest.published_at_ms < maxIncidentUpdatedMs ||
+    digest.cache_control !== expectedCacheControl ||
+    digest.content_type !== expectedContentType;
+
+  const incidentsKey = computeR2Key("/v1/incidents.json");
+  const atomKey = computeR2Key("/feed.xml");
+  const rssKey = computeR2Key("/rss.xml");
+  const catalogKey = computeR2Key("/v1/catalog.json");
+
   const artifacts: PublishArtifactItem[] = [
     {
       key: computeR2Key("/v1/status.json"),
@@ -1075,8 +1199,11 @@ export async function runPollTick(
       contentType: CONTENT_TYPE_JSON,
       cacheControl: CACHE_CONTROL_FAST,
     },
-    {
-      key: computeR2Key("/v1/incidents.json"),
+  ];
+
+  if (needIncidentArtifact(existingDigests.get(incidentsKey), CONTENT_TYPE_JSON, CACHE_CONTROL_SLOW)) {
+    artifacts.push({
+      key: incidentsKey,
       body: JSON.stringify(
         buildIncidentsJson({
           catalog: CATALOG,
@@ -1085,9 +1212,12 @@ export async function runPollTick(
       ),
       contentType: CONTENT_TYPE_JSON,
       cacheControl: CACHE_CONTROL_SLOW,
-    },
-    {
-      key: computeR2Key("/feed.xml"),
+    });
+  }
+
+  if (needIncidentArtifact(existingDigests.get(atomKey), CONTENT_TYPE_ATOM, CACHE_CONTROL_FAST)) {
+    artifacts.push({
+      key: atomKey,
       body: buildAtomFeedXml({
         catalog: CATALOG,
         incidents: incidentsRes.rows,
@@ -1096,9 +1226,12 @@ export async function runPollTick(
       }),
       contentType: CONTENT_TYPE_ATOM,
       cacheControl: CACHE_CONTROL_FAST,
-    },
-    {
-      key: computeR2Key("/rss.xml"),
+    });
+  }
+
+  if (needIncidentArtifact(existingDigests.get(rssKey), CONTENT_TYPE_RSS, CACHE_CONTROL_FAST)) {
+    artifacts.push({
+      key: rssKey,
       body: buildStatusRssXml({
         catalog: CATALOG,
         incidents: incidentsRes.rows,
@@ -1107,14 +1240,24 @@ export async function runPollTick(
       }),
       contentType: CONTENT_TYPE_RSS,
       cacheControl: CACHE_CONTROL_FAST,
-    },
-    {
-      key: computeR2Key("/v1/catalog.json"),
-      body: JSON.stringify(buildCatalogJson({ catalog: CATALOG })),
+    });
+  }
+
+  const prevCatalogDigest = existingDigests.get(catalogKey);
+  const cachedCatalog = await getCachedCatalogArtifact();
+  if (
+    !prevCatalogDigest ||
+    prevCatalogDigest.content_sha256 !== cachedCatalog.sha256 ||
+    prevCatalogDigest.cache_control !== CACHE_CONTROL_SLOW ||
+    prevCatalogDigest.content_type !== CONTENT_TYPE_JSON
+  ) {
+    artifacts.push({
+      key: catalogKey,
+      body: cachedCatalog.body,
       contentType: CONTENT_TYPE_JSON,
       cacheControl: CACHE_CONTROL_SLOW,
-    },
-  ];
+    });
+  }
 
   if (needBreachPublish) {
     artifacts.push(
@@ -1199,16 +1342,27 @@ export async function runPollTick(
   }
 
   for (const svc of SERVICES) {
+    const svcState = statesMap.get(svc.slug);
     const status: CanonicalStatus =
       svc.adapter === "official_link_only"
         ? "link_only"
-        : (statesMap.get(svc.slug)?.status ?? "unknown");
-    artifacts.push({
-      key: computeR2Key(`/badges/${svc.slug}.svg`),
-      body: buildBadgeSvg(svc, status),
-      contentType: CONTENT_TYPE_SVG,
-      cacheControl: CACHE_CONTROL_SLOW,
-    });
+        : (svcState?.status ?? "unknown");
+    const badgeKey = computeR2Key(`/badges/${svc.slug}.svg`);
+    const prevBadgeDigest = existingDigests.get(badgeKey);
+    if (
+      !prevBadgeDigest ||
+      (prevStatusesBySlug.get(svc.slug) ?? "unknown") !== status ||
+      prevBadgeDigest.published_at_ms < (svcState?.last_changed_at_ms ?? 0) ||
+      prevBadgeDigest.cache_control !== CACHE_CONTROL_SLOW ||
+      prevBadgeDigest.content_type !== CONTENT_TYPE_SVG
+    ) {
+      artifacts.push({
+        key: badgeKey,
+        body: buildBadgeSvg(svc, status),
+        contentType: CONTENT_TYPE_SVG,
+        cacheControl: CACHE_CONTROL_SLOW,
+      });
+    }
   }
 
     const pub = await publishArtifactsDelta(env.EYEEH_SNAPSHOTS, existingDigests, artifacts, nowMs);

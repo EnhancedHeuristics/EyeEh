@@ -26,7 +26,10 @@ import { buildBreachesJson } from "../../src/artifacts/json.ts";
 import { buildBreachesRssXml } from "../../src/artifacts/rss.ts";
 import { CATALOG, SERVICES_BY_SLUG, validateCatalog } from "../../src/catalog.ts";
 import {
+  computeNextServiceStateRow,
+  loadAllServiceStates,
   loadEnrichedRansomLookIds,
+  loadRecentBreaches,
   loadRecentIncidents,
   persistShardResults,
   persistVendorAdvisories,
@@ -1597,5 +1600,277 @@ describe("remediation regression coverage (H1, M1-M3, L2, L3, 0008)", () => {
     assert.equal(rogersFallback.probe_phase, "ok");
     assert.equal(rogersFallback.flap, true);
     assert.match(rogersFallback.status_detail, /direct confirm OK \(ciam\.rogers\.com/);
+  });
+
+  it("Cycle 2: enforces AI failure cooldown (incidents + breaches) without clobbering valid JSON", async () => {
+    const d1 = new SqliteD1Adapter();
+    const spyR2 = new SpyR2();
+    const topOfHourMs = Date.parse("2026-12-22T02:00:00.000Z");
+
+    // Seed two active incidents on services NOT in shard 0 (so shard 0 poll doesn't resolve them):
+    // - one with null ai_analysis_json (source='platform_probe')
+    // - one with prior valid ai_analysis_json and expired cooldown (>2h)
+    // plus a Canadian breach candidate (processed at top-of-hour once the 2 incident calls aren't consuming top-of-hour, or next hour).
+    d1.db.exec(`
+      INSERT INTO incidents (incident_id, slug, vendor_incident_id, title, summary, impact, status, vendor_url, regions_json, started_at_ms, updated_at_ms, resolved_at_ms, source, ai_analysis_json, ai_analyzed_at_ms)
+      VALUES
+        ('slack:probe:fail', 'slack', 'probe-fail', 'Slack API timeouts', 'Elevated 503s', 'degraded', 'investigating', 'https://slack-status.com/', '[]', ${topOfHourMs - 180_000}, ${topOfHourMs - 60_000}, NULL, 'platform_probe', NULL, NULL),
+        ('cloudflare:adv:prior', 'cloudflare', 'adv-prior', 'Cloudflare YYZ edge degradation', 'Updated edge latency report', 'degraded', 'investigating', 'https://www.cloudflarestatus.com/', '[]', ${topOfHourMs - 10_800_000}, ${topOfHourMs - 30_000}, NULL, 'vendor_advisory', '{"summary":"Prior valid analysis","likely_layer":"Edge","canadian_smb_impact":"Minor","mitigations":["Retry"],"model":"@cf/ibm-granite/granite-4.0-h-micro","analyzed_at":"2026-12-21T22:00:00.000Z","source_hash":"stale-hash"}', ${topOfHourMs - 10_800_000});
+      INSERT INTO breaches (breach_id, source, entity_name, domain, title, summary, breach_date, reported_at_ms, pwn_count, data_classes_json, sector, severity, verification, is_canadian, reference_url, attribution, ai_summary, updated_at_ms)
+      VALUES
+        ('hibp:ca-fail', 'hibp', 'NorthCo Canada', 'northco.ca', 'NorthCo Canada breach', 'Exposed records', '2026-12-20', ${topOfHourMs - 60_000}, 12000, '["Email addresses"]', 'Retail', 'high', 'confirmed_breach', 1, 'https://haveibeenpwned.com/', 'HIBP', NULL, ${topOfHourMs - 60_000});
+    `);
+
+    let aiCalls = 0;
+    const failingAiEnv: Env = {
+      EYEEH_DB: d1,
+      EYEEH_SNAPSHOTS: spyR2,
+      AI: {
+        async run() {
+          aiCalls += 1;
+          return { response: "" };
+        },
+      },
+      PUBLIC_DATA_ORIGIN: "https://data.eyeeh.ca",
+      PUBLIC_SITE_ORIGIN: "https://eyeeh.ca",
+      SHARD_COUNT: "3",
+    };
+
+    await runPollTick(failingAiEnv, topOfHourMs, makeFakeHealthyFetch());
+    // Tick 1 (02:00Z, top-of-hour): 2 incident AI calls (MAX_AI_CALLS_PER_TICK=2) + 1 breach AI call = 3.
+    assert.equal(aiCalls, 3);
+
+    const incRows = d1.db
+      .prepare("SELECT incident_id, ai_analysis_json, ai_analyzed_at_ms FROM incidents ORDER BY incident_id ASC")
+      .all() as Array<{ incident_id: string; ai_analysis_json: string | null; ai_analyzed_at_ms: number | null }>;
+    const cfRow = incRows.find((r) => r.incident_id === "cloudflare:adv:prior")!;
+    const slRow = incRows.find((r) => r.incident_id === "slack:probe:fail")!;
+    assert.ok(cfRow.ai_analysis_json?.includes("Prior valid analysis"), "Prior valid AI JSON must survive failed re-analysis");
+    assert.equal(cfRow.ai_analyzed_at_ms, topOfHourMs);
+    assert.equal(slRow.ai_analysis_json, null);
+    assert.equal(slRow.ai_analyzed_at_ms, topOfHourMs);
+
+    const cooldownRow = d1.db
+      .prepare("SELECT payload_json FROM poll_cache WHERE cache_key = 'breach_ai_cooldown'")
+      .all() as Array<{ payload_json: string }>;
+    assert.equal(cooldownRow.length, 1);
+    const parsedCd = JSON.parse(cooldownRow[0].payload_json) as Record<string, number>;
+    assert.ok(parsedCd["hibp:ca-fail"] > topOfHourMs);
+
+    // Repeat tick 2 minutes later (02:02Z): incidents stay on 2h cooldown -> 0 AI calls.
+    await runPollTick(failingAiEnv, topOfHourMs + 120_000, makeFakeHealthyFetch());
+    assert.equal(aiCalls, 3, "Failed incident AI must not re-fire within 2h cooldown");
+
+    // Top-of-hour tick 1h later (03:00Z): both incidents AND breach remain within 2h cooldown -> 0 AI calls.
+    await runPollTick(failingAiEnv, topOfHourMs + 3_600_000, makeFakeHealthyFetch());
+    assert.equal(aiCalls, 3, "Failed incident and breach AI must remain cooled down across top-of-hour");
+  });
+
+  it("Cycle 2: preserves Vantage Hold counters/latency and records held checks in hr_unk", async () => {
+    const prev: ServiceStateRow = {
+      slug: "slack",
+      shard: 0,
+      status: "operational",
+      status_detail: "OK",
+      region_summary_json: "{}",
+      etag: null,
+      last_modified: null,
+      content_sha256: null,
+      last_checked_at_ms: NOW_MS - 360_000,
+      last_changed_at_ms: NOW_MS - 3_600_000,
+      consecutive_failures: 0,
+      backoff_until_ms: 0,
+      last_latency_ms: 95,
+      last_http_status: 200,
+      consecutive_successes: 5,
+      first_failure_at_ms: null,
+      recovery_started_at_ms: null,
+      hr_bucket_ms: Math.floor(NOW_MS / 3_600_000) * 3_600_000,
+      hr_total: 3,
+      hr_op: 3,
+      hr_deg: 0,
+      hr_out: 0,
+      hr_maint: 0,
+      hr_unk: 0,
+      hr_worst: "operational",
+      hr_lat_sum: 285,
+      hr_lat_cnt: 3,
+      hr_lat_max: 110,
+      hr_flaps: 0,
+    };
+
+    const heldResult = {
+      slug: "slack",
+      shard: 0 as const,
+      status: "operational" as const,
+      status_detail: "Probe vantage network anomaly held (1 tick max); awaiting confirmation",
+      region_summary: {},
+      incidents: [],
+      etag: null,
+      last_modified: null,
+      content_sha256: null,
+      checked_at_ms: NOW_MS,
+      latency_ms: null,
+      http_status: null,
+      not_modified: false,
+      failed: true,
+      consecutive_failures: 0,
+      backoff_until_ms: 0,
+      probe_phase: "held" as const,
+      failure_class: "vantage_hold" as const,
+      consecutive_successes: prev.consecutive_successes,
+      first_failure_at_ms: prev.first_failure_at_ms,
+      recovery_started_at_ms: prev.recovery_started_at_ms,
+      held_ticks: 1,
+    };
+
+    const { row } = computeNextServiceStateRow(prev, heldResult, NOW_MS);
+    assert.equal(row.consecutive_successes, 5);
+    assert.equal(row.first_failure_at_ms, null);
+    assert.equal(row.recovery_started_at_ms, null);
+    assert.equal(row.last_latency_ms, null);
+    assert.equal(row.hr_total, 4);
+    assert.equal(row.hr_op, 3);
+    assert.equal(row.hr_unk, 1);
+    assert.equal(row.hr_worst, "operational");
+    assert.equal(row.hr_lat_sum, 285);
+    assert.equal(row.hr_lat_cnt, 3);
+    assert.equal(row.hr_lat_max, 110);
+
+    // Also verify runPollTick Vantage Hold end-to-end when shard 0 experiences widespread non-CF timeouts.
+    const d1 = new SqliteD1Adapter();
+    const spyR2 = new SpyR2();
+    const env: Env = {
+      EYEEH_DB: d1,
+      EYEEH_SNAPSHOTS: spyR2,
+      PUBLIC_DATA_ORIGIN: "https://data.eyeeh.ca",
+      PUBLIC_SITE_ORIGIN: "https://eyeeh.ca",
+      SHARD_COUNT: "3",
+    };
+    const shard0TickMs = Date.parse("2026-12-22T02:12:00.000Z"); // shard 0 (floor(ts/120s)%3 === 0)
+    await runPollTick(env, shard0TickMs, makeFakeHealthyFetch());
+    const beforeStates = (await loadAllServiceStates(d1)).rows;
+    const prevOpRow = beforeStates.find((r) => r.shard === 0 && r.status === "operational" && r.slug !== "rogers")!;
+    assert.equal(prevOpRow.consecutive_successes, 1);
+    const prevLatMax = prevOpRow.hr_lat_max;
+
+    const timeoutFetch = async (): Promise<Response> => {
+      throw new DOMException("Timed out", "TimeoutError");
+    };
+    await runPollTick(env, shard0TickMs + 360_000, timeoutFetch);
+    const afterStates = (await loadAllServiceStates(d1)).rows;
+    const heldRow = afterStates.find((r) => r.slug === prevOpRow.slug)!;
+    assert.equal(heldRow.probe_phase, "held");
+    assert.equal(heldRow.status, "operational");
+    assert.equal(heldRow.consecutive_successes, 1);
+    assert.equal(heldRow.first_failure_at_ms, null);
+    assert.equal(heldRow.last_latency_ms, null);
+    assert.equal(heldRow.hr_op, 1);
+    assert.equal(heldRow.hr_unk, 1);
+    assert.equal(heldRow.hr_lat_max, prevLatMax);
+  });
+
+  it("Cycle 2: keeps all active incidents in loadRecentIncidents, orders ties, and skips quiet artifacts & noop ISP updates", async () => {
+    const d1 = new SqliteD1Adapter();
+    d1.db.exec(`
+      INSERT INTO incidents (incident_id, slug, vendor_incident_id, title, summary, impact, status, vendor_url, regions_json, started_at_ms, updated_at_ms, resolved_at_ms, source)
+      VALUES
+        ('old-active-1', 'github', 'a1', 'Active 1', 'Still open', 'degraded', 'investigating', 'https://www.githubstatus.com/', '[]', ${NOW_MS - 1_000_000}, ${NOW_MS - 500_000}, NULL, 'platform_probe'),
+        ('old-active-2', 'slack', 'a2', 'Active 2', 'Still open', 'partial_outage', 'investigating', 'https://slack-status.com/', '[]', ${NOW_MS - 900_000}, ${NOW_MS - 400_000}, NULL, 'vendor_advisory'),
+        ('res-1', 'aws', 'r1', 'Resolved 1', 'Fixed', 'degraded', 'resolved', 'https://health.aws.amazon.com/', '[]', ${NOW_MS - 50_000}, ${NOW_MS - 10_000}, ${NOW_MS - 10_000}, 'platform_probe'),
+        ('res-2', 'azure', 'r2', 'Resolved 2', 'Fixed', 'degraded', 'resolved', 'https://azure.status.microsoft/', '[]', ${NOW_MS - 40_000}, ${NOW_MS - 9_000}, ${NOW_MS - 9_000}, 'platform_probe'),
+        ('res-3', 'gcp', 'r3', 'Resolved 3', 'Fixed', 'degraded', 'resolved', 'https://status.cloud.google.com/', '[]', ${NOW_MS - 30_000}, ${NOW_MS - 8_000}, ${NOW_MS - 8_000}, 'platform_probe');
+      INSERT INTO breaches (breach_id, source, entity_name, domain, title, summary, breach_date, reported_at_ms, pwn_count, data_classes_json, sector, severity, verification, is_canadian, reference_url, attribution, updated_at_ms)
+      VALUES
+        ('b-zeta', 'hibp', 'Zeta Co', 'zeta.ca', 'Zeta breach', 's', '2026-12-20', ${NOW_MS}, NULL, '[]', 'Tech', 'medium', 'confirmed_breach', 1, 'https://haveibeenpwned.com/', 'HIBP', ${NOW_MS}),
+        ('b-alpha', 'hibp', 'Alpha Co', 'alpha.ca', 'Alpha breach', 's', '2026-12-20', ${NOW_MS}, NULL, '[]', 'Tech', 'medium', 'confirmed_breach', 1, 'https://haveibeenpwned.com/', 'HIBP', ${NOW_MS}),
+        ('rlook:dated-empty', 'ransomlook_leaks', 'dated.ca', 'dated.ca', 'dated.ca leak', 's', '2026-12-20', ${NOW_MS}, NULL, '[]', 'Indexed Data Leak (Canada)', 'high', 'data_leak', 1, 'https://www.ransomlook.io/leaks', 'CIRCL', ${NOW_MS});
+    `);
+
+    const loadedInc = await loadRecentIncidents(d1, NOW_MS - 2_000_000, 4);
+    assert.equal(loadedInc.rows.length, 4);
+    const loadedIds = new Set(loadedInc.rows.map((r) => r.incident_id));
+    assert.ok(loadedIds.has("old-active-1"));
+    assert.ok(loadedIds.has("old-active-2"));
+    assert.ok(loadedIds.has("res-3"));
+    assert.ok(loadedIds.has("res-2"));
+
+    const tieBreaches = await loadRecentBreaches(d1, 10);
+    assert.deepEqual(
+      tieBreaches.rows.map((b) => b.breach_id),
+      ["b-alpha", "b-zeta", "rlook:dated-empty"],
+    );
+
+    const rlookIds = await loadEnrichedRansomLookIds(d1);
+    assert.deepEqual(rlookIds.rows.map((r) => r.breach_id), ["rlook:dated-empty"]);
+
+    // Verify digest-gated quiet tick builds/pushes only v1/status.json (0 unnecessary artifacts).
+    const spyR2 = new SpyR2();
+    const env: Env = {
+      EYEEH_DB: d1,
+      EYEEH_SNAPSHOTS: spyR2,
+      PUBLIC_DATA_ORIGIN: "https://data.eyeeh.ca",
+      PUBLIC_SITE_ORIGIN: "https://eyeeh.ca",
+      SHARD_COUNT: "3",
+    };
+    const baseTick = Date.parse("2026-12-22T02:04:00.000Z"); // shard 2
+    await runPollTick(env, baseTick, makeFakeHealthyFetch());
+    spyR2.puts.length = 0;
+
+    // Quiet repeat tick at :10Z (outside breach :00-:09, outside network >=:12, outside quarter-hour)
+    const quietRes = await runPollTick(env, baseTick + 360_000, makeFakeHealthyFetch());
+    assert.deepEqual(spyR2.puts, ["v1/status.json"]);
+    assert.equal(quietRes.skippedCount, 0, "Quiet tick should skip constructing/hashing unchanged catalog/incidents/badges upfront");
+
+    // Verify self-healing: stale catalog digest, mid-tick aborted badge/incident digest timestamps heal on next quiet tick.
+    d1.db.exec(`
+      UPDATE artifact_digests SET content_sha256 = 'stale-deploy-sha' WHERE artifact_key = 'v1/catalog.json';
+      UPDATE artifact_digests SET content_sha256 = 'stale-badge-sha', published_at_ms = 1000 WHERE artifact_key = 'badges/github.svg';
+      UPDATE artifact_digests SET content_sha256 = 'stale-inc-sha', published_at_ms = 1000 WHERE artifact_key = 'v1/incidents.json';
+      UPDATE service_state SET last_changed_at_ms = ${baseTick + 400_000} WHERE slug = 'github';
+      UPDATE incidents SET updated_at_ms = ${baseTick + 400_000} WHERE incident_id = 'res-3';
+    `);
+    spyR2.puts.length = 0;
+    await runPollTick(env, baseTick + 480_000, makeFakeHealthyFetch());
+    assert.ok(spyR2.puts.includes("v1/catalog.json"), "Deploy digest drift must republish catalog.json");
+    assert.ok(spyR2.puts.includes("badges/github.svg"), "Post-commit badge timestamp drift must heal badges/github.svg");
+    assert.ok(spyR2.puts.includes("v1/incidents.json"), "Post-commit incident timestamp drift must heal incidents.json");
+    assert.ok(!spyR2.puts.includes("badges/slack.svg"), "Un-drifted badges/slack.svg should remain skipped");
+
+    // Verify upsertNetworkIspStates returns empty changedAsns on dirty-guard no-op.
+    const sampleIsp = {
+      asn: 577,
+      slug: "bell",
+      name: "Bell Canada",
+      tier: "national" as const,
+      region: "CA",
+      announced: 1,
+      holder: "BACOM",
+      v4_prefixes_ris: 100,
+      v6_prefixes_ris: 20,
+      v4_ips: 1000,
+      v6_48s: 200,
+      ris_peers_v4_seeing: 50,
+      ris_peers_v4_total: 50,
+      ris_peers_v6_seeing: 40,
+      ris_peers_v6_total: 40,
+      observed_neighbours: 10,
+      ioda_bgp_latest: 1000,
+      ioda_bgp_baseline: 1000,
+      ioda_ping_latest: 500,
+      atlas_probes_connected: 10,
+      atlas_probes_disconnected: 1,
+      atlas_anchors: 1,
+      last_ripestat_at_ms: NOW_MS,
+      last_ioda_at_ms: NOW_MS,
+      last_atlas_at_ms: NOW_MS,
+      status: "operational" as const,
+      status_detail: "ok",
+      updated_at_ms: NOW_MS,
+    };
+    const ispFirst = await upsertNetworkIspStates(d1, [sampleIsp]);
+    assert.deepEqual(ispFirst.changedAsns, [577]);
+    const ispNoop = await upsertNetworkIspStates(d1, [{ ...sampleIsp, last_ioda_at_ms: NOW_MS + 60_000, updated_at_ms: NOW_MS + 60_000 }]);
+    assert.deepEqual(ispNoop.changedAsns, []);
   });
 });

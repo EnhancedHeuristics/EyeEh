@@ -31,6 +31,7 @@ export interface ParsedFeed {
 }
 
 const XML_ENTITY_RE = /&(?:#([0-9]{1,7})|#x([0-9a-fA-F]{1,6})|(amp|lt|gt|quot|apos));/g;
+const DTD_OR_ENTITY_RE = /<!(?:doctype|entity)/i;
 const XML_NAMED_ENTITIES: Readonly<Record<string, string>> = {
   amp: "&",
   lt: "<",
@@ -285,8 +286,7 @@ export function parseFeedXml(xmlText: string, maxEntries = MAX_FEED_ENTRIES): Pa
       `Feed XML exceeds ${MAX_FEED_XML_CHARS} characters`,
     );
   }
-  const lower = xmlText.toLowerCase();
-  if (lower.includes("<!doctype") || lower.includes("<!entity")) {
+  if (DTD_OR_ENTITY_RE.test(xmlText)) {
     throw new XmlPolicyError(
       "DTD_FORBIDDEN",
       "DTD and ENTITY declarations are forbidden in feed XML",

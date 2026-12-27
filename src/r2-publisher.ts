@@ -3,7 +3,6 @@
  * Enforces invariant E5 (zero R2.list(); put() only when content digest or HTTP metadata changes).
  */
 
-import { sha256Hex } from "./sanitize.ts";
 import type { ArtifactDigestRow, R2LikeBucket } from "./types.ts";
 
 export interface PublishArtifactItem {
@@ -21,6 +20,16 @@ export interface PublishResult {
 }
 
 const UTF8_ENCODER = new TextEncoder();
+
+async function sha256HexBytes(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
+  const view = new Uint8Array(digest);
+  let hex = "";
+  for (let i = 0; i < view.length; i += 1) {
+    hex += view[i].toString(16).padStart(2, "0");
+  }
+  return hex;
+}
 
 /** Normalizes a published artifact path (e.g. "/v1/status.json") into an R2 object key ("v1/status.json"). */
 export function computeR2Key(artifactPath: string): string {
@@ -48,7 +57,8 @@ export async function publishArtifactsDelta(
       continue;
     }
 
-    const digest = await sha256Hex(item.body);
+    const encodedBytes = UTF8_ENCODER.encode(item.body);
+    const digest = await sha256HexBytes(encodedBytes);
     const prev = existingDigests.get(key);
     if (
       prev !== undefined &&
@@ -67,7 +77,7 @@ export async function publishArtifactsDelta(
       },
     });
 
-    const byteLength = UTF8_ENCODER.encode(item.body).byteLength;
+    const byteLength = encodedBytes.byteLength;
     uploaded.push(key);
     updatedDigests.push({
       artifact_key: key,

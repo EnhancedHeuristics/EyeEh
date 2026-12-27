@@ -3,7 +3,7 @@
  * Enforces invariants E3 (4 concurrent, 4s timeout, body.cancel) and E6 (SSRF, redirect cap, byte cap, 429 backoff).
  */
 
-import { sha256Hex, validateHttpsUrl } from "./sanitize.ts";
+import { sha256HexBytes, validateHttpsUrl } from "./sanitize.ts";
 import type { FetchLike } from "./types.ts";
 
 export const USER_AGENT = "EyeEh-StatusMonitor/1.0 (+https://eyeeh.ca)";
@@ -18,6 +18,7 @@ export const BACKOFF_STEPS_MS = [6 * 60_000, 18 * 60_000, 60 * 60_000] as const;
 
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 const DIGITS_ONLY_RE = /^\d+$/;
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: false });
 const DEFAULT_ACCEPT =
   "application/json, application/xml, text/xml, text/plain, text/html;q=0.8, */*;q=0.5";
 
@@ -235,18 +236,14 @@ export async function fetchQuarantinedBytes(
       );
     }
   }
-  const { bytes, byteLength } = await readBoundedBytes(res, maxBytes, latencyMs);
+  let bytes: Uint8Array;
+  let byteLength: number;
+  try {
+    ({ bytes, byteLength } = await readBoundedBytes(res, maxBytes, latencyMs));
+  } catch (err) {
+    throw normalizeFetchError(err, startedAtMs);
+  }
   return { status: res.status, finalUrl: validatedUrl, bytes, contentType, byteLength, latencyMs };
-}
-
-async function readBoundedText(
-  res: Response,
-  maxBytes: number,
-  latencyMs: number,
-): Promise<{ text: string; byteLength: number }> {
-  const { bytes, byteLength } = await readBoundedBytes(res, maxBytes, latencyMs);
-  const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-  return { text, byteLength };
 }
 
 function buildSafeHeaders(opts: QuarantineFetchOptions): Record<string, string> {
@@ -444,8 +441,15 @@ export async function fetchQuarantined(
       }
     }
 
-    const { text, byteLength } = await readBoundedText(res, maxBytes, latencyMs);
-    const contentSha256 = await sha256Hex(text);
+    let bytes: Uint8Array;
+    let byteLength: number;
+    try {
+      ({ bytes, byteLength } = await readBoundedBytes(res, maxBytes, latencyMs));
+    } catch (err) {
+      throw normalizeFetchError(err, startedAtMs);
+    }
+    const text = UTF8_DECODER.decode(bytes);
+    const contentSha256 = await sha256HexBytes(bytes);
 
     return {
       kind: "ok",

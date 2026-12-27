@@ -50,6 +50,14 @@ describe("parseFeedXml (linear-time non-DTD XML token parser)", () => {
       (err: unknown) => err instanceof XmlPolicyError && err.code === "DTD_FORBIDDEN",
     );
     assert.throws(
+      () => parseFeedXml('<!DoCtYpE rss SYSTEM "https://evil.example/x.dtd"><rss/>'),
+      (err: unknown) => err instanceof XmlPolicyError && err.code === "DTD_FORBIDDEN",
+    );
+    assert.throws(
+      () => parseFeedXml('<!EnTiTy xxe "boom"><rss/>'),
+      (err: unknown) => err instanceof XmlPolicyError && err.code === "DTD_FORBIDDEN",
+    );
+    assert.throws(
       () => parseFeedXml("a".repeat(MAX_FEED_XML_CHARS + 1)),
       (err: unknown) => err instanceof XmlPolicyError && err.code === "FEED_TOO_LARGE",
     );

@@ -874,4 +874,18 @@ describe("Canadian entity breaches & cyber advisories (Schema v4)", () => {
 
     assert.equal(doc.generated_at, "2026-12-27T03:04:33.000Z");
   });
+
+  it("excludes cooldown-skipped breach IDs in pickBreachAiCandidate", () => {
+    const first = parseRansomfeedCanadaJson(
+      JSON.stringify([{ id: 93001, date: "2026-12-26 10:00:00", victim: "Alpha CA", gang: "x", country: "Canada" }]),
+      NOW_MS,
+    )[0];
+    const second = parseRansomfeedCanadaJson(
+      JSON.stringify([{ id: 93002, date: "2026-12-25 10:00:00", victim: "Beta CA", gang: "x", country: "Canada" }]),
+      NOW_MS,
+    )[0];
+    assert.equal(pickBreachAiCandidate([first, second])?.breach_id, first.breach_id);
+    assert.equal(pickBreachAiCandidate([first, second], new Set([first.breach_id]))?.breach_id, second.breach_id);
+    assert.equal(pickBreachAiCandidate([first], new Set([first.breach_id])), null);
+  });
 });
