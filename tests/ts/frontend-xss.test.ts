@@ -524,7 +524,7 @@ describe("EyeEh pure-static frontend security & invariants", () => {
 
     assert.deepEqual(
       [1, 2, 3, 4, 8].map((n) => api.computeNextBackoffMs(n)),
-      [30_000, 60_000, 120_000, 300_000, 300_000],
+      [60_000, 120_000, 240_000, 300_000, 300_000],
     );
 
     const hash = api.buildFilterHash({

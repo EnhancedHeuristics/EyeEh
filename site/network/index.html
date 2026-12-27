@@ -26,7 +26,7 @@
   <script src="/assets/js/network.js?v=8" defer></script>
 </head>
 <body>
-  <a href="#main-content" class="skip-link visually-hidden" data-i18n="skip_to_main">Skip to main content</a>
+  <a id="skip-link" href="#main-content" class="skip-link visually-hidden" data-i18n="skip_to_main">Skip to main content</a>
 
   <header class="site-header">
     <div class="container header-inner">
@@ -130,18 +130,22 @@
         <a class="portal-card ext-link" href="https://radar.cloudflare.com/ca" target="_blank" rel="noopener noreferrer">
           <strong>Cloudflare Radar (CA)</strong>
           <span class="portal-meta" data-i18n="portal_radar_desc">Traffic, DNS, RPKI, BGP leaks &amp; outages</span>
+          <span class="visually-hidden"> (opens in new tab)</span>
         </a>
         <a class="portal-card ext-link" href="https://bgp.he.net/country/CA" target="_blank" rel="noopener noreferrer">
           <strong>bgp.he.net (Canada)</strong>
           <span class="portal-meta" data-i18n="portal_he_desc">Hurricane Electric BGP Toolkit (link-only)</span>
+          <span class="visually-hidden"> (opens in new tab)</span>
         </a>
         <a class="portal-card ext-link" href="https://ioda.inetintel.cc.gatech.edu/country/CA" target="_blank" rel="noopener noreferrer">
           <strong>IODA (Canada)</strong>
           <span class="portal-meta" data-i18n="portal_ioda_desc">Georgia Tech macroscopic outage signals</span>
+          <span class="visually-hidden"> (opens in new tab)</span>
         </a>
         <a class="portal-card ext-link" href="https://atlas.ripe.net/probes/?search=CA" target="_blank" rel="noopener noreferrer">
           <strong>RIPE Atlas (CA)</strong>
           <span class="portal-meta" data-i18n="portal_atlas_desc">Live probes &amp; anchors across Canadian ISPs</span>
+          <span class="visually-hidden"> (opens in new tab)</span>
         </a>
         <a class="portal-card" href="/atlas/">
           <strong data-i18n="portal_atlas_physical_title">Infrastructure Atlas (CA)</strong>
@@ -150,6 +154,7 @@
         <a class="portal-card ext-link" href="https://bgp.tools/" target="_blank" rel="noopener noreferrer">
           <strong>bgp.tools</strong>
           <span class="portal-meta" data-i18n="portal_tools_desc">Global routing table &amp; ASN directory</span>
+          <span class="visually-hidden"> (opens in new tab)</span>
         </a>
       </div>
     </section>
@@ -220,7 +225,7 @@
         </div>
       </div>
 
-      <div id="isp-table-wrap" class="table-wrap"></div>
+      <div id="isp-table-wrap" class="table-wrap" tabindex="-1"></div>
       <noscript>
         <div class="card noscript-card">
           <h3>JavaScript Disabled</h3>
@@ -260,13 +265,13 @@
       <div class="footer-disclosures">
         <p>
           <strong data-i18n="footer_attribution">Attribution &amp; Open Data:</strong>
-          RIPEstat &amp; <a class="ext-link" href="https://atlas.ripe.net/" target="_blank" rel="noopener noreferrer">RIPE Atlas</a> (RIPE NCC),
-          <a class="ext-link" href="https://ioda.inetintel.cc.gatech.edu/country/CA" target="_blank" rel="noopener noreferrer">IODA</a> (Copyright &copy; 2021&ndash;2026 Georgia Tech Research Corporation, All Rights Reserved),
-          <a class="ext-link" href="https://www.peeringdb.com/" target="_blank" rel="noopener noreferrer">PeeringDB</a>,
-          <a class="ext-link" href="https://www.cira.ca/en/canadian-shield/" target="_blank" rel="noopener noreferrer">CIRA Canadian Shield</a>,
-          <a class="ext-link" href="https://radar.cloudflare.com/ca" target="_blank" rel="noopener noreferrer">Cloudflare Radar</a> (CC BY-NC 4.0), and link-only references to
-          <a class="ext-link" href="https://bgp.he.net/country/CA" target="_blank" rel="noopener noreferrer">Hurricane Electric bgp.he.net</a> and
-          <a class="ext-link" href="https://bgp.tools/" target="_blank" rel="noopener noreferrer">bgp.tools</a>.
+          RIPEstat &amp; <a class="ext-link" href="https://atlas.ripe.net/" target="_blank" rel="noopener noreferrer">RIPE Atlas<span class="visually-hidden"> (opens in new tab)</span></a> (RIPE NCC),
+          <a class="ext-link" href="https://ioda.inetintel.cc.gatech.edu/country/CA" target="_blank" rel="noopener noreferrer">IODA<span class="visually-hidden"> (opens in new tab)</span></a> (Copyright &copy; 2021&ndash;2026 Georgia Tech Research Corporation, All Rights Reserved),
+          <a class="ext-link" href="https://www.peeringdb.com/" target="_blank" rel="noopener noreferrer">PeeringDB<span class="visually-hidden"> (opens in new tab)</span></a>,
+          <a class="ext-link" href="https://www.cira.ca/en/canadian-shield/" target="_blank" rel="noopener noreferrer">CIRA Canadian Shield<span class="visually-hidden"> (opens in new tab)</span></a>,
+          <a class="ext-link" href="https://radar.cloudflare.com/ca" target="_blank" rel="noopener noreferrer">Cloudflare Radar<span class="visually-hidden"> (opens in new tab)</span></a> (CC BY-NC 4.0), and link-only references to
+          <a class="ext-link" href="https://bgp.he.net/country/CA" target="_blank" rel="noopener noreferrer">Hurricane Electric bgp.he.net<span class="visually-hidden"> (opens in new tab)</span></a> and
+          <a class="ext-link" href="https://bgp.tools/" target="_blank" rel="noopener noreferrer">bgp.tools<span class="visually-hidden"> (opens in new tab)</span></a>.
         </p>
         <p>
           <strong data-i18n="footer_privacy_label">Privacy:</strong>
@@ -282,6 +287,8 @@
           <a href="/breaches/" data-i18n="nav_breaches">Breaches</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>

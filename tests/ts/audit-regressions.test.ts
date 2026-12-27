@@ -1032,7 +1032,8 @@ describe("remediation regression coverage (H1, M1-M3, L2, L3, 0008)", () => {
     assert.match(eyeehJs, /ca-west-1/);
     assert.match(networkJs, /\blastFetchAttemptMs\b/);
     assert.match(networkJs, /\bbuildRadarLinksRow\b/);
-    assert.match(networkJs, /ageSinceFetch >= BASE_POLL_MS/);
+    assert.match(networkJs, /state\.lastFetchAttemptMs \+ BASE_POLL_MS/);
+    assert.match(networkJs, /state\.nextAllowedPollAtMs/);
   });
 
   it("Tier B: buffers current-hour checks on service_state, flushes once on hour rollover, and UNION ALLs into daily_rollups", async () => {

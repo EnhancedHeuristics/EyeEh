@@ -376,7 +376,7 @@ a:hover {
   color: var(--accent-hover);
 }
 
-:where(a:any-link, button, input, select, summary):focus-visible {
+:where(a:any-link, button, input, select, summary, [tabindex="-1"]):focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -1593,9 +1593,9 @@ html[data-theme="dark"] .brand-eye-iris {
 .sparkline--90d {
   grid-template-columns: repeat(90, minmax(3px, 1fr));
   gap: 1.5px;
-  height: 24px;
+  height: 32px;
   overflow-x: auto;
-  padding-bottom: 2px;
+  padding: 4px 3px;
 }
 
 .spark-bar {
@@ -1607,6 +1607,7 @@ html[data-theme="dark"] .brand-eye-iris {
 }
 
 .spark-bar-btn {
+  position: relative;
   appearance: none;
   padding: 0;
   margin: 0;
@@ -1620,7 +1621,7 @@ html[data-theme="dark"] .brand-eye-iris {
   transform: scaleY(1.22);
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
-  z-index: 1;
+  z-index: 2;
 }
 
 .spark-bar-btn.is-selected {
@@ -2063,6 +2064,19 @@ dialog {
   color: var(--cta-fg);
 }
 
+.modal-tab:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.modal-panel:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+  border-radius: var(--radius-sm);
+}
+
 .modal-panel[hidden] {
   display: none;
 }
@@ -2319,20 +2333,51 @@ dialog::backdrop {
   display: none;
 }
 
+.net-more-details[open] > summary {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+  color: var(--fg);
+}
+
+.net-more-details > summary:focus-visible,
+.net-more-menu .asn-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .net-more-menu {
   position: absolute;
   inset-block-start: calc(100% + 4px);
   inset-inline-end: 0;
-  z-index: 30;
-  min-inline-size: 140px;
+  z-index: 45;
+  min-inline-size: 156px;
+  max-inline-size: min(240px, calc(100vw - 2rem));
   padding: 0.35rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background-color: var(--surface);
+  color: var(--fg);
   box-shadow: 0 10px 24px rgba(17, 13, 10, 0.25);
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+}
+
+/* Open upward on bottom table rows so .table-wrap horizontal scroll containers never clip the menu */
+.net-more-details--up .net-more-menu,
+.service-table tbody tr:nth-last-child(-n + 2) .net-more-menu {
+  inset-block-start: auto;
+  inset-block-end: calc(100% + 4px);
+}
+
+/* Keep downward placement on rows 1-2 of short 1-2 row filtered tables and expand scroll container while open */
+.service-table tbody tr:nth-child(-n + 2) .net-more-menu {
+  inset-block-start: calc(100% + 4px);
+  inset-block-end: auto;
+}
+
+.table-wrap:has(tbody tr:nth-child(-n + 2) .net-more-details[open]) {
+  padding-block-end: 9.75rem;
 }
 
 .net-more-menu .asn-link {
@@ -3077,9 +3122,10 @@ dialog::backdrop {
   }
 
   .sparkline--90d {
-    height: 34px;
+    height: 42px;
     grid-template-columns: repeat(90, minmax(7px, 1fr));
     gap: 2px;
+    padding: 4px 3px;
     scroll-snap-type: x proximity;
   }
 
@@ -3338,6 +3384,7 @@ dialog::backdrop {
     background: transparent;
     box-shadow: none;
     overflow: visible;
+    padding-block-end: 0;
   }
 
   .service-table--responsive thead {

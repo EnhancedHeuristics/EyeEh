@@ -6,6 +6,7 @@
   var LANG_STORAGE_KEY = "eyeeh-lang";
   var BASE_POLL_MS = 300 * 1000;
   var POLL_JITTER_MS = 30 * 1000;
+  var ERROR_BACKOFF_MS = [60000, 120000, 240000, 300000];
   var STALE_THRESHOLD_MS = 2 * 60 * 60 * 1000;
 
   var CONTROL_OR_SLASH_RE = /[\u0000-\u001f\u007f\\]/;
@@ -206,12 +207,37 @@
     return { total: list.length, operational: operational, dnssec: dnssec };
   }
 
+  function parseAsnHash(hash) {
+    if (typeof hash !== "string" || !hash) return "";
+    var raw = hash.charAt(0) === "#" ? hash.slice(1) : hash;
+    try {
+      var params = new URLSearchParams(raw);
+      var asnParam = (params.get("asn") || "").trim();
+      var m = /^(?:AS)?(\d{1,10})$/i.exec(asnParam);
+      if (!m) return "";
+      var num = Number(m[1]);
+      if (!Number.isInteger(num) || num < 1 || num > 4294967295) return "";
+      return "AS" + num;
+    } catch (_err) {
+      return "";
+    }
+  }
+
+  function computeNextBackoffMs(consecutiveErrors) {
+    var idx = typeof consecutiveErrors === "number" && consecutiveErrors > 0
+      ? Math.min(Math.floor(consecutiveErrors) - 1, ERROR_BACKOFF_MS.length - 1)
+      : 0;
+    return ERROR_BACKOFF_MS[idx];
+  }
+
   globalThis.__EYEEH_NET_PURE__ = {
     NETWORK_DATA_URL: NETWORK_DATA_URL,
     safeHttpsUrl: safeHttpsUrl,
     csvCell: csvCell,
     buildNetworksCsv: buildNetworksCsv,
     summarizeVendorDns: summarizeVendorDns,
+    parseAsnHash: parseAsnHash,
+    computeNextBackoffMs: computeNextBackoffMs,
     el: el
   };
 
@@ -222,6 +248,9 @@
   var state = {
     payload: null,
     loadError: false,
+    consecutiveErrors: 0,
+    nextAllowedPollAtMs: 0,
+    pendingAsnFocus: false,
     tier: "all",
     query: "",
     sortCol: "tier",
@@ -671,7 +700,7 @@
       }, el("button", { type: "button", class: "sort-btn", "data-sort-col": c[0] }, c[1]));
     });
 
-    var bodyRows = rowsData.map(function (n) {
+    var bodyRows = rowsData.map(function (n, rowIdx) {
       var meta = statusMeta(n.status);
       var iodaBgp = isFiniteNum(n.ioda_bgp_latest) ? formatNumber(Math.round(n.ioda_bgp_latest), state.lang) : "\u2014";
       var iodaPing = isFiniteNum(n.ioda_ping_latest) ? formatNumber(Math.round(n.ioda_ping_latest), state.lang) : "\u2014";
@@ -719,12 +748,29 @@
         }
       }
       if (moreLinks.length > 0) {
-        toolLinks.push(
-          el("details", { class: "net-more-details" }, [
-            el("summary", { class: "net-chip asn-link" }, t("More \u25BE", "Plus \u25BE")),
-            el("div", { class: "net-more-menu" }, moreLinks)
-          ])
-        );
+        var flipUp = rowsData.length - rowIdx <= 2;
+        var detailsNode = el("details", {
+          class: flipUp ? "net-more-details net-more-details--up" : "net-more-details"
+        }, [
+          el("summary", { class: "net-chip asn-link" }, t("More \u25BE", "Plus \u25BE")),
+          el("div", { class: "net-more-menu" }, moreLinks)
+        ]);
+        detailsNode.addEventListener("toggle", function () {
+          if (!detailsNode.open) return;
+          var allMenus = refs.ispTableWrap.querySelectorAll("details.net-more-details[open]");
+          for (var mi = 0; mi < allMenus.length; mi += 1) {
+            if (allMenus[mi] !== detailsNode) allMenus[mi].open = false;
+          }
+        });
+        detailsNode.addEventListener("keydown", function (ev) {
+          if (ev.key === "Escape" && detailsNode.open) {
+            ev.stopPropagation();
+            detailsNode.open = false;
+            var sum = detailsNode.querySelector("summary");
+            if (sum && typeof sum.focus === "function") sum.focus();
+          }
+        });
+        toolLinks.push(detailsNode);
       }
 
       var thAttrs = { scope: "row" };
@@ -941,8 +987,49 @@
     window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
+  function createTimeoutSignal(ms) {
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      return AbortSignal.timeout(ms);
+    }
+    return undefined;
+  }
+
+  function applyAsnHashFilter(focusWrap) {
+    var asnQuery = parseAsnHash(window.location.hash);
+    if (!asnQuery) return false;
+    state.tier = "all";
+    state.query = asnQuery;
+    if (refs.searchInput) refs.searchInput.value = asnQuery;
+    if (refs.tierBtns) {
+      for (var k = 0; k < refs.tierBtns.length; k += 1) {
+        refs.tierBtns[k].setAttribute("aria-pressed", refs.tierBtns[k].getAttribute("data-tier") === "all" ? "true" : "false");
+      }
+    }
+    if (state.payload) {
+      renderIspTable();
+    } else {
+      state.pendingAsnFocus = true;
+    }
+    if (focusWrap && refs.ispTableWrap) {
+      if (typeof refs.ispTableWrap.scrollIntoView === "function") {
+        try { refs.ispTableWrap.scrollIntoView({ block: "nearest" }); } catch (_e) {}
+      }
+      if (typeof refs.ispTableWrap.focus === "function") {
+        try { refs.ispTableWrap.focus({ preventScroll: true }); } catch (_e) {}
+      }
+    }
+    return true;
+  }
+
   function scheduleNextPoll(overrideMs) {
-    if (state.pollTimer !== null) window.clearTimeout(state.pollTimer);
+    if (state.pollTimer !== null) {
+      window.clearTimeout(state.pollTimer);
+      state.pollTimer = null;
+    }
+    var wait = typeof overrideMs === "number" && overrideMs >= 0
+      ? Math.round(overrideMs)
+      : BASE_POLL_MS + Math.floor(Math.random() * POLL_JITTER_MS);
+    state.nextAllowedPollAtMs = Date.now() + wait;
     if (document.hidden) {
       refs.pollStatus.textContent = t(
         "Auto-refresh paused while tab is hidden.",
@@ -950,9 +1037,6 @@
       );
       return;
     }
-    var wait = typeof overrideMs === "number" && overrideMs >= 0
-      ? Math.round(overrideMs)
-      : BASE_POLL_MS + Math.floor(Math.random() * POLL_JITTER_MS);
     var mins = Math.max(1, Math.round(wait / 60000));
     refs.pollStatus.textContent = t(
       "Auto-refreshing every ~" + mins + "m (pauses when tab is hidden).",
@@ -966,20 +1050,28 @@
     state.inFlight = true;
     state.lastFetchAttemptMs = Date.now();
     if (manual) refs.refreshBtn.disabled = true;
-    window.fetch(NETWORK_DATA_URL, { method: "GET" })
+    window.fetch(NETWORK_DATA_URL, { method: "GET", signal: createTimeoutSignal(10000) })
       .then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
         return res.json();
       })
       .then(function (data) {
+        state.consecutiveErrors = 0;
         state.loadError = false;
         state.payload = data;
         renderAll();
+        if (state.pendingAsnFocus) {
+          state.pendingAsnFocus = false;
+          applyAsnHashFilter(true);
+        }
         if (manual) {
           announce(t("Canadian network snapshot refreshed.", "Instantané réseau canadien actualisé."));
         }
+        scheduleNextPoll();
       })
       .catch(function () {
+        state.consecutiveErrors += 1;
+        var backoff = computeNextBackoffMs(state.consecutiveErrors) + Math.floor(Math.random() * POLL_JITTER_MS);
         if (state.payload) {
           refs.staleBanner.hidden = false;
           if (refs.staleBannerText) {
@@ -995,11 +1087,11 @@
           state.loadError = true;
           renderInitializingState();
         }
+        scheduleNextPoll(backoff);
       })
       .finally(function () {
         state.inFlight = false;
         if (manual) refs.refreshBtn.disabled = false;
-        scheduleNextPoll();
       });
   }
 
@@ -1126,15 +1218,22 @@
           "Actualisation auto en pause lorsque l'onglet est masqué."
         );
       } else if (!document.hidden) {
-        var ageSinceFetch = state.lastFetchAttemptMs > 0
-          ? Date.now() - state.lastFetchAttemptMs
-          : BASE_POLL_MS;
-        if (state.loadError || ageSinceFetch >= BASE_POLL_MS) {
+        var nowMs = Date.now();
+        var minNextMs = state.consecutiveErrors > 0 && state.nextAllowedPollAtMs > 0
+          ? state.nextAllowedPollAtMs
+          : (state.lastFetchAttemptMs > 0 ? state.lastFetchAttemptMs + BASE_POLL_MS : 0);
+        var remainingMs = minNextMs - nowMs;
+        if (remainingMs <= 0) {
           fetchData(false);
         } else {
-          scheduleNextPoll(BASE_POLL_MS - ageSinceFetch);
+          scheduleNextPoll(remainingMs);
         }
       }
+    });
+
+    applyAsnHashFilter(false);
+    window.addEventListener("hashchange", function () {
+      applyAsnHashFilter(true);
     });
 
     fetchData(false);

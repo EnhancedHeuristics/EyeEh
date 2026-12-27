@@ -1202,8 +1202,23 @@
     }
   }
 
-  function scrollToFeedTop() {
-    if (!refs.feedHeading || typeof refs.feedHeading.scrollIntoView !== "function") {
+  function scrollToFeedTop(focusHeading) {
+    if (!refs.feedHeading) {
+      return;
+    }
+    if (focusHeading) {
+      if (!refs.feedHeading.hasAttribute("tabindex")) {
+        refs.feedHeading.setAttribute("tabindex", "-1");
+      }
+      if (typeof refs.feedHeading.focus === "function") {
+        try {
+          refs.feedHeading.focus({ preventScroll: true });
+        } catch (_e) {
+          refs.feedHeading.focus();
+        }
+      }
+    }
+    if (typeof refs.feedHeading.scrollIntoView !== "function") {
       return;
     }
     var reduce = false;
@@ -1242,7 +1257,7 @@
         state.page -= 1;
         state.showAll = false;
         render();
-        scrollToFeedTop();
+        scrollToFeedTop(true);
         announce(t("ann_page", { page: state.page, pages: totalPages }));
       }
     });
@@ -1261,7 +1276,7 @@
         state.page += 1;
         state.showAll = false;
         render();
-        scrollToFeedTop();
+        scrollToFeedTop(true);
         announce(t("ann_page", { page: state.page, pages: totalPages }));
       }
     });
@@ -1275,7 +1290,7 @@
       state.showAll = !state.showAll;
       state.page = 1;
       render();
-      scrollToFeedTop();
+      scrollToFeedTop(true);
     });
 
     refs.pagination.appendChild(prevBtn);
@@ -1526,20 +1541,33 @@
     announce(t("ann_export_csv", { count: rows.length }));
   }
 
+  function sanitizeExportEntry(entry) {
+    if (!entry || typeof entry !== "object") return entry;
+    var copy = Object.assign({}, entry);
+    if ("reference_url" in copy) {
+      copy.reference_url = safeHttpsUrl(copy.reference_url) || null;
+    }
+    if ("url" in copy) {
+      copy.url = safeHttpsUrl(copy.url) || null;
+    }
+    return copy;
+  }
+
   function exportJson() {
     var rows = state.lastVisible;
     if (!rows || rows.length === 0) return;
+    var safeEntries = rows.map(sanitizeExportEntry);
     var payload = {
       exported_at: new Date().toISOString(),
       source_feed: BREACHES_URL,
       generated_at: state.generatedAt,
       filters: state.filters,
-      count: rows.length,
-      entries: rows
+      count: safeEntries.length,
+      entries: safeEntries
     };
     triggerDownload("eyeeh-breaches.json", "application/json;charset=utf-8", JSON.stringify(payload, null, 2) + "\n");
     flashButton(refs.exportJsonBtn);
-    announce(t("ann_export_json", { count: rows.length }));
+    announce(t("ann_export_json", { count: safeEntries.length }));
   }
 
   function resetPageAndRender() {
@@ -1549,12 +1577,19 @@
     render();
   }
 
+  function createTimeoutSignal(ms) {
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      return AbortSignal.timeout(ms);
+    }
+    return undefined;
+  }
+
   function loadData(isManual) {
     if (state.inFlight) return;
     state.inFlight = true;
     refs.refreshBtn.disabled = true;
     if (isManual) announce(t("ann_refresh_start"));
-    window.fetch(BREACHES_URL, { method: "GET" })
+    window.fetch(BREACHES_URL, { method: "GET", signal: createTimeoutSignal(10000) })
       .then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
         return res.json();
@@ -1575,8 +1610,8 @@
       .catch(function () {
         if (state.items.length === 0) {
           state.counts = {};
-          state.feedHealth = null;
         }
+        state.feedHealth = null;
         state.error = true;
         state.loaded = true;
         render();

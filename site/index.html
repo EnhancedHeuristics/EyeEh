@@ -315,13 +315,13 @@
         </form>
       </div>
       <div class="dialog-body">
-        <div id="embed-tablist" class="modal-tabs" role="tablist" aria-label="Feeds and badges sections">
-          <button type="button" id="embed-tab-feeds" class="modal-tab" role="tab" aria-selected="true" aria-controls="embed-panel-feeds" data-embed-tab="feeds">RSS / Atom</button>
+        <div id="embed-tablist" class="modal-tabs" role="tablist" aria-orientation="horizontal" aria-label="Feeds and badges sections">
+          <button type="button" id="embed-tab-feeds" class="modal-tab" role="tab" aria-selected="true" aria-controls="embed-panel-feeds" data-embed-tab="feeds" tabindex="0">RSS / Atom</button>
           <button type="button" id="embed-tab-json" class="modal-tab" role="tab" aria-selected="false" aria-controls="embed-panel-json" data-embed-tab="json" tabindex="-1">JSON API</button>
           <button type="button" id="embed-tab-badges" class="modal-tab" role="tab" aria-selected="false" aria-controls="embed-panel-badges" data-embed-tab="badges" tabindex="-1">Status Badges</button>
         </div>
 
-        <section id="embed-panel-feeds" class="dialog-section modal-panel" role="tabpanel" aria-labelledby="embed-tab-feeds">
+        <section id="embed-panel-feeds" class="dialog-section modal-panel" role="tabpanel" aria-labelledby="embed-tab-feeds" tabindex="0">
           <h3 id="feeds-subheading">RSS 2.0 &amp; Atom Feeds</h3>
           <p id="feeds-note" class="dialog-note">Served directly from R2 custom domain <code>data.eyeeh.ca</code> with zero Worker invocations.</p>
           <ul class="endpoint-list" role="list">
@@ -356,7 +356,7 @@
           </ul>
         </section>
 
-        <section id="embed-panel-json" class="dialog-section modal-panel" role="tabpanel" aria-labelledby="embed-tab-json" hidden>
+        <section id="embed-panel-json" class="dialog-section modal-panel" role="tabpanel" aria-labelledby="embed-tab-json" tabindex="0" hidden>
           <h3 id="json-subheading">Public JSON Endpoints</h3>
           <p class="dialog-note">CDN-cached read-only JSON snapshots from <code>data.eyeeh.ca</code>.</p>
           <ul class="endpoint-list" role="list">
@@ -412,7 +412,7 @@
           </ul>
         </section>
 
-        <div id="embed-panel-badges" class="modal-panel" role="tabpanel" aria-labelledby="embed-tab-badges" hidden>
+        <div id="embed-panel-badges" class="modal-panel" role="tabpanel" aria-labelledby="embed-tab-badges" tabindex="0" hidden>
           <section class="dialog-section" aria-labelledby="badges-subheading">
             <h3 id="badges-subheading">SVG Status Badge Snippet</h3>
             <div class="field">
@@ -484,6 +484,8 @@
           <a id="footer-breaches-link" href="/breaches/">Breaches</a>
           <span aria-hidden="true">&middot;</span>
           <a id="footer-knowledge-link" href="/knowledge/">Knowledge</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-intelligence-link" href="/intelligence/">Intelligence</a>
           <span aria-hidden="true">&middot;</span>
           <a id="footer-builder-link" href="/builder/">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>

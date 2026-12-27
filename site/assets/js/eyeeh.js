@@ -13,7 +13,7 @@
   var POLL_JITTER_MS = 30 * 1000;
   var AGE_TICK_MS = 60 * 1000;
   var COPY_FEEDBACK_MS = 1800;
-  var ERROR_BACKOFF_MS = [30000, 60000, 120000, 300000];
+  var ERROR_BACKOFF_MS = [60000, 120000, 240000, 300000];
   var THEME_STORAGE_KEY = "eyeeh-theme";
   var LANG_STORAGE_KEY = "eyeeh-lang";
   var PINS_STORAGE_KEY = "eyeeh-pins";
@@ -1295,6 +1295,7 @@
     ageTimer: null,
     consecutiveErrors: 0,
     lastFetchAttemptMs: 0,
+    nextAllowedPollAtMs: 0,
     inFlight: false,
     lastBannerSignature: "",
     networkPulseData: null,
@@ -1614,6 +1615,7 @@
     setText("footer-network-link", "Network (CA)", "Réseau (CA)");
     setText("footer-breaches-link", "Breaches", "Fuites");
     setText("footer-knowledge-link", "Knowledge", "Guides");
+    setText("footer-intelligence-link", "Intelligence", "Renseignements");
     setText("footer-builder-link", "Custom Builder", "Concepteur");
 
     if (refs.searchInput) {
@@ -2570,11 +2572,15 @@
         var btn = el("button", {
           type: "button",
           class: "spark-bar spark-bar-btn " + barClass,
+          tabindex: idx === total - 1 ? "0" : "-1",
           "aria-pressed": "false",
           "aria-label": textInfo.aria,
           title: textInfo.readout
         });
         var selectBar = function (pinHighlight) {
+          for (var bi = 0; bi < barNodes.length; bi += 1) {
+            barNodes[bi].setAttribute("tabindex", barNodes[bi] === btn ? "0" : "-1");
+          }
           if (selectedBtn && selectedBtn !== btn) {
             selectedBtn.classList.remove("is-selected");
             selectedBtn.setAttribute("aria-pressed", "false");
@@ -2587,11 +2593,33 @@
           }
           readoutNode.textContent = textInfo.readout;
         };
-        btn.addEventListener("mouseenter", function () { selectBar(false); });
+        btn.addEventListener("mouseenter", function () {
+          if (selectedBtn && selectedBtn !== btn) {
+            selectedBtn.classList.remove("is-selected");
+            selectedBtn.setAttribute("aria-pressed", "false");
+          }
+          readoutNode.textContent = textInfo.readout;
+        });
         btn.addEventListener("focus", function () { selectBar(true); });
         btn.addEventListener("click", function (ev) {
           ev.stopPropagation();
           selectBar(true);
+        });
+        btn.addEventListener("keydown", function (ev) {
+          var nextIdx = -1;
+          if (ev.key === "ArrowLeft") {
+            nextIdx = idx > 0 ? idx - 1 : total - 1;
+          } else if (ev.key === "ArrowRight") {
+            nextIdx = idx < total - 1 ? idx + 1 : 0;
+          } else if (ev.key === "Home") {
+            nextIdx = 0;
+          } else if (ev.key === "End") {
+            nextIdx = total - 1;
+          }
+          if (nextIdx >= 0 && barNodes[nextIdx]) {
+            ev.preventDefault();
+            barNodes[nextIdx].focus();
+          }
         });
         barNodes.push(btn);
       })(entries[i], i);
@@ -2683,7 +2711,8 @@
     );
   }
 
-  function buildServiceCard(svc) {
+  function buildServiceCard(svc, headingTag) {
+    var cardHeadingTag = headingTag === "h3" ? "h3" : "h4";
     var meta = deriveStatusMeta(svc.status);
     var activeCount = svc.active_incidents.length;
     var hasCaAlert = svc.active_incidents.some(function (inc) { return inc.caImpacted && !inc.resolvedAt; });
@@ -2777,7 +2806,7 @@
 
     return el("li", { class: cardClasses.join(" "), "data-slug": svc.slug }, [
       el("div", { class: "service-card-head" }, [
-        el("h4", { class: "service-name" }, svc.display_name),
+        el(cardHeadingTag, { class: "service-name" }, svc.display_name),
         el("div", { class: "service-card-badges" }, [
           el("span", { class: "status-pill " + meta.pillClass }, [
             el("span", { class: "status-dot", "aria-hidden": "true" }),
@@ -3278,7 +3307,8 @@
     announce(t("Removed saved preset.", "Modèle supprimé."));
   }
 
-  function buildMicroTile(svc) {
+  function buildMicroTile(svc, headingTag) {
+    var tileHeadingTag = headingTag === "h3" ? "h3" : "h4";
     var meta = deriveStatusMeta(svc.status);
     var advCount = getServiceAdvisoryCount(svc) + (Array.isArray(svc.active_incidents) ? svc.active_incidents.length : 0);
     var latencyTxt = svc.latency_ms !== null ? svc.latency_ms + " ms" : "--";
@@ -3288,7 +3318,7 @@
       "data-slug": svc.slug
     }, [
       el("div", { class: "service-tile-micro-head" }, [
-        el("h4", { class: "service-tile-micro-title" }, [
+        el(tileHeadingTag, { class: "service-tile-micro-title" }, [
           el("button", {
             type: "button",
             class: "service-tile-micro-btn",
@@ -3804,7 +3834,7 @@
 
       if (wbCfg.density === "micro") {
         refs.serviceGrid.appendChild(
-          el("ul", { class: "service-list", role: "list" }, wbSlice.items.map(buildMicroTile))
+          el("ul", { class: "service-list", role: "list" }, wbSlice.items.map(function (svc) { return buildMicroTile(svc, "h3"); }))
         );
         return;
       }
@@ -3816,7 +3846,7 @@
 
       if (wbCfg.sort !== "category" || wbSlice.pageCount > 1) {
         refs.serviceGrid.appendChild(
-          el("ul", { class: "service-list", role: "list" }, wbSlice.items.map(buildServiceCard))
+          el("ul", { class: "service-list", role: "list" }, wbSlice.items.map(function (svc) { return buildServiceCard(svc, "h3"); }))
         );
         return;
       }
@@ -4583,20 +4613,33 @@
     }
   }
 
+  function getActivePollWaitMs() {
+    if (state.wallboard.active) {
+      var wbSec = state.wallboard.config && state.wallboard.config.refreshSec ? state.wallboard.config.refreshSec : 60;
+      return Math.max(60 * 1000, wbSec * 1000);
+    }
+    return BASE_POLL_MS;
+  }
+
+  function createPollTimeoutSignal(ms) {
+    return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(ms)
+      : undefined;
+  }
+
   function scheduleNextPoll(delayMs) {
     clearPollTimer();
+    var baseWait = getActivePollWaitMs();
+    var wait = typeof delayMs === "number"
+      ? Math.max(1000, delayMs)
+      : baseWait + Math.floor(Math.random() * (POLL_JITTER_MS + 1));
+    state.nextAllowedPollAtMs = Date.now() + wait;
     if (document.hidden) {
       state.wallboard.nextPollAtMs = 0;
       refs.pollStatus.textContent = t("Auto-refresh paused while this tab is hidden.", "Actualisation auto en pause lorsque l'onglet est masqué.");
       return;
     }
-    var baseWait = state.wallboard.active
-      ? Math.max(BASE_POLL_MS, (state.wallboard.config.refreshSec || 60) * 1000)
-      : BASE_POLL_MS;
-    var wait = typeof delayMs === "number"
-      ? delayMs
-      : baseWait + Math.floor(Math.random() * (POLL_JITTER_MS + 1));
-    state.wallboard.nextPollAtMs = Date.now() + wait;
+    state.wallboard.nextPollAtMs = state.nextAllowedPollAtMs;
     refs.pollStatus.textContent = t(
       "Auto-refreshing every ~" + Math.round(wait / 1000) + "s (pauses when tab is hidden).",
       "Actualisation auto toutes les ~" + Math.round(wait / 1000) + " s (pause si l'onglet est masqué)."
@@ -4608,7 +4651,12 @@
   }
 
   function loadFallbackCatalog() {
-    return window.fetch(FALLBACK_CATALOG_URL, { method: "GET" })
+    var fetchOpts = { method: "GET" };
+    var timeoutSignal = createPollTimeoutSignal(10000);
+    if (timeoutSignal) {
+      fetchOpts.signal = timeoutSignal;
+    }
+    return window.fetch(FALLBACK_CATALOG_URL, fetchOpts)
       .then(function (res) {
         if (!res.ok) {
           throw new Error("Fallback catalog HTTP " + res.status);
@@ -4631,7 +4679,12 @@
       refs.refreshBtn.textContent = t("Refreshing\u2026", "Actualisation\u2026");
     }
 
-    window.fetch(state.dataUrl, { method: "GET" })
+    var fetchOpts = { method: "GET" };
+    var timeoutSignal = createPollTimeoutSignal(10000);
+    if (timeoutSignal) {
+      fetchOpts.signal = timeoutSignal;
+    }
+    window.fetch(state.dataUrl, fetchOpts)
       .then(function (res) {
         if (!res.ok) {
           throw new Error("HTTP " + res.status);
@@ -4640,6 +4693,7 @@
       })
       .then(function (data) {
         state.consecutiveErrors = 0;
+        state.nextAllowedPollAtMs = 0;
         applySnapshot(data, false);
         if (manual) {
           announce(t("Status snapshot refreshed.", "Instantané d'état actualisé."));
@@ -4648,7 +4702,7 @@
       })
       .catch(function () {
         state.consecutiveErrors += 1;
-        var backoff = computeNextBackoffMs(state.consecutiveErrors);
+        var backoff = computeNextBackoffMs(state.consecutiveErrors) + Math.floor(Math.random() * (POLL_JITTER_MS + 1));
         var recover = state.services.length === 0 ? loadFallbackCatalog() : Promise.resolve();
         recover.then(function () {
           if (state.services.length > 0 && !state.fallbackActive) {
@@ -4905,9 +4959,30 @@
       }
     };
     for (var eti = 0; eti < embedTabBtns.length; eti += 1) {
-      embedTabBtns[eti].addEventListener("click", function (event) {
-        activateEmbedTab(event.currentTarget.getAttribute("data-embed-tab") || "feeds");
-      });
+      (function (idx) {
+        var tabBtn = embedTabBtns[idx];
+        tabBtn.addEventListener("click", function () {
+          activateEmbedTab(tabBtn.getAttribute("data-embed-tab") || "feeds");
+        });
+        tabBtn.addEventListener("keydown", function (event) {
+          var nextIdx = -1;
+          if (event.key === "ArrowLeft") {
+            nextIdx = idx > 0 ? idx - 1 : embedTabBtns.length - 1;
+          } else if (event.key === "ArrowRight") {
+            nextIdx = idx < embedTabBtns.length - 1 ? idx + 1 : 0;
+          } else if (event.key === "Home") {
+            nextIdx = 0;
+          } else if (event.key === "End") {
+            nextIdx = embedTabBtns.length - 1;
+          }
+          if (nextIdx >= 0 && embedTabBtns[nextIdx]) {
+            event.preventDefault();
+            var nextBtn = embedTabBtns[nextIdx];
+            activateEmbedTab(nextBtn.getAttribute("data-embed-tab") || "feeds");
+            nextBtn.focus();
+          }
+        });
+      })(eti);
     }
 
     if (refs.pinnedList) {
@@ -5107,10 +5182,10 @@
         updateRelativeAges();
         var ageSinceFetch = Date.now() - state.lastFetchAttemptMs;
         var staleInfo = computeStale(state.generatedAt, Date.now());
-        var activeWait = state.wallboard.active
-          ? Math.max(BASE_POLL_MS, (state.wallboard.config.refreshSec || 60) * 1000)
-          : BASE_POLL_MS;
-        if (ageSinceFetch >= activeWait || staleInfo.stale || state.fallbackActive) {
+        var activeWait = getActivePollWaitMs();
+        if (state.consecutiveErrors > 0 && state.nextAllowedPollAtMs > Date.now()) {
+          scheduleNextPoll(state.nextAllowedPollAtMs - Date.now());
+        } else if (ageSinceFetch >= activeWait || (staleInfo.stale && state.consecutiveErrors === 0) || (state.fallbackActive && state.consecutiveErrors === 0)) {
           fetchSnapshot(false);
         } else {
           scheduleNextPoll(activeWait - ageSinceFetch);

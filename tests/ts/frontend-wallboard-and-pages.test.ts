@@ -325,4 +325,57 @@ describe("Network & Breaches pure helpers plus mobile/wallboard HTML & CSS contr
     assert.equal(eyeehJs.includes("service-table--responsive"), true);
     assert.equal(eyeehJs.includes("service-tile-micro"), true);
   });
+
+  it("enforces Cycle 7 polling backoff, keyboard roving/tabs, heading hierarchy, and export/focus contracts", () => {
+    const netPure = loadPureScript("site/assets/js/network.js", "__EYEEH_NET_PURE__") as {
+      parseAsnHash: (hash: string) => string;
+      computeNextBackoffMs: (n: number) => number;
+    };
+    assert.equal(netPure.parseAsnHash("#asn=812"), "AS812");
+    assert.equal(netPure.parseAsnHash("#asn=as13335"), "AS13335");
+    assert.equal(netPure.parseAsnHash("#asn=AS577&foo=bar"), "AS577");
+    assert.equal(netPure.parseAsnHash("#asn=invalid"), "");
+    assert.equal(netPure.parseAsnHash("#asn=0"), "");
+    assert.equal(netPure.parseAsnHash("#asn=4294967296"), "");
+    assert.equal(netPure.parseAsnHash(""), "");
+    assert.deepEqual(
+      [1, 2, 3, 4, 7].map((n) => netPure.computeNextBackoffMs(n)),
+      [60_000, 120_000, 240_000, 300_000, 300_000],
+    );
+
+    const eyeehJs = readFileSync(join(REPO_ROOT, "site", "assets", "js", "eyeeh.js"), "utf8");
+    const breachesJs = readFileSync(join(REPO_ROOT, "site", "assets", "js", "breaches.js"), "utf8");
+    const networkJs = readFileSync(join(REPO_ROOT, "site", "assets", "js", "network.js"), "utf8");
+
+    // eyeeh.js: >=60s wallboard polling, timeout AbortSignal, visibility backoff gate, roving sparkline & embed tabs, h3/h4 cards
+    assert.equal(eyeehJs.includes("var ERROR_BACKOFF_MS = [60000, 120000, 240000, 300000];"), true);
+    assert.equal(eyeehJs.includes("function getActivePollWaitMs()"), true);
+    assert.equal(eyeehJs.includes("Math.max(60 * 1000, wbSec * 1000)"), true);
+    assert.equal(eyeehJs.includes("createPollTimeoutSignal(10000)"), true);
+    assert.equal(eyeehJs.includes("state.consecutiveErrors > 0 && state.nextAllowedPollAtMs > Date.now()"), true);
+    assert.equal(eyeehJs.includes('tabindex: idx === total - 1 ? "0" : "-1"'), true);
+    assert.equal(eyeehJs.includes("function buildServiceCard(svc, headingTag)"), true);
+    assert.equal(eyeehJs.includes("function buildMicroTile(svc, headingTag)"), true);
+    assert.equal(eyeehJs.includes('buildMicroTile(svc, "h3")'), true);
+    assert.equal(eyeehJs.includes('buildServiceCard(svc, "h3")'), true);
+    assert.equal(eyeehJs.includes('activateEmbedTab(nextBtn.getAttribute("data-embed-tab") || "feeds")'), true);
+    assert.equal(eyeehJs.includes('setText("footer-intelligence-link", "Intelligence", "Renseignements")'), true);
+    assert.ok(eyeehJs.indexOf("state.nextAllowedPollAtMs = Date.now() + wait;") < eyeehJs.indexOf('refs.pollStatus.textContent = t("Auto-refresh paused while this tab is hidden."'));
+
+    // breaches.js: pagination heading focus, export URL sanitization, fetch timeout + stale feedHealth clear
+    assert.equal(breachesJs.includes("function scrollToFeedTop(focusHeading)"), true);
+    assert.equal(breachesJs.includes("scrollToFeedTop(true);"), true);
+    assert.equal(breachesJs.includes("function sanitizeExportEntry(entry)"), true);
+    assert.equal(breachesJs.includes("copy.reference_url = safeHttpsUrl(copy.reference_url) || null;"), true);
+    assert.equal(breachesJs.includes("copy.url = safeHttpsUrl(copy.url) || null;"), true);
+    assert.equal(breachesJs.includes("createTimeoutSignal(10000)"), true);
+    assert.equal(breachesJs.includes("state.feedHealth = null;"), true);
+
+    // network.js: timeout signal, visibility backoff gate, ASN hash listener, bottom row menu flip-up & Escape close
+    assert.equal(networkJs.includes("createTimeoutSignal(10000)"), true);
+    assert.equal(networkJs.includes("state.consecutiveErrors > 0 && state.nextAllowedPollAtMs > 0"), true);
+    assert.equal(networkJs.includes('window.addEventListener("hashchange"'), true);
+    assert.equal(networkJs.includes("net-more-details net-more-details--up"), true);
+    assert.equal(networkJs.includes('ev.key === "Escape"'), true);
+  });
 });

@@ -26,7 +26,7 @@
   <script src="/assets/js/breaches.js?v=18" defer></script>
 </head>
 <body>
-  <a href="#main-content" class="skip-link visually-hidden" data-i18n="skip_to_main">Skip to main content</a>
+  <a id="skip-link" href="#main-content" class="skip-link visually-hidden" data-i18n="skip_to_main">Skip to main content</a>
 
   <header class="site-header">
     <div class="container header-inner">
@@ -232,7 +232,7 @@
 
     <section class="breaches-section" aria-labelledby="breaches-feed-heading">
       <div class="section-heading-row">
-        <h2 id="breaches-feed-heading" data-i18n="feed_heading">Recent Entries</h2>
+        <h2 id="breaches-feed-heading" tabindex="-1" data-i18n="feed_heading">Recent Entries</h2>
         <p class="section-note"><span data-i18n="direct_feed_label">Direct feeds:</span> <a href="https://data.eyeeh.ca/v1/breaches.json" rel="noopener noreferrer">/v1/breaches.json</a> &middot; <a href="https://data.eyeeh.ca/breaches.xml" rel="noopener noreferrer">/breaches.xml (RSS 2.0)</a></p>
       </div>
       <div id="breaches-list" class="breaches-list"></div>
@@ -315,6 +315,8 @@
           <a href="/atlas/" data-i18n="nav_atlas">Atlas</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>
