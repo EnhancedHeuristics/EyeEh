@@ -85,8 +85,40 @@ def _populate_valid_site(root: Path, config: dict) -> None:
             "assets/js/atlas.js",
             "assets/js/sector.js",
             "assets/js/builder.js",
+            "assets/js/knowledge.js",
+            "assets/js/intelligence.js",
         ):
             _write_utf8_lf(target, '"use strict";\n')
+        elif rel == "sitemap.xml":
+            locs = []
+            for candidate in sorted(verify_repo.REQUIRED_SITE_FILES):
+                if not candidate.endswith(".html") or candidate in verify_repo.NON_SITEMAP_HTML_REL_PATHS:
+                    continue
+                if candidate == "index.html":
+                    locs.append("https://eyeeh.ca/")
+                elif candidate.endswith("/index.html"):
+                    locs.append(f"https://eyeeh.ca/{candidate[:-len('/index.html')]}/")
+                else:
+                    locs.append(f"https://eyeeh.ca/{candidate}")
+            url_entries = "\n".join(
+                f"  <url><loc>{loc}</loc><lastmod>2026-12-27</lastmod></url>"
+                for loc in locs
+            )
+            _write_utf8_lf(
+                target,
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                f"{url_entries}\n"
+                "</urlset>\n",
+            )
+        elif rel == ".well-known/security.txt":
+            _write_utf8_lf(
+                target,
+                "Contact: mailto:security@titanhold.ca\n"
+                "Expires: 2099-01-01T00:00:00.000Z\n"
+                "Preferred-Languages: en\n"
+                "Canonical: https://eyeeh.ca/.well-known/security.txt\n",
+            )
         elif rel == "assets/data/catalog-fallback.json":
             public_services = []
             for svc in config["services"]:
@@ -132,8 +164,10 @@ class TestRepoInvariants(unittest.TestCase):
     def test_services_config_and_waf_expression(self) -> None:
         config, expr = verify_repo.verify_services_config(REPO_ROOT)
         self.assertEqual(len(config["services"]), 33)
+        self.assertEqual(len(expr), 1083)
         self.assertLess(len(expr), 1500)
         self.assertIn("data.eyeeh.ca", expr)
+        self.assertIn('"GET" "HEAD" "OPTIONS"', expr)
         self.assertIn("/badges/microsoft-365.svg", expr)
 
     def test_worker_configs_routeless(self) -> None:
@@ -764,6 +798,11 @@ class TestRepoInvariants(unittest.TestCase):
                     root / "migrations" / "d1" / sql_file.name,
                     sql_file.read_text(encoding="utf-8"),
                 )
+            for ent_file in (REPO_ROOT / "migrations" / "entities").glob("*.sql"):
+                _write_utf8_lf(
+                    root / "migrations" / "entities" / ent_file.name,
+                    ent_file.read_text(encoding="utf-8"),
+                )
             verify_repo.verify_d1_migration(root)
             mig9 = root / "migrations" / "d1" / "0009_accuracy_engine.sql"
             _write_utf8_lf(
@@ -943,6 +982,167 @@ class TestRepoInvariants(unittest.TestCase):
             self.assertEqual(remaining, 0)
         finally:
             conn.close()
+
+    def test_cycle6_verify_repo_and_verify_live_hardening(self) -> None:
+        config, _ = verify_repo.verify_services_config(REPO_ROOT)
+        verify_repo.verify_intelligence_sources_config(REPO_ROOT)
+        verify_repo.verify_supply_chain_and_git_format(REPO_ROOT)
+
+        # 1. Canonical catalog rejects official_link_only (E10) and worst-case confirm > 40 (E3).
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mutated = json.loads(json.dumps(config))
+            mutated["services"][0]["adapter"] = "official_link_only"
+            mutated["services"][0]["probe_config"] = None
+            mutated["services"][0]["probe_endpoint"] = None
+            mutated["services"][0]["probe_type"] = None
+            _write_utf8_lf(root / "config" / "services.json", json.dumps(mutated) + "\n")
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_services_config(root)
+            self.assertIn("platform_probe", str(ctx.exception))
+
+        # 2. verify_site rejects <style> elements, sitemap drift, and expired security.txt.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _populate_valid_site(root, config)
+            _write_utf8_lf(
+                root / "site" / "index.html",
+                "<!DOCTYPE html><html><head><style>body{color:red}</style></head>"
+                '<body><script src="/assets/js/eyeeh.js" defer></script></body></html>\n',
+            )
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_site(root, services_config=config)
+            self.assertIn("<style>", str(ctx.exception))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _populate_valid_site(root, config)
+            sm_path = root / "site" / "sitemap.xml"
+            _write_utf8_lf(
+                sm_path,
+                sm_path.read_text(encoding="utf-8").replace(
+                    "<url><loc>https://eyeeh.ca/atlas/</loc><lastmod>2026-12-27</lastmod></url>",
+                    "",
+                ),
+            )
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_site(root, services_config=config)
+            self.assertIn("sitemap.xml", str(ctx.exception))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _populate_valid_site(root, config)
+            _write_utf8_lf(
+                root / "site" / ".well-known" / "security.txt",
+                "Contact: mailto:security@titanhold.ca\n"
+                "Expires: 2020-01-01T00:00:00.000Z\n"
+                "Canonical: https://eyeeh.ca/.well-known/security.txt\n",
+            )
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_site(root, services_config=config)
+            self.assertIn("past", str(ctx.exception))
+
+        # 3. verify_intelligence_sources_config rejects non-HTTPS or IP-literal endpoints.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad_intel = json.loads(
+                (REPO_ROOT / "config" / "intelligence-sources.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            bad_intel["legal_sources"][0]["url"] = "https://127.0.0.1/rss.xml"
+            _write_utf8_lf(
+                root / "config" / "intelligence-sources.json",
+                json.dumps(bad_intel) + "\n",
+            )
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_intelligence_sources_config(root)
+            self.assertIn("IP literal", str(ctx.exception))
+
+        # 4. verify_supply_chain_and_git_format rejects tag-pinned actions and non-sha256 .git/config.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_utf8_lf(
+                root / ".github" / "workflows" / "ci.yml",
+                "jobs:\n  build:\n    steps:\n      - uses: actions/checkout@v7\n",
+            )
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_supply_chain_and_git_format(root)
+            self.assertIn("40/64-hex SHA", str(ctx.exception))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_utf8_lf(
+                root / ".github" / "workflows" / "ci.yml",
+                "jobs:\n  build:\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n",
+            )
+            _write_utf8_lf(root / ".git" / "config", "[core]\n\trepositoryformatversion = 0\n")
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_supply_chain_and_git_format(root, require_git_sha256=True)
+            self.assertIn("objectformat = sha256", str(ctx.exception))
+
+        # 5. verify_live covers atlas/TLE probes, all 9 blocked scripts on regional notice, and custom origins.
+        matrix = verify_live.build_probe_matrix(
+            site_origin="https://status.example.ca",
+            data_origin="https://data.example.ca",
+            pages_origin="https://example.pages.dev",
+            intake_origin="https://intake.example.ca",
+        )
+        by_name = {p.name: p for p in matrix}
+        for required_probe in (
+            "atlas_page",
+            "atlas_json",
+            "satellites_tle_json",
+            "canadian_sovereign_tle",
+        ):
+            self.assertIn(required_probe, by_name)
+        self.assertEqual(by_name["www_redirect"].url, "https://www.status.example.ca/")
+
+        sec_headers = {
+            "x-content-type-options": "nosniff",
+            "x-frame-options": "DENY",
+            "referrer-policy": "no-referrer",
+            "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+            "cache-control": "private, no-store",
+        }
+        notice_bytes = (
+            REPO_ROOT / "site" / "region-unavailable" / "index.html"
+        ).read_bytes()
+        for js_bundle in (
+            b"knowledge.js",
+            b"breach-report.js",
+            b"intelligence.js",
+            b"atlas.js",
+        ):
+            errs = verify_live._check_region_notice_response(
+                200, sec_headers, notice_bytes + b" " + js_bundle
+            )
+            self.assertTrue(errs, f"Expected {js_bundle!r} to be rejected in regional notice")
+
+        self.assertEqual(
+            verify_live._evaluate_probe(
+                by_name["discovery_llms_txt"],
+                200,
+                {},
+                b"# EyeEh\nhttps://data.example.ca/v1/status.json\n",
+                "https://status.example.ca",
+                effective_geo="ca",
+                data_origin="https://data.example.ca",
+            ),
+            [],
+        )
+        self.assertEqual(
+            verify_live._evaluate_probe(
+                by_name["atlas_json"],
+                403,
+                {},
+                b"blocked",
+                "https://status.example.ca",
+                effective_geo="non-ca",
+                data_origin="https://data.example.ca",
+            ),
+            [],
+        )
 
 
 if __name__ == "__main__":

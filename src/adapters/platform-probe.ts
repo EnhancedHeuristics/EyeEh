@@ -129,6 +129,26 @@ function readPrevLatencyState(prevState: ServiceStateRow | null | undefined): Pa
   };
 }
 
+function inferRateLimitStep(prevState: ServiceStateRow | null | undefined): number {
+  if (!prevState || prevState.failure_class !== "rate_limited") {
+    return 1;
+  }
+  if (
+    prevState.backoff_until_ms > 0 &&
+    prevState.last_checked_at_ms > 0 &&
+    prevState.backoff_until_ms > prevState.last_checked_at_ms
+  ) {
+    const prevDelayMs = prevState.backoff_until_ms - prevState.last_checked_at_ms;
+    if (prevDelayMs >= 18 * 60_000) {
+      return 3;
+    }
+    if (prevDelayMs >= 6 * 60_000 || prevDelayMs > 0) {
+      return 2;
+    }
+  }
+  return Math.max(1, prevState.consecutive_failures ?? 0) + 1;
+}
+
 function toCheckAttempt(outcome: TargetProbeOutcome): ProbeCheckAttempt {
   return {
     label: stripHtmlAndControl(outcome.label, 80) || outcome.host,
@@ -904,12 +924,7 @@ export async function pollPlatformProbe(
     let consecutiveFailures = 0;
     let backoffUntilMs = 0;
     if (firstFail.rateLimited) {
-      const rateLimitStep =
-        (prevState?.failure_class &&
-        prevState.failure_class !== "rate_limited" &&
-        prevState.failure_class !== "none"
-          ? 0
-          : (prevState?.consecutive_failures ?? 0)) + 1;
+      const rateLimitStep = inferRateLimitStep(prevState);
       consecutiveFailures = rateLimitStep;
       backoffUntilMs = computeBackoffMs(rateLimitStep, firstFail.retryAfter, nowMs);
       detail = `RIPEstat telemetry rate-limited (HTTP 429; ${asnLabel} route status unverified)`;
@@ -955,20 +970,44 @@ export async function pollPlatformProbe(
     };
   }
 
-  // Never treat 429 rate limits as outages (E10); back off and preserve prior status.
+  // Never treat 429 rate limits as outages (E10); back off and preserve prior status & outage state.
   if (
     rateLimitedOutcome &&
     failedOutcomes.length > 0 &&
     failedOutcomes.every((o) => o.rateLimited)
   ) {
-    const rateLimitStep =
-      (prevState?.failure_class &&
-      prevState.failure_class !== "rate_limited" &&
-      prevState.failure_class !== "none"
-        ? 0
-        : (prevState?.consecutive_failures ?? 0)) + 1;
+    const rateLimitStep = inferRateLimitStep(prevState);
+    const openInc = options.openProbeIncident ?? null;
+    const prevWasOutageOrActiveFailure =
+      prevPhase === "outage" ||
+      prevPhase === "suspect" ||
+      prevPhase === "recovering" ||
+      openInc !== null ||
+      prevState?.status === "major_outage" ||
+      prevState?.status === "partial_outage" ||
+      prevState?.status === "degraded" ||
+      Boolean(
+        prevState?.failure_class &&
+          prevState.failure_class !== "rate_limited" &&
+          prevState.failure_class !== "none",
+      );
     const preservedStatus: CanonicalStatus =
       prevState && prevState.status !== "link_only" ? prevState.status : "unknown";
+    const preservedPhase =
+      prevWasOutageOrActiveFailure
+        ? prevPhase === "outage" || prevPhase === "suspect" || prevPhase === "recovering"
+          ? prevPhase
+          : openInc !== null
+            ? "outage"
+            : "held"
+        : "held";
+    const preservedFailures = prevWasOutageOrActiveFailure
+      ? Math.max(1, prevState?.consecutive_failures ?? 1)
+      : rateLimitStep;
+    const preservedFirstFailureAtMs = prevWasOutageOrActiveFailure
+      ? (prevState?.first_failure_at_ms ?? (openInc ? Math.trunc(openInc.started_at_ms) : null))
+      : null;
+
     return {
       slug: service.slug,
       shard: service.shard,
@@ -984,12 +1023,14 @@ export async function pollPlatformProbe(
       http_status: 429,
       not_modified: false,
       failed: true,
-      consecutive_failures: rateLimitStep,
+      consecutive_failures: preservedFailures,
       backoff_until_ms: computeBackoffMs(rateLimitStep, rateLimitedOutcome.retryAfter, nowMs),
       incidents_authoritative: false,
-      probe_phase: "held",
+      probe_phase: preservedPhase,
       failure_class: "rate_limited",
       consecutive_successes: prevState?.consecutive_successes ?? 0,
+      first_failure_at_ms: preservedFirstFailureAtMs,
+      recovery_started_at_ms: prevState?.recovery_started_at_ms ?? null,
       probe_attempts: totalAttempts,
       colo: observedColo,
       checks,
@@ -1012,10 +1053,10 @@ export async function pollPlatformProbe(
       hardThresholdMs: threshold,
     });
 
-    const prevWasOutage = prevPhase === "outage";
+    const openInc = options.openProbeIncident ?? null;
+    const prevWasOutage = prevPhase === "outage" || (prevPhase === "held" && openInc !== null);
     const prevWasRecovering = prevPhase === "recovering";
     const prevWasSuspect = prevPhase === "suspect";
-    const openInc = options.openProbeIncident ?? null;
 
     // Hysteresis recovery step: first success after confirmed outage enters "recovering"
     // so a transient 1-tick recovery (even with slow HTTP 200) does not close and re-open a duplicate incident.
@@ -1244,11 +1285,7 @@ export async function pollPlatformProbe(
   const consecutiveFailures = priorOutageFailures + 1;
   const firstFail = failedOutcomes.find((o) => !o.rateLimited) ?? failedOutcomes[0];
   const mixedBackoffUntilMs = rateLimitedOutcome
-    ? computeBackoffMs(
-        (prevState?.failure_class === "rate_limited" ? (prevState.consecutive_failures ?? 0) : 0) + 1,
-        rateLimitedOutcome.retryAfter,
-        nowMs,
-      )
+    ? computeBackoffMs(inferRateLimitStep(prevState), rateLimitedOutcome.retryAfter, nowMs)
     : 0;
   const failSummary = failedOutcomes
     .map((o) => `${o.label}: ${o.reason}`)
@@ -1262,7 +1299,7 @@ export async function pollPlatformProbe(
 
   const prevWasRecovering = prevPhase === "recovering";
   const firstFailureAtMs =
-    prevState?.failure_class !== "rate_limited" &&
+    (prevState?.failure_class !== "rate_limited" || wasConfirmedOutage) &&
     prevState?.first_failure_at_ms &&
     prevState.first_failure_at_ms > 0
       ? Math.trunc(prevState.first_failure_at_ms)

@@ -441,20 +441,21 @@ export async function getPublicTipReceipt(
   }
   const corroborated = await db
     .prepare(
-      `SELECT c.receipt_id AS id, t.status AS status, c.created_at AS created_at, t.updated_at AS updated_at
-       FROM tip_corroborations c
-       JOIN breach_tips t ON t.id = c.tip_id
-       WHERE c.receipt_id = ?
+      `SELECT receipt_id AS id, created_at
+       FROM tip_corroborations
+       WHERE receipt_id = ?
        LIMIT 1`,
     )
     .bind(id)
-    .first<PublicTipReceipt>();
+    .first<{ id: string; created_at: string }>();
   if (!corroborated) return null;
+  // Never expose the original tip's triage status or updated_at on a corroboration receipt
+  // so submitters cannot infer whether another reporter already filed a matching tip.
   return {
     id: corroborated.id,
-    status: corroborated.status,
+    status: "staged",
     created_at: corroborated.created_at,
-    updated_at: corroborated.updated_at,
+    updated_at: corroborated.created_at,
   };
 }
 

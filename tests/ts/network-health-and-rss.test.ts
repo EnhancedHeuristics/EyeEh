@@ -511,6 +511,28 @@ describe("Cycle 3 network-health & breach-feeds regressions", () => {
     assert.equal(res48hZero.ispUpdates.find((r) => r.asn === 812)?.ioda_bgp_baseline, 200);
     assert.equal(res48hZero.ispUpdates.find((r) => r.asn === 812)?.status, "major_outage");
 
+    // At >= 48h, degraded RIS peer visibility (< 85% seeing) or unknown announced status blocks baseline thaw so partial outages cannot re-learn.
+    const res48hDegradedPeers = await fetchDueCanadianNetworkHealth(
+      syncAt48h,
+      new Map([[812, { ...rogers24h, ris_peers_v4_seeing: 180, ris_peers_v4_total: 320 }]]),
+      at48h,
+      async (url) => {
+        if (String(url).includes("datasource=bgp")) {
+          return new Response(
+            JSON.stringify({ data: [[{ entityCode: "812", values: [120, 120, 120, 120, 120, 120] }]] }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      metaAtFreeze,
+    );
+    assert.equal(res48hDegradedPeers.ispUpdates.find((r) => r.asn === 812)?.ioda_bgp_baseline, 200);
+    assert.equal(res48hDegradedPeers.ispUpdates.find((r) => r.asn === 812)?.status, "partial_outage");
+
     // At >= 48h, while announced !== 0 and stable at consolidated prefix level (latest 120 >= baseline 120 * 0.9), thaw & clear freeze entry.
     const res48hThaw = await fetchDueCanadianNetworkHealth(
       syncAt48h,

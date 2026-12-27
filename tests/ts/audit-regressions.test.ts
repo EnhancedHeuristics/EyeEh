@@ -1872,5 +1872,41 @@ describe("remediation regression coverage (H1, M1-M3, L2, L3, 0008)", () => {
     assert.deepEqual(ispFirst.changedAsns, [577]);
     const ispNoop = await upsertNetworkIspStates(d1, [{ ...sampleIsp, last_ioda_at_ms: NOW_MS + 60_000, updated_at_ms: NOW_MS + 60_000 }]);
     assert.deepEqual(ispNoop.changedAsns, []);
+
+    // P3-5: hourly (>= 3_600_000ms) IODA / Atlas timestamp refresh commits cleanly without 2m churn.
+    const ispIodaHourly = await upsertNetworkIspStates(d1, [
+      { ...sampleIsp, last_ioda_at_ms: NOW_MS + 3_600_000, updated_at_ms: NOW_MS + 3_600_000 },
+    ]);
+    assert.deepEqual(ispIodaHourly.changedAsns, [577]);
+    const ispAtlasHourly = await upsertNetworkIspStates(d1, [
+      {
+        ...sampleIsp,
+        last_ioda_at_ms: NOW_MS + 3_600_000,
+        last_atlas_at_ms: NOW_MS + 3_600_000,
+        updated_at_ms: NOW_MS + 3_600_000,
+      },
+    ]);
+    assert.deepEqual(ispAtlasHourly.changedAsns, [577]);
+
+    // P3-4: Failed AI cooldown timestamp (ai_analysis_json IS NULL) must not force incident rebuilds,
+    // and non-content timestamp advances settle via poll_cache watermark after 1 check.
+    // Use :10Z quiet ticks across consecutive hours (same shard, outside breach/network/quarter-hour windows).
+    const quietHour1 = Date.parse("2026-12-22T03:10:00.000Z");
+    const quietHour2 = Date.parse("2026-12-22T04:10:00.000Z");
+    const quietHour3 = Date.parse("2026-12-22T05:10:00.000Z");
+    d1.db.exec(`
+      UPDATE incidents SET ai_analysis_json = NULL, ai_analyzed_at_ms = ${quietHour1 - 60_000} WHERE incident_id = 'old-active-1';
+    `);
+    const afterAiFail = await runPollTick(env, quietHour1, makeFakeHealthyFetch());
+    assert.equal(afterAiFail.skippedCount, 0, "Failed AI timestamp with NULL json should not rebuild incident artifacts");
+
+    // Non-content badge timestamp bump (digest already matches SVG): checks once, settles watermark, then 0 skipped on next tick.
+    d1.db.exec(`
+      UPDATE service_state SET last_changed_at_ms = ${quietHour2 - 60_000} WHERE slug = 'github';
+    `);
+    const badgeCheckTick = await runPollTick(env, quietHour2, makeFakeHealthyFetch());
+    assert.equal(badgeCheckTick.skippedCount, 1, "Unchanged badge rebuilds once when last_changed_at_ms advances");
+    const badgeSettledTick = await runPollTick(env, quietHour3, makeFakeHealthyFetch());
+    assert.equal(badgeSettledTick.skippedCount, 0, "Settled watermark prevents repeated quiet-tick badge rebuilds");
   });
 });

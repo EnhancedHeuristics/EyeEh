@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 from html.parser import HTMLParser
 import ipaddress
 import json
@@ -12,6 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import urlparse
+import xml.etree.ElementTree as ET
 
 REQUIRED_VENDOR_SLUGS = {
     "microsoft-365",
@@ -252,11 +254,24 @@ def _has_single_allowed_script(
     return start_text == expected_start and f"{expected_start}</script>" in html
 
 
+INLINE_STYLE_TAG_RE = re.compile(r"<style(?:\s|>|/)", re.IGNORECASE)
 INLINE_STYLE_ATTR_RE = re.compile(r"<[a-zA-Z][^>]*\s+style\s*=", re.IGNORECASE)
 INLINE_EVENT_ATTR_RE = re.compile(r"<[a-zA-Z][^>]*\s+on[a-zA-Z]+\s*=", re.IGNORECASE)
 UNSAFE_SINKS = ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write")
 EVAL_CALL_RE = re.compile(r"\beval\s*\(")
 NEW_FUNCTION_RE = re.compile(r"\bnew\s+Function\b")
+NON_SITEMAP_HTML_REL_PATHS = frozenset(
+    {
+        "404.html",
+        "region-unavailable/index.html",
+        "sectors/custom/index.html",
+    }
+)
+PUBLIC_FQDN_RE = re.compile(
+    r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
+)
+WORKFLOW_USES_RE = re.compile(r"^\s*(?:-\s*)?uses\s*:\s*(.+?)\s*$")
+WORKFLOW_FULL_SHA_RE = re.compile(r"^[^@\s]+@(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 
 REQUIRED_WIKI_FILES = (
     "Home.md",
@@ -314,6 +329,7 @@ STATUS_PAGE_HOST_SUBSTRINGS = (
     "issquareup.com",
 )
 MAX_EXTERNAL_FETCHES_PER_SHARD = 30
+MAX_WORST_CASE_SHARD_FETCHES = 40
 MIN_DEEP_WIKI_LINES = 100
 
 BINARY_EXTENSIONS = {".png", ".ico", ".jpg", ".jpeg", ".gif", ".webp", ".woff2", ".pdf"}
@@ -426,7 +442,7 @@ def find_unescaped_currency(text: str) -> list[tuple[int, str]]:
 
 
 def build_ceh_waf_1_expression(config: dict) -> str:
-    """Build the 44-path ceh_waf_1 expression for data.eyeeh.ca."""
+    """Build the 44-path ceh_waf_1 expression for data.eyeeh.ca (GET/HEAD/OPTIONS per E8)."""
     artifacts = list(config["published_artifacts"])
     badges = [f"/badges/{svc['slug']}.svg" for svc in config["services"]]
     all_paths = artifacts + badges
@@ -435,10 +451,45 @@ def build_ceh_waf_1_expression(config: dict) -> str:
     quoted = " ".join(f'"{p}"' for p in all_paths)
     return (
         '(http.host eq "data.eyeeh.ca" and '
-        '(not (http.request.method in {"GET" "HEAD"}) or '
+        '(not (http.request.method in {"GET" "HEAD" "OPTIONS"}) or '
         f"not (http.request.uri.path in {{{quoted}}})"
         "))"
     )
+
+
+def _validate_public_https_url(url: object, label: str) -> None:
+    if not isinstance(url, str) or not url.strip():
+        raise AssertionError(f"{label} must be a non-empty https:// URL, got {url!r}")
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() or ch == "\\" for ch in url):
+        raise AssertionError(f"{label} contains control/whitespace/backslash chars: {url!r}")
+    parsed = urlparse(url)
+    if parsed.scheme != "https":
+        raise AssertionError(f"{label} must use https://, got {url!r}")
+    if parsed.username is not None or parsed.password is not None:
+        raise AssertionError(f"{label} must not contain URL credentials: {url!r}")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise AssertionError(f"{label} has invalid port: {url!r}") from exc
+    if port not in (None, 443):
+        raise AssertionError(f"{label} must use port 443, got {port!r} in {url!r}")
+    host = (parsed.hostname or "").lower()
+    if not host:
+        raise AssertionError(f"{label} missing hostname: {url!r}")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"{label} must not use IP literal: {url!r}")
+    if (
+        host == "localhost"
+        or host.endswith(".localhost")
+        or host.endswith(".local")
+        or host.endswith(".internal")
+        or not PUBLIC_FQDN_RE.fullmatch(host)
+    ):
+        raise AssertionError(f"{label} must use a public FQDN hostname, got {host!r}")
 
 
 def _validate_https_url(url: str, allowed_hosts: list[str], label: str) -> None:
@@ -563,6 +614,7 @@ def verify_services_config(repo_root: Path) -> tuple[dict, str]:
 
     shard_counts = {0: 0, 1: 0, 2: 0}
     shard_fetches = {0: 0, 1: 0, 2: 0}
+    shard_confirm_fetches = {0: 0, 1: 0, 2: 0}
     for svc in services:
         slug = svc["slug"]
         shard = svc.get("shard")
@@ -572,6 +624,10 @@ def verify_services_config(repo_root: Path) -> tuple[dict, str]:
         adapter = svc.get("adapter")
         if adapter not in ALLOWED_ADAPTERS:
             raise AssertionError(f"Unknown adapter {adapter!r} for {slug}")
+        if adapter != "platform_probe":
+            raise AssertionError(
+                f"{slug} must use platform_probe in canonical catalog (E10), got {adapter!r}"
+            )
         allowed_hosts = svc.get("allowed_hosts", [])
         official_url = svc["official_status_url"]
         _validate_https_url(official_url, allowed_hosts, f"{slug}.official_status_url")
@@ -653,6 +709,7 @@ def verify_services_config(repo_root: Path) -> tuple[dict, str]:
             if confirm is not None:
                 if not isinstance(confirm, dict):
                     raise AssertionError(f"{slug}.probe_config.confirm must be an object")
+                shard_confirm_fetches[shard] += 1
                 confirm_url = confirm.get("url")
                 if not isinstance(confirm_url, str) or not confirm_url:
                     raise AssertionError(f"{slug}.probe_config.confirm.url must be a non-empty string")
@@ -721,7 +778,12 @@ def verify_services_config(repo_root: Path) -> tuple[dict, str]:
     for shard, fetches in shard_fetches.items():
         if fetches > MAX_EXTERNAL_FETCHES_PER_SHARD:
             raise AssertionError(
-                f"Shard {shard} worst-case subrequests {fetches} exceed {MAX_EXTERNAL_FETCHES_PER_SHARD}"
+                f"Shard {shard} baseline scheduled subrequests {fetches} exceed {MAX_EXTERNAL_FETCHES_PER_SHARD}"
+            )
+        worst_case = fetches + shard_confirm_fetches[shard]
+        if worst_case > MAX_WORST_CASE_SHARD_FETCHES:
+            raise AssertionError(
+                f"Shard {shard} worst-case subrequests (incl. confirm probes) {worst_case} exceed {MAX_WORST_CASE_SHARD_FETCHES}"
             )
 
     expr = build_ceh_waf_1_expression(config)
@@ -808,6 +870,24 @@ def verify_breach_intake_worker_configs(repo_root: Path) -> None:
     d1_dbs = wrangler.get("d1_databases", [])
     if not d1_dbs or d1_dbs[0].get("database_id") != "<D1_DATABASE_ID>":
         raise AssertionError("breach-intake wrangler.jsonc must use <D1_DATABASE_ID> placeholder")
+    cf_cfg_path = worker_dir / "cloudflare.config.ts"
+    if not cf_cfg_path.is_file():
+        raise AssertionError("Missing workers/breach-intake/cloudflare.config.ts")
+    cf_cfg_text = cf_cfg_path.read_text(encoding="utf-8")
+    for required_token in (
+        'name: "eyeeh-breach-intake"',
+        "workersDev: false",
+        "previewUrls: false",
+        'domains: ["intake.eyeeh.ca"]',
+    ):
+        if required_token not in cf_cfg_text:
+            raise AssertionError(
+                f"workers/breach-intake/cloudflare.config.ts missing {required_token!r}"
+            )
+    if "triggers:" in cf_cfg_text or "scheduled(" in cf_cfg_text:
+        raise AssertionError(
+            "workers/breach-intake/cloudflare.config.ts must define 0 cron triggers (E1)"
+        )
     mig_path = worker_dir / "migrations" / "0001_init.sql"
     if not mig_path.is_file():
         raise AssertionError("Missing workers/breach-intake/migrations/0001_init.sql")
@@ -815,6 +895,31 @@ def verify_breach_intake_worker_configs(repo_root: Path) -> None:
     for tbl in ("breach_tips", "tip_corroborations", "used_nonces"):
         if f"CREATE TABLE IF NOT EXISTS {tbl}" not in mig_sql:
             raise AssertionError(f"Missing table {tbl} in breach-intake 0001_init.sql")
+    mig2_path = worker_dir / "migrations" / "0002_quota_ledger.sql"
+    if not mig2_path.is_file():
+        raise AssertionError("Missing workers/breach-intake/migrations/0002_quota_ledger.sql")
+    mig2_sql = mig2_path.read_text(encoding="utf-8")
+    for token in (
+        "CREATE TABLE IF NOT EXISTS intake_quota_ledger",
+        "submissions",
+        "d1_writes",
+    ):
+        if token not in mig2_sql:
+            raise AssertionError(
+                f"Missing token {token!r} in breach-intake 0002_quota_ledger.sql"
+            )
+    mig3_path = worker_dir / "migrations" / "0003_receipt_privacy.sql"
+    if not mig3_path.is_file():
+        raise AssertionError("Missing workers/breach-intake/migrations/0003_receipt_privacy.sql")
+    mig3_sql = mig3_path.read_text(encoding="utf-8")
+    for token in (
+        "ALTER TABLE tip_corroborations ADD COLUMN receipt_id",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_tip_corroborations_receipt_id",
+    ):
+        if token not in mig3_sql:
+            raise AssertionError(
+                f"Missing token {token!r} in breach-intake 0003_receipt_privacy.sql"
+            )
 
 
 def verify_d1_migration(repo_root: Path) -> None:
@@ -919,6 +1024,19 @@ def verify_d1_migration(repo_root: Path) -> None:
             raise AssertionError(
                 "0009_accuracy_engine.sql must be additive ALTER TABLE ADD COLUMN only"
             )
+    mig10_path = repo_root / "migrations" / "d1" / "0010_ai_quota_guard.sql"
+    if not mig10_path.is_file():
+        raise AssertionError("Missing migrations/d1/0010_ai_quota_guard.sql")
+    mig10 = mig10_path.read_text(encoding="utf-8")
+    for token in (
+        "trg_quota_ledger_ai_calls_insert",
+        "trg_quota_ledger_ai_calls_update",
+        "NEW.ai_calls > 25",
+    ):
+        if token not in mig10:
+            raise AssertionError(
+                f"Missing token {token!r} in 0010_ai_quota_guard.sql"
+            )
     mig11_path = repo_root / "migrations" / "d1" / "0011_canadian_breach_news_feeds.sql"
     if not mig11_path.is_file():
         raise AssertionError("Missing migrations/d1/0011_canadian_breach_news_feeds.sql")
@@ -935,6 +1053,55 @@ def verify_d1_migration(repo_root: Path) -> None:
             raise AssertionError(
                 f"Missing token {token!r} in 0011_canadian_breach_news_feeds.sql"
             )
+    mig12_path = repo_root / "migrations" / "d1" / "0012_drop_duplicate_ai_triggers.sql"
+    if not mig12_path.is_file():
+        raise AssertionError("Missing migrations/d1/0012_drop_duplicate_ai_triggers.sql")
+    mig12 = mig12_path.read_text(encoding="utf-8")
+    for token in (
+        "DROP TRIGGER IF EXISTS trg_quota_ledger_ai_cap_insert",
+        "DROP TRIGGER IF EXISTS trg_quota_ledger_ai_cap_update",
+    ):
+        if token not in mig12:
+            raise AssertionError(
+                f"Missing token {token!r} in 0012_drop_duplicate_ai_triggers.sql"
+            )
+    mig12_active_lines = [
+        line.strip()
+        for line in mig12.splitlines()
+        if line.strip() and not line.strip().startswith("--")
+    ]
+    if any("trg_quota_ledger_ai_calls_" in line for line in mig12_active_lines):
+        raise AssertionError(
+            "0012_drop_duplicate_ai_triggers.sql must not drop 0010 trg_quota_ledger_ai_calls_* triggers"
+        )
+
+    ent1_path = repo_root / "migrations" / "entities" / "0001_init.sql"
+    if not ent1_path.is_file():
+        raise AssertionError("Missing migrations/entities/0001_init.sql")
+    ent1 = ent1_path.read_text(encoding="utf-8")
+    for tbl in (
+        "entities",
+        "entity_identifiers",
+        "entity_impacts",
+        "legal_cases",
+        "legal_sources_state",
+    ):
+        if f"CREATE TABLE IF NOT EXISTS {tbl}" not in ent1:
+            raise AssertionError(
+                f"Missing table {tbl} in migrations/entities/0001_init.sql"
+            )
+    ent2_path = (
+        repo_root / "migrations" / "entities" / "0002_entity_identifiers_index.sql"
+    )
+    if not ent2_path.is_file():
+        raise AssertionError(
+            "Missing migrations/entities/0002_entity_identifiers_index.sql"
+        )
+    ent2 = ent2_path.read_text(encoding="utf-8")
+    if "CREATE INDEX IF NOT EXISTS idx_entity_identifiers_entity" not in ent2:
+        raise AssertionError(
+            "Missing idx_entity_identifiers_entity in migrations/entities/0002_entity_identifiers_index.sql"
+        )
 
 
 def verify_canadian_networks_config(repo_root: Path) -> dict:
@@ -1000,6 +1167,137 @@ def verify_canadian_networks_config(repo_root: Path) -> dict:
         if r.get("protocol") not in {"doh_json", "doh_wire"}:
             raise AssertionError(f"Invalid DoH protocol for {rkey!r}")
     return cfg
+
+
+def verify_intelligence_sources_config(repo_root: Path) -> None:
+    intel_path = repo_root / "config" / "intelligence-sources.json"
+    if not intel_path.is_file():
+        raise AssertionError("Missing config/intelligence-sources.json")
+    cfg = json.loads(intel_path.read_text(encoding="utf-8"))
+    if cfg.get("schema_version") != 1:
+        raise AssertionError(
+            "config/intelligence-sources.json must have schema_version == 1"
+        )
+    entity_sources = cfg.get("entity_sources")
+    if not isinstance(entity_sources, list) or not entity_sources:
+        raise AssertionError(
+            "config/intelligence-sources.json entity_sources must be non-empty list"
+        )
+    seen_entity_keys: set[str] = set()
+    url_fields = (
+        "url",
+        "ckan_search_url",
+        "verification_url",
+        "incidents_url",
+        "breaches_url",
+        "base_url",
+    )
+    for src in entity_sources:
+        if not isinstance(src, dict):
+            raise AssertionError("entity_sources entry must be an object")
+        key = src.get("key")
+        if not isinstance(key, str) or not key or key in seen_entity_keys:
+            raise AssertionError(f"Invalid or duplicate entity_sources key: {key!r}")
+        seen_entity_keys.add(key)
+        present_urls = 0
+        for ufield in url_fields:
+            if ufield in src and src[ufield] is not None:
+                _validate_public_https_url(
+                    src[ufield], f"entity_sources.{key}.{ufield}"
+                )
+                present_urls += 1
+        if present_urls == 0:
+            raise AssertionError(f"entity_sources.{key} must define at least one HTTPS URL")
+
+    legal_sources = cfg.get("legal_sources")
+    if not isinstance(legal_sources, list) or not legal_sources:
+        raise AssertionError(
+            "config/intelligence-sources.json legal_sources must be non-empty list"
+        )
+    seen_legal_keys: set[str] = set()
+    for lsrc in legal_sources:
+        if not isinstance(lsrc, dict):
+            raise AssertionError("legal_sources entry must be an object")
+        lkey = lsrc.get("key")
+        if not isinstance(lkey, str) or not lkey or lkey in seen_legal_keys:
+            raise AssertionError(f"Invalid or duplicate legal_sources key: {lkey!r}")
+        seen_legal_keys.add(lkey)
+        _validate_public_https_url(lsrc.get("url"), f"legal_sources.{lkey}.url")
+
+    canlii_api = cfg.get("canlii_api")
+    if not isinstance(canlii_api, dict) or canlii_api.get("mode") != "metadata_only":
+        raise AssertionError(
+            "config/intelligence-sources.json canlii_api.mode must be 'metadata_only'"
+        )
+    _validate_public_https_url(
+        canlii_api.get("base_url"), "canlii_api.base_url"
+    )
+
+
+def verify_supply_chain_and_git_format(
+    repo_root: Path, require_git_sha256: bool = True
+) -> None:
+    workflows_dir = repo_root / ".github" / "workflows"
+    if not workflows_dir.is_dir():
+        raise AssertionError("Missing .github/workflows directory")
+    workflow_files = sorted(
+        list(workflows_dir.glob("*.yml")) + list(workflows_dir.glob("*.yaml"))
+    )
+    if not workflow_files:
+        raise AssertionError("No GitHub Actions workflow files found in .github/workflows")
+
+    uses_count = 0
+    for wf in workflow_files:
+        for line_no, raw_line in enumerate(
+            wf.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            stripped = raw_line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            match = WORKFLOW_USES_RE.match(raw_line)
+            if not match:
+                continue
+            ref = match.group(1).split("#", 1)[0].strip().strip("'\"")
+            uses_count += 1
+            if not WORKFLOW_FULL_SHA_RE.fullmatch(ref):
+                raise AssertionError(
+                    f"{wf.name}:{line_no} GitHub Action/workflow uses: must be pinned to full 40/64-hex SHA (E11), got {ref!r}"
+                )
+    if uses_count == 0:
+        raise AssertionError("Expected >= 1 uses: step across .github/workflows")
+
+    git_entry = repo_root / ".git"
+    git_config_path: Path | None = None
+    if git_entry.is_dir():
+        git_config_path = git_entry / "config"
+    elif git_entry.is_file():
+        pointer = git_entry.read_text(encoding="utf-8").strip()
+        if pointer.lower().startswith("gitdir:"):
+            git_dir = (repo_root / pointer.split(":", 1)[1].strip()).resolve()
+            if (git_dir / "config").is_file():
+                git_config_path = git_dir / "config"
+            elif (git_dir.parent.parent / "config").is_file():
+                git_config_path = git_dir.parent.parent / "config"
+
+    if git_config_path is not None and git_config_path.is_file():
+        cfg_text = git_config_path.read_text(encoding="utf-8")
+        has_sha256 = bool(
+            re.search(
+                r"^\s*objectformat\s*=\s*sha256\s*$",
+                cfg_text,
+                re.MULTILINE | re.IGNORECASE,
+            )
+        )
+        if not has_sha256:
+            msg = f"{git_config_path} missing extensions.objectformat = sha256 (E11)"
+            if require_git_sha256:
+                raise AssertionError(msg)
+            print(f"warn: {msg}", file=sys.stderr)
+    elif require_git_sha256:
+        print(
+            "warn: .git/config not present; skipping local objectformat = sha256 check",
+            file=sys.stderr,
+        )
 
 
 def verify_sectors_and_regions_config(
@@ -1335,6 +1633,46 @@ def verify_sectors_and_regions_config(
             detail = (proc.stderr or proc.stdout).strip()
             raise AssertionError(f"build_atlas.py --check failed: {detail}")
 
+    if (repo_root / "config" / "intelligence-sources.json").is_file():
+        verify_intelligence_sources_config(repo_root)
+
+    intel_script = repo_root / "scripts" / "build_intelligence.py"
+    if intel_script.is_file():
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(intel_script),
+                "--check",
+            ],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip()
+            raise AssertionError(f"build_intelligence.py --check failed: {detail}")
+
+    tle_script = repo_root / "scripts" / "sync_satellites_tle.py"
+    if tle_script.is_file():
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(tle_script),
+                "--check",
+                "--json-out",
+                str(repo_root / "site" / "assets" / "data" / "satellites-tle.json"),
+                "--tle-dir",
+                str(repo_root / "site" / "assets" / "data" / "tle"),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip()
+            raise AssertionError(f"sync_satellites_tle.py --check failed: {detail}")
+
 
 def verify_site(repo_root: Path, services_config: dict | None = None) -> None:
     site_dir = repo_root / "site"
@@ -1402,6 +1740,8 @@ def verify_site(repo_root: Path, services_config: dict | None = None) -> None:
         elif "<script" in lower:
             raise AssertionError(f"Inline/external <script> not allowed in {path}")
         if suffix == ".html":
+            if INLINE_STYLE_TAG_RE.search(text):
+                raise AssertionError(f"Inline <style> element not allowed in {path}")
             if INLINE_STYLE_ATTR_RE.search(text):
                 raise AssertionError(f"Inline style attribute not allowed in {path}")
             if INLINE_EVENT_ATTR_RE.search(text):
@@ -1460,6 +1800,85 @@ def verify_site(repo_root: Path, services_config: dict | None = None) -> None:
                     f"catalog-fallback.json value mismatch on {svc.get('slug')!r}.{pub_key}"
                 )
         _validate_network_metadata(svc.get("network"), str(svc.get("slug")))
+
+    # Verify site/sitemap.xml covers every active indexable HTML route without utility/error routes.
+    expected_sitemap_urls: set[str] = set()
+    for html_file in site_dir.rglob("*.html"):
+        rel_html = html_file.relative_to(site_dir).as_posix()
+        if rel_html in NON_SITEMAP_HTML_REL_PATHS:
+            continue
+        if rel_html == "index.html":
+            expected_sitemap_urls.add("https://eyeeh.ca/")
+        elif rel_html.endswith("/index.html"):
+            route_prefix = rel_html[: -len("/index.html")]
+            expected_sitemap_urls.add(f"https://eyeeh.ca/{route_prefix}/")
+        else:
+            expected_sitemap_urls.add(f"https://eyeeh.ca/{rel_html}")
+
+    sitemap_path = site_dir / "sitemap.xml"
+    try:
+        sitemap_root = ET.fromstring(sitemap_path.read_text(encoding="utf-8"))
+    except ET.ParseError as exc:
+        raise AssertionError(f"Invalid XML in site/sitemap.xml: {exc}") from exc
+    sitemap_locs = [
+        (elem.text or "").strip()
+        for elem in sitemap_root.iter()
+        if elem.tag.endswith("loc")
+    ]
+    if len(sitemap_locs) != len(set(sitemap_locs)):
+        raise AssertionError("Duplicate <loc> entries found in site/sitemap.xml")
+    actual_sitemap_urls = set(sitemap_locs)
+    missing_from_sitemap = sorted(expected_sitemap_urls - actual_sitemap_urls)
+    unexpected_in_sitemap = sorted(actual_sitemap_urls - expected_sitemap_urls)
+    if missing_from_sitemap or unexpected_in_sitemap:
+        raise AssertionError(
+            f"site/sitemap.xml route mismatch (missing={missing_from_sitemap}, unexpected={unexpected_in_sitemap})"
+        )
+
+    # Verify RFC 9116 site/.well-known/security.txt carries a valid future Expires: timestamp.
+    sec_txt_path = site_dir / ".well-known" / "security.txt"
+    sec_txt_lines = [
+        line.strip()
+        for line in sec_txt_path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    expires_values = [
+        line.split(":", 1)[1].strip()
+        for line in sec_txt_lines
+        if line.lower().startswith("expires:")
+    ]
+    if len(expires_values) != 1 or not expires_values[0]:
+        raise AssertionError(
+            "site/.well-known/security.txt must contain exactly one non-empty Expires: field"
+        )
+    raw_expires = expires_values[0]
+    try:
+        expires_dt = datetime.fromisoformat(
+            raw_expires[:-1] + "+00:00" if raw_expires.endswith("Z") else raw_expires
+        )
+    except ValueError as exc:
+        raise AssertionError(
+            f"Invalid ISO-8601 Expires timestamp in security.txt: {raw_expires!r}"
+        ) from exc
+    if expires_dt.tzinfo is None:
+        raise AssertionError(
+            f"security.txt Expires must include an explicit UTC/timezone offset: {raw_expires!r}"
+        )
+    if expires_dt <= datetime.now(timezone.utc):
+        raise AssertionError(
+            f"site/.well-known/security.txt Expires timestamp is in the past: {raw_expires!r}"
+        )
+    if not any(line == "Contact: mailto:security@titanhold.ca" for line in sec_txt_lines):
+        raise AssertionError(
+            "site/.well-known/security.txt missing Contact: mailto:security@titanhold.ca"
+        )
+    if not any(
+        line == "Canonical: https://eyeeh.ca/.well-known/security.txt"
+        for line in sec_txt_lines
+    ):
+        raise AssertionError(
+            "site/.well-known/security.txt missing Canonical: https://eyeeh.ca/.well-known/security.txt"
+        )
 
 
 def verify_wiki_completeness(wiki_root: Path, services_config: dict) -> None:
@@ -1566,10 +1985,12 @@ def main(argv: list[str] | None = None) -> int:
     config, expr = verify_services_config(repo_root)
     networks_config = verify_canadian_networks_config(repo_root)
     verify_sectors_and_regions_config(repo_root, config, networks_config)
+    verify_intelligence_sources_config(repo_root)
     verify_worker_configs(repo_root)
     verify_breach_intake_worker_configs(repo_root)
     verify_d1_migration(repo_root)
     verify_site(repo_root, services_config=config)
+    verify_supply_chain_and_git_format(repo_root)
     repo_files = scan_text_hygiene(repo_root, skip_wiki_dir=True)
 
     wiki_files = 0

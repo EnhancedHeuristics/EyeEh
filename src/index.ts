@@ -124,6 +124,7 @@ const EST_TICK_WRITES = 26;
 const EST_TICK_R2_A = 6;
 const HOURLY_CACHE_KEY = "hourly_prev_23h";
 const BREACH_AI_COOLDOWN_KEY = "breach_ai_cooldown";
+const ARTIFACT_WATERMARK_CACHE_KEY = "artifact_checked_watermark";
 const CONTENT_TYPE_JSON = "application/json; charset=utf-8";
 const CONTENT_TYPE_ATOM = "application/atom+xml; charset=utf-8";
 const CONTENT_TYPE_RSS = "application/rss+xml; charset=utf-8";
@@ -1155,6 +1156,7 @@ export async function runPollTick(
       maxIncidentUpdatedMs = inc.updated_at_ms;
     }
     if (
+      inc.ai_analysis_json &&
       inc.ai_analyzed_at_ms !== null &&
       inc.ai_analyzed_at_ms !== undefined &&
       inc.ai_analyzed_at_ms > maxIncidentUpdatedMs
@@ -1162,17 +1164,48 @@ export async function runPollTick(
       maxIncidentUpdatedMs = inc.ai_analyzed_at_ms;
     }
   }
+
+  const watermarkLoad = await loadPollCache(env.EYEEH_DB, ARTIFACT_WATERMARK_CACHE_KEY);
+  actualReads += watermarkLoad.rowsRead;
+  actualWrites += watermarkLoad.rowsWritten;
+  let checkedIncMs = 0;
+  const checkedBadgeMs: Record<string, number> = {};
+  if (watermarkLoad.row) {
+    try {
+      const parsed = JSON.parse(watermarkLoad.row.payload_json) as {
+        inc_ms?: unknown;
+        badges?: unknown;
+      };
+      if (typeof parsed.inc_ms === "number" && Number.isFinite(parsed.inc_ms) && parsed.inc_ms > 0) {
+        checkedIncMs = Math.trunc(parsed.inc_ms);
+      }
+      if (parsed.badges && typeof parsed.badges === "object" && !Array.isArray(parsed.badges)) {
+        for (const [k, v] of Object.entries(parsed.badges as Record<string, unknown>)) {
+          if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+            checkedBadgeMs[k] = Math.trunc(v);
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed watermark cache row.
+    }
+  }
+
   const needIncidentArtifact = (
     digest: ArtifactDigestRow | undefined,
     expectedContentType: string,
     expectedCacheControl: string,
-  ): boolean =>
-    incidentsChanged ||
-    isTopOfHour ||
-    !digest ||
-    digest.published_at_ms < maxIncidentUpdatedMs ||
-    digest.cache_control !== expectedCacheControl ||
-    digest.content_type !== expectedContentType;
+  ): boolean => {
+    const settledMs = digest ? Math.max(digest.published_at_ms, checkedIncMs) : 0;
+    return (
+      incidentsChanged ||
+      isTopOfHour ||
+      !digest ||
+      settledMs < maxIncidentUpdatedMs ||
+      digest.cache_control !== expectedCacheControl ||
+      digest.content_type !== expectedContentType
+    );
+  };
 
   const incidentsKey = computeR2Key("/v1/incidents.json");
   const atomKey = computeR2Key("/feed.xml");
@@ -1341,6 +1374,7 @@ export async function runPollTick(
     });
   }
 
+  const checkedBadgeTargets = new Map<string, number>();
   for (const svc of SERVICES) {
     const svcState = statesMap.get(svc.slug);
     const status: CanonicalStatus =
@@ -1349,13 +1383,18 @@ export async function runPollTick(
         : (svcState?.status ?? "unknown");
     const badgeKey = computeR2Key(`/badges/${svc.slug}.svg`);
     const prevBadgeDigest = existingDigests.get(badgeKey);
+    const svcChangedMs = svcState?.last_changed_at_ms ?? 0;
+    const settledBadgeMs = prevBadgeDigest
+      ? Math.max(prevBadgeDigest.published_at_ms, checkedBadgeMs[badgeKey] ?? 0)
+      : 0;
     if (
       !prevBadgeDigest ||
       (prevStatusesBySlug.get(svc.slug) ?? "unknown") !== status ||
-      prevBadgeDigest.published_at_ms < (svcState?.last_changed_at_ms ?? 0) ||
+      settledBadgeMs < svcChangedMs ||
       prevBadgeDigest.cache_control !== CACHE_CONTROL_SLOW ||
       prevBadgeDigest.content_type !== CONTENT_TYPE_SVG
     ) {
+      checkedBadgeTargets.set(badgeKey, svcChangedMs);
       artifacts.push({
         key: badgeKey,
         body: buildBadgeSvg(svc, status),
@@ -1371,6 +1410,37 @@ export async function runPollTick(
     const digestUpsertRes = await upsertArtifactDigests(env.EYEEH_DB, pub.updatedDigests);
     actualReads += digestUpsertRes.rowsRead;
     actualWrites += digestUpsertRes.rowsWritten;
+
+    // Settle checked watermarks for rebuilt-but-unchanged incident/badge artifacts so
+    // non-content timestamp advances do not force repeated rebuilds on subsequent quiet ticks.
+    if (watermarkLoad.available && pub.skipped.length > 0) {
+      const skippedSet = new Set<string>(pub.skipped);
+      let watermarkDirty = false;
+      const incidentKeys = [incidentsKey, atomKey, rssKey];
+      if (
+        maxIncidentUpdatedMs > checkedIncMs &&
+        incidentKeys.some((k) => skippedSet.has(k))
+      ) {
+        checkedIncMs = maxIncidentUpdatedMs;
+        watermarkDirty = true;
+      }
+      for (const [badgeKey, targetMs] of checkedBadgeTargets.entries()) {
+        if (skippedSet.has(badgeKey) && targetMs > (checkedBadgeMs[badgeKey] ?? 0)) {
+          checkedBadgeMs[badgeKey] = targetMs;
+          watermarkDirty = true;
+        }
+      }
+      if (watermarkDirty) {
+        const wmSave = await upsertPollCache(
+          env.EYEEH_DB,
+          ARTIFACT_WATERMARK_CACHE_KEY,
+          JSON.stringify({ inc_ms: checkedIncMs, badges: checkedBadgeMs }),
+          nowMs,
+        );
+        actualReads += wmSave.rowsRead;
+        actualWrites += wmSave.rowsWritten;
+      }
+    }
 
     let prunedRows = 0;
     if (isTopOfHour) {

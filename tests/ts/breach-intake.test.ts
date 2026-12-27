@@ -302,11 +302,18 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     );
     assert.equal(patchRes.status, 200);
 
-    // Both receipt IDs now reflect updated review status publicly
+    // Primary receipt reflects updated review status, while corroboration receipt stays
+    // isolated at status="staged" with created_at === updated_at (no cross-submitter oracle).
+    const receipt1Updated = (await (
+      await worker.fetch(new Request(`https://intake.eyeeh.ca/v1/tips/${String(s1.id)}`), env)
+    ).json()) as { status: string };
+    assert.equal(receipt1Updated.status, "reviewing");
+
     const receipt2Updated = (await (
       await worker.fetch(new Request(`https://intake.eyeeh.ca/v1/tips/${String(s2.id)}`), env)
-    ).json()) as { status: string };
-    assert.equal(receipt2Updated.status, "reviewing");
+    ).json()) as { status: string; created_at: string; updated_at: string };
+    assert.equal(receipt2Updated.status, "staged");
+    assert.equal(receipt2Updated.updated_at, receipt2Updated.created_at);
 
     const statsRes = await worker.fetch(
       new Request("https://intake.eyeeh.ca/v1/admin/stats", {

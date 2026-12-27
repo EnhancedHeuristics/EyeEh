@@ -842,9 +842,19 @@ export async function fetchDueCanadianNetworkHealth(
           if (shouldConsiderFreeze) {
             const freezeStartedMs = baselineFreezeTsMap[asnKey] ?? nowMs;
             const frozenDurationMs = nowMs - freezeStartedMs;
+            const risPeersHealthy =
+              row.ris_peers_v4_seeing === null ||
+              row.ris_peers_v4_total === null ||
+              row.ris_peers_v4_total <= 0 ||
+              row.ris_peers_v4_seeing / row.ris_peers_v4_total >= 0.85;
+            const risPrefixesHealthy =
+              row.v4_prefixes_ris === null || row.v4_prefixes_ris > 0;
             const canThawToNewBaseline =
               frozenDurationMs >= IODA_BASELINE_FREEZE_MAX_MS &&
-              row.announced !== 0 &&
+              row.announced !== null &&
+              row.announced > 0 &&
+              risPeersHealthy &&
+              risPrefixesHealthy &&
               sig.latest !== null &&
               sig.baseline > 0 &&
               sig.latest >= sig.baseline * 0.9;

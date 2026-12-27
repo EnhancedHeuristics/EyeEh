@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { createSubrequestBudget } from "../../src/accuracy/correlation.ts";
 import { pollPlatformProbe } from "../../src/adapters/platform-probe.ts";
 import { fetchRadarCaSummary, parseRadarOutageEvents } from "../../src/adapters/radar-ca.ts";
 import { pollVendorAdvisory } from "../../src/adapters/vendor-advisories.ts";
@@ -656,5 +657,118 @@ describe("Cycle 3 platform-probe & vendor-advisories regressions", () => {
     assert.equal(adv.incidents.length, 1);
     assert.equal(adv.incidents[0].started_at_ms, NOW_MS);
     assert.equal(adv.incidents[0].updated_at_ms, NOW_MS);
+  });
+
+  it("Cycle 6 P2-1: preserves outage ladder, timestamps, and recovery hysteresis across 429 ticks while escalating RL backoff", async () => {
+    const gh = SERVICES_BY_SLUG.get("github")!;
+    const outageStart = NOW_MS - 600_000;
+    const outageState: ServiceStateRow = {
+      slug: gh.slug,
+      shard: gh.shard,
+      status: "partial_outage",
+      status_detail: "Primary failing",
+      region_summary_json: "{}",
+      etag: null,
+      last_modified: null,
+      content_sha256: null,
+      last_checked_at_ms: NOW_MS - 120_000,
+      last_changed_at_ms: outageStart,
+      consecutive_failures: 2,
+      backoff_until_ms: 0,
+      last_latency_ms: 250,
+      last_http_status: 503,
+      probe_phase: "outage",
+      failure_class: "http_5xx",
+      first_failure_at_ms: outageStart,
+    };
+    const openInc = {
+      incident_id: "github:probe-out",
+      vendor_incident_id: "probe-out",
+      started_at_ms: outageStart,
+    };
+
+    // Tick 1: 429 during outage preserves consecutive_failures=2, probe_phase="outage", first_failure_at_ms, and sets 6m RL backoff.
+    const rl1 = await pollPlatformProbe(gh, {
+      prevState: outageState,
+      openProbeIncident: openInc,
+      nowMs: NOW_MS,
+      fetchImpl: async () => new Response("rate limit", { status: 429 }),
+    });
+    assert.equal(rl1.status, "partial_outage");
+    assert.equal(rl1.probe_phase, "outage");
+    assert.equal(rl1.consecutive_failures, 2);
+    assert.equal(rl1.first_failure_at_ms, outageStart);
+    assert.equal(rl1.backoff_until_ms, NOW_MS + 6 * 60_000);
+
+    // Tick 2: consecutive 429 escalates backoff from 6m -> 18m even though consecutive_failures stayed 2.
+    const rl2 = await pollPlatformProbe(gh, {
+      prevState: {
+        ...outageState,
+        last_checked_at_ms: rl1.checked_at_ms,
+        backoff_until_ms: rl1.backoff_until_ms,
+        failure_class: rl1.failure_class,
+        probe_phase: rl1.probe_phase,
+        consecutive_failures: rl1.consecutive_failures,
+        first_failure_at_ms: rl1.first_failure_at_ms,
+      },
+      openProbeIncident: openInc,
+      nowMs: NOW_MS + 6 * 60_000,
+      fetchImpl: async () => new Response("rate limit", { status: 429 }),
+    });
+    assert.equal(rl2.backoff_until_ms, NOW_MS + 6 * 60_000 + 18 * 60_000);
+    assert.equal(rl2.consecutive_failures, 2);
+    assert.equal(rl2.probe_phase, "outage");
+
+    // Scenario A: outage -> 429 -> primary 503 with confirm OK stays partial_outage (consecutiveFailures=3) & preserves first_failure_at_ms.
+    const failAfter429 = await pollPlatformProbe(gh, {
+      prevState: {
+        ...outageState,
+        last_checked_at_ms: rl1.checked_at_ms,
+        backoff_until_ms: rl1.backoff_until_ms,
+        failure_class: rl1.failure_class,
+        probe_phase: rl1.probe_phase,
+        consecutive_failures: rl1.consecutive_failures,
+        first_failure_at_ms: rl1.first_failure_at_ms,
+      },
+      openProbeIncident: openInc,
+      budget: createSubrequestBudget(34),
+      retryDelayMs: 0,
+      nowMs: NOW_MS + 6 * 60_000,
+      fetchImpl: async (url) =>
+        new URL(url).hostname === "api.github.com"
+          ? new Response(null, {
+              status: 200,
+              headers: {
+                "content-type": "text/plain;charset=utf-8",
+                "strict-transport-security": "max-age=31536000",
+              },
+            })
+          : new Response("down", { status: 503 }),
+    });
+    assert.equal(failAfter429.status, "partial_outage");
+    assert.equal(failAfter429.consecutive_failures, 3);
+    assert.equal(failAfter429.first_failure_at_ms, outageStart);
+
+    // Scenario B: outage -> 429 -> 200 success (and legacy prevPhase="held" with openInc) keeps monitoring recovery hysteresis.
+    for (const testPhase of [rl1.probe_phase, "held" as const]) {
+      const rec = await pollPlatformProbe(gh, {
+        prevState: {
+          ...outageState,
+          probe_phase: testPhase,
+          failure_class: "rate_limited",
+        },
+        openProbeIncident: openInc,
+        nowMs: NOW_MS + 6 * 60_000,
+        fetchImpl: async () =>
+          new Response('{"keys":[{"kty":"RSA","kid":"1"}]}', {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+      });
+      assert.equal(rec.probe_phase, "recovering");
+      assert.equal(rec.incidents_authoritative, false);
+      assert.equal(rec.incidents.length, 1);
+      assert.equal(rec.incidents[0].status, "monitoring");
+    }
   });
 });

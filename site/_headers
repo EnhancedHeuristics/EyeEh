@@ -1,6 +1,7 @@
 # EyeEh Pure-Static Pages Security & RFC 9111 Caching Headers
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; script-src-attr 'none'; style-src 'self'; img-src 'self' https://data.eyeeh.ca; connect-src 'self' https://data.eyeeh.ca https://intake.eyeeh.ca https://cloudflareinsights.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+  Content-Security-Policy-Report-Only: require-trusted-types-for 'script'; trusted-types 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=()
@@ -91,11 +92,11 @@
 
 /assets/css/*
   ! Cache-Control
-  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000, stale-if-error=86400
+  Cache-Control: public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400
 
 /assets/js/*
   ! Cache-Control
-  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000, stale-if-error=86400
+  Cache-Control: public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400
 
 /assets/data/tle/*
   Content-Type: text/plain; charset=utf-8

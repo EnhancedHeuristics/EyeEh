@@ -668,7 +668,11 @@ describe("Canadian entity breaches & cyber advisories (Schema v4)", () => {
     assert.match(http503Res.status_detail, /RIPEstat telemetry HTTP 503/);
 
     const rlRes = await pollPlatformProbe(rogers, {
-      prevState: prevDegraded,
+      prevState: {
+        ...prevDegraded,
+        failure_class: "rate_limited",
+        backoff_until_ms: prevDegraded.last_checked_at_ms + 18 * 60_000,
+      },
       nowMs: NOW_MS,
       fetchImpl: async () =>
         new Response("Too Many Requests", { status: 429, headers: { "retry-after": "600" } }),

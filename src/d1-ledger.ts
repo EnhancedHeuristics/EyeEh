@@ -1988,6 +1988,8 @@ export async function upsertNetworkIspStates(
             OR network_isp_state.atlas_probes_disconnected IS NOT excluded.atlas_probes_disconnected
             OR network_isp_state.atlas_anchors IS NOT excluded.atlas_anchors
             OR network_isp_state.last_ripestat_at_ms IS NOT excluded.last_ripestat_at_ms
+            OR (excluded.last_ioda_at_ms IS NOT NULL AND excluded.last_ioda_at_ms - COALESCE(network_isp_state.last_ioda_at_ms, 0) >= 3600000)
+            OR (excluded.last_atlas_at_ms IS NOT NULL AND excluded.last_atlas_at_ms - COALESCE(network_isp_state.last_atlas_at_ms, 0) >= 3600000)
             OR network_isp_state.status IS NOT excluded.status
             OR network_isp_state.status_detail IS NOT excluded.status_detail`,
       )

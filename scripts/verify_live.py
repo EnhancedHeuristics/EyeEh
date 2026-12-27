@@ -11,6 +11,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlparse
 
 DEFAULT_SITE_ORIGIN = "https://eyeeh.ca"
 DEFAULT_DATA_ORIGIN = "https://data.eyeeh.ca"
@@ -51,6 +52,12 @@ def build_probe_matrix(
     data = data_origin.rstrip("/")
     pages = pages_origin.rstrip("/")
     intake = intake_origin.rstrip("/")
+    parsed_site = urlparse(site)
+    site_scheme = parsed_site.scheme or "https"
+    site_host = parsed_site.hostname or "eyeeh.ca"
+    www_host = site_host if site_host.startswith("www.") else f"www.{site_host}"
+    site_port = f":{parsed_site.port}" if parsed_site.port else ""
+    www_url = f"{site_scheme}://{www_host}{site_port}/"
     return [
         ProbeSpec(
             name="site_home",
@@ -72,6 +79,34 @@ def build_probe_matrix(
             url=f"{site}/network/",
             user_agent=DEFAULT_UA,
             expected="HTTP 200 HTML dedicated Canadian network health page with security headers and network.js",
+        ),
+        ProbeSpec(
+            name="atlas_page",
+            method="GET",
+            url=f"{site}/atlas/",
+            user_agent=DEFAULT_UA,
+            expected="HTTP 200 HTML Canadian Sovereign Infrastructure & Satellite Atlas with security headers and atlas.js",
+        ),
+        ProbeSpec(
+            name="atlas_json",
+            method="GET",
+            url=f"{site}/assets/data/atlas.json",
+            user_agent=DEFAULT_UA,
+            expected="HTTP 200 JSON Canadian sovereign infrastructure & satellite atlas dataset",
+        ),
+        ProbeSpec(
+            name="satellites_tle_json",
+            method="GET",
+            url=f"{site}/assets/data/satellites-tle.json",
+            user_agent=DEFAULT_UA,
+            expected="HTTP 200 JSON NORAD GP/TLE spacecraft catalog",
+        ),
+        ProbeSpec(
+            name="canadian_sovereign_tle",
+            method="GET",
+            url=f"{site}/assets/data/tle/canadian-sovereign.tle",
+            user_agent=DEFAULT_UA,
+            expected="HTTP 200 text/plain 3LE Canadian sovereign satellite bundle",
         ),
         ProbeSpec(
             name="sectors_hub_page",
@@ -286,7 +321,7 @@ def build_probe_matrix(
         ProbeSpec(
             name="www_redirect",
             method="GET",
-            url="https://www.eyeeh.ca/",
+            url=www_url,
             user_agent=DEFAULT_UA,
             expected=f"HTTP 301 Location starting with {site}/",
         ),
@@ -433,9 +468,13 @@ def _check_region_notice_response(
     for blocked_script in (
         b"eyeeh.js",
         b"breaches.js",
+        b"breach-report.js",
         b"network.js",
+        b"atlas.js",
         b"sector.js",
         b"builder.js",
+        b"knowledge.js",
+        b"intelligence.js",
     ):
         if blocked_script in raw:
             errs.append(f"unexpected dashboard script reference {blocked_script!r} in regional notice")
@@ -449,9 +488,11 @@ def _evaluate_probe(
     raw: bytes,
     site_origin: str,
     effective_geo: str = "ca",
+    data_origin: str = DEFAULT_DATA_ORIGIN,
 ) -> list[str]:
     errs: list[str] = []
     site = site_origin.rstrip("/")
+    data = data_origin.rstrip("/")
     is_non_ca = effective_geo == "non-ca"
 
     if (
@@ -460,6 +501,7 @@ def _evaluate_probe(
             "site_home",
             "breaches_page",
             "network_page",
+            "atlas_page",
             "sectors_hub_page",
             "sector_financial_page",
             "builder_page",
@@ -516,12 +558,15 @@ def _evaluate_probe(
         "intake_cors_preflight",
         "intake_mcp_init",
         "intake_unknown_path_shield",
+        "atlas_json",
+        "satellites_tle_json",
+        "canadian_sovereign_tle",
         "entities_index_json",
         "litigation_feed_json",
     }
     if is_non_ca and spec.name in non_ca_data_blocked_probes:
         if status != 403:
-            errs.append(f"expected HTTP 403 for non-CA data.eyeeh.ca request, got {status}")
+            errs.append(f"expected HTTP 403 for non-CA {spec.name} request, got {status}")
         return errs
 
     if spec.name == "site_home":
@@ -540,6 +585,40 @@ def _evaluate_probe(
         errs.extend(_check_html_security_headers(hdrs))
         if b"network.js" not in raw:
             errs.append("missing network.js script reference")
+    elif spec.name == "atlas_page":
+        if status != 200:
+            errs.append(f"expected HTTP 200, got {status}")
+        errs.extend(_check_html_security_headers(hdrs))
+        if b"atlas.js" not in raw:
+            errs.append("missing atlas.js script reference")
+    elif spec.name == "atlas_json":
+        if status != 200:
+            errs.append(f"expected HTTP 200, got {status}")
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except Exception as exc:
+            errs.append(f"invalid JSON: {exc}")
+        else:
+            if doc.get("schema_version") != 1 or not isinstance(doc.get("facilities"), list) or not doc["facilities"]:
+                errs.append("unexpected atlas.json schema")
+    elif spec.name == "satellites_tle_json":
+        if status != 200:
+            errs.append(f"expected HTTP 200, got {status}")
+        try:
+            doc = json.loads(raw.decode("utf-8"))
+        except Exception as exc:
+            errs.append(f"invalid JSON: {exc}")
+        else:
+            if doc.get("schema_version") != 1 or not isinstance(doc.get("spacecraft"), list) or not doc["spacecraft"]:
+                errs.append("unexpected satellites-tle.json schema")
+    elif spec.name == "canadian_sovereign_tle":
+        if status != 200:
+            errs.append(f"expected HTTP 200, got {status}")
+        if "text/plain" not in hdrs.get("content-type", "").lower():
+            errs.append(f"expected text/plain Content-Type, got {hdrs.get('content-type')!r}")
+        tle_text = raw.decode("utf-8", errors="replace")
+        if "\n1 " not in tle_text or "\n2 " not in tle_text:
+            errs.append("missing NORAD 2-line element records in canadian-sovereign.tle")
     elif spec.name in ("sectors_hub_page", "sector_financial_page"):
         if status != 200:
             errs.append(f"expected HTTP 200, got {status}")
@@ -777,12 +856,13 @@ def _evaluate_probe(
         if status != 200 or f"{site}/".encode("utf-8") not in raw:
             errs.append(f"expected HTTP 200 with {site}/, got {status}")
     elif spec.name == "discovery_llms_txt":
+        expected_status_url = f"{data}/v1/status.json"
         if (
             status != 200
-            or f"https://data.eyeeh.ca/v1/status.json".encode("utf-8") not in raw
+            or expected_status_url.encode("utf-8") not in raw
         ):
             errs.append(
-                f"expected HTTP 200 with data.eyeeh.ca/v1/status.json, got {status}"
+                f"expected HTTP 200 with {expected_status_url}, got {status}"
             )
     elif spec.name == "discovery_security_txt":
         if (
@@ -879,7 +959,13 @@ def run_probes(
                 spec.method, spec.url, spec.user_agent, timeout
             )
             errs = _evaluate_probe(
-                spec, status, hdrs, raw, site_origin, effective_geo=effective_geo
+                spec,
+                status,
+                hdrs,
+                raw,
+                site_origin,
+                effective_geo=effective_geo,
+                data_origin=data_origin,
             )
             ok = len(errs) == 0
             results.append(
