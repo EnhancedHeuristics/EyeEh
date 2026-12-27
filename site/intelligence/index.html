@@ -73,7 +73,7 @@
     </div>
   </header>
 
-  <main id="main-content" class="container main-content" tabindex="-1">
+  <main id="main-content" class="container main-content" tabindex="-1" data-entities-url="/assets/data/entities-index.json?v=314edda7" data-litigation-url="/assets/data/litigation-feed.json?v=8b16883c">
     <nav class="breadcrumb" aria-label="Breadcrumb">
       <ol>
         <li><a href="/">EyeEh</a></li>
@@ -135,8 +135,8 @@
         <h2>JavaScript Disabled / <span lang="fr">JavaScript d&eacute;sactiv&eacute;</span></h2>
         <p>Download the machine-readable JSON snapshots directly:</p>
         <ul>
-          <li><a href="/assets/data/entities-index.json">Canadian Entity Impact Index JSON</a></li>
-          <li><a href="/assets/data/litigation-feed.json">Canadian Cyber &amp; Privacy Litigation Feed JSON</a></li>
+          <li><a href="/assets/data/entities-index.json?v=314edda7">Canadian Entity Impact Index JSON</a></li>
+          <li><a href="/assets/data/litigation-feed.json?v=8b16883c">Canadian Cyber &amp; Privacy Litigation Feed JSON</a></li>
         </ul>
       </div>
     </noscript>
@@ -149,12 +149,15 @@
       <div class="footer-meta">
         <p><strong data-i18n="footer_updated">Intelligence snapshot:</strong> <time id="intel-updated">2026-12-25</time></p>
         <p class="footer-note">
-          <a href="/assets/data/entities-index.json">entities-index.json</a>
+          <a href="/assets/data/entities-index.json?v=314edda7">entities-index.json</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="/assets/data/litigation-feed.json">litigation-feed.json</a>
+          <a href="/assets/data/litigation-feed.json?v=8b16883c">litigation-feed.json</a>
         </p>
       </div>
       <div class="footer-disclosures">
+        <p id="footer-non-affiliation">
+          <strong>Non-affiliation:</strong> EyeEh is an independent status and Canadian intelligence aggregator operated by TitanHold and is not affiliated with, endorsed by, or sponsored by any listed entity, monitored vendor, court, or regulator. Trademarks belong to their respective owners.
+        </p>
         <p id="footer-privacy" data-i18n="footer_privacy"><strong>Privacy:</strong> This dashboard uses cookieless Cloudflare Web Analytics. Zero full-text court judgments are mirrored; all legal links direct to official sources or CanLII.</p>
         <p class="footer-links">
           <a href="/" data-i18n="nav_status">Status</a>
@@ -178,6 +181,8 @@
           <span>+1 (437) 332-1211 (<a href="https://t.me/TitanHoldCA" rel="noopener noreferrer">Telegram TitanHoldCA</a> / Signal)</span>
           <span aria-hidden="true">&middot;</span>
           <a href="https://github.com/TitanHold/EyeEh" rel="noopener noreferrer">GitHub Repository</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">Security Policy</a>
           <span aria-hidden="true">&middot;</span>
           <span>Apache-2.0 License &copy; 2026 Andrew Paolucci</span>
         </p>

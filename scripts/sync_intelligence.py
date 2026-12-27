@@ -31,14 +31,17 @@ import json
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -82,7 +85,7 @@ FORBIDDEN_TITLE_RE = re.compile(
     r"\b(?:" + "eng" + r"ineer\w*|ing[e\u00e9]nieur\w*|ing[e\u00e9]nierie\w*)",
     re.IGNORECASE,
 )
-HTML_TAG_RE = re.compile(r"<[^>]{0,400}>")
+HTML_TAG_RE = re.compile(r"<[^>]*>")
 CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 WS_RE = re.compile(r"\s+")
 CORP_SUFFIX_RE = re.compile(
@@ -244,7 +247,14 @@ def clean_text(raw: Any, max_len: int = 320) -> str:
     if raw is None:
         return ""
     s = str(raw)
-    s = html.unescape(HTML_TAG_RE.sub(" ", s))
+    # Unescape HTML before stripping tags (up to 2 passes for double-encoded payloads)
+    for _ in range(2):
+        unescaped = html.unescape(s)
+        if unescaped == s:
+            break
+        s = unescaped
+    s = HTML_TAG_RE.sub(" ", s)
+    s = s.replace("<", " ").replace(">", " ")
     s = CTRL_RE.sub(" ", s)
     s = WS_RE.sub(" ", s).strip()
     s = sanitize_hygiene(s)
@@ -258,6 +268,156 @@ SHORT_OR_OCTAL_IPV4_RE = re.compile(
     re.IGNORECASE,
 )
 DISALLOWED_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".home.arpa")
+MULTI_LABEL_TLDS = frozenset(
+    {
+        "gc.ca",
+        "gov.ca",
+        "ab.ca",
+        "bc.ca",
+        "mb.ca",
+        "nb.ca",
+        "nf.ca",
+        "nl.ca",
+        "ns.ca",
+        "nt.ca",
+        "nu.ca",
+        "on.ca",
+        "pe.ca",
+        "qc.ca",
+        "sk.ca",
+        "yk.ca",
+        "co.uk",
+        "org.uk",
+        "ac.uk",
+        "gov.uk",
+        "com.au",
+        "net.au",
+        "org.au",
+        "gov.au",
+        "co.nz",
+        "co.jp",
+        "ne.jp",
+        "or.jp",
+        "com.br",
+        "com.mx",
+        "com.cn",
+        "co.in",
+    }
+)
+OPEN_CANADA_ALLOWED_HOSTS = frozenset({"open.canada.ca", ".canada.ca", ".gc.ca"})
+DONNEES_QC_ALLOWED_HOSTS = frozenset(
+    {"www.donneesquebec.ca", "donneesquebec.ca", ".donneesquebec.ca", ".gouv.qc.ca"}
+)
+LEGAL_LINK_ALLOWED_HOSTS = frozenset(
+    {
+        "canlii.org",
+        ".canlii.org",
+        ".gc.ca",
+        ".canada.ca",
+        ".ontariocourts.ca",
+        ".ipc.on.ca",
+        ".oipc.bc.ca",
+        ".oipc.ab.ca",
+        ".scc-csc.ca",
+        ".parl.ca",
+        ".gouv.qc.ca",
+    }
+)
+
+
+def redact_url(raw: Any) -> str:
+    """Strips URL credentials and query strings before logging or raising errors."""
+    text = str(raw or "").strip()
+    if not text:
+        return "<empty-url>"
+    try:
+        parsed = urllib.parse.urlparse(text)
+    except ValueError:
+        return "<invalid-url>"
+    host = (parsed.hostname or "").lower()
+    netloc = host
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    if port is not None and port not in (80, 443):
+        netloc = f"{host}:{port}"
+    query = "<redacted>" if parsed.query else ""
+    return urllib.parse.urlunparse((parsed.scheme, netloc, parsed.path, "", query, ""))
+
+
+def _host_matches_allowlist(
+    hostname: str,
+    allowed_hosts: frozenset[str] | set[str] | tuple[str, ...] | None,
+) -> bool:
+    if allowed_hosts is None:
+        return True
+    h = hostname.lower().strip()
+    if not h:
+        return False
+    for raw_pat in allowed_hosts:
+        pat = str(raw_pat).lower().strip()
+        if not pat:
+            continue
+        if pat.startswith("."):
+            if h.endswith(pat) and len(h) > len(pat):
+                return True
+        elif h == pat:
+            return True
+    return False
+
+
+def _resolve_and_verify_global_ips(hostname: str) -> None:
+    """Resolves DNS for hostname and verifies every returned IP is globally routable."""
+    try:
+        infos = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ValueError(f"DNS resolution failed for host {hostname!r}") from exc
+    if not infos:
+        raise ValueError(f"DNS resolution returned no addresses for host {hostname!r}")
+    for info in infos:
+        sockaddr = info[4]
+        raw_ip = str(sockaddr[0]).split("%", 1)[0]
+        try:
+            ip = ipaddress.ip_address(raw_ip)
+        except ValueError as exc:
+            raise ValueError(f"Invalid resolved IP for host {hostname!r}") from exc
+        if (
+            not ip.is_global
+            or ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            raise ValueError(f"Rejected non-global resolved IP for host {hostname!r}")
+
+
+def _atomic_write_text_lf(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="\n",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(text)
+            handle.flush()
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
 
 
 def validate_https_url(raw: Any) -> str | None:
@@ -320,6 +480,20 @@ def normalize_domain(raw: Any) -> str | None:
     return s
 
 
+def extract_registrable_domain(raw: Any) -> str | None:
+    """Extracts the registrable eTLD+1 domain (handling .gc.ca and common multi-label TLDs)."""
+    host = normalize_domain(raw)
+    if not host:
+        return None
+    labels = host.split(".")
+    if len(labels) <= 2:
+        return host
+    last_two = f"{labels[-2]}.{labels[-1]}"
+    if last_two in MULTI_LABEL_TLDS:
+        return ".".join(labels[-3:]) if len(labels) >= 3 else host
+    return last_two
+
+
 def parse_date_iso(raw: Any, fallback: str) -> str:
     if not raw:
         return fallback
@@ -338,32 +512,63 @@ def parse_date_iso(raw: Any, fallback: str) -> str:
 
 
 class _SafeHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Enforces HTTPS port-443 validation and bounded hops on every HTTP redirect."""
+    """Enforces HTTPS port-443, host allowlist, optional DNS global-IP, and hop caps on redirects."""
 
-    def __init__(self, max_redirects: int = MAX_HTTP_REDIRECTS) -> None:
+    def __init__(
+        self,
+        max_redirects: int = MAX_HTTP_REDIRECTS,
+        allowed_hosts: frozenset[str] | set[str] | tuple[str, ...] | None = None,
+        verify_dns: bool = False,
+    ) -> None:
         super().__init__()
         self.max_redirects = max(0, int(max_redirects))
+        self.allowed_hosts = allowed_hosts
+        self.verify_dns = bool(verify_dns)
 
     def redirect_request(self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> urllib.request.Request:
         hops = int(getattr(req, "_eyeeh_redirect_hops", 0)) + 1
         if hops > self.max_redirects:
-            raise ValueError(f"Exceeded max redirects ({self.max_redirects}) for {req.full_url!r}")
+            raise ValueError(f"Exceeded max redirects ({self.max_redirects}) for {redact_url(req.full_url)!r}")
         resolved = urllib.parse.urljoin(req.full_url, newurl)
         safe_target = validate_https_url(resolved)
         if not safe_target:
-            raise ValueError(f"Rejected unsafe redirect target: {resolved!r}")
+            raise ValueError(f"Rejected unsafe redirect target: {redact_url(resolved)!r}")
+        target_host = (urllib.parse.urlparse(safe_target).hostname or "").lower()
+        if self.allowed_hosts is not None:
+            if not _host_matches_allowlist(target_host, self.allowed_hosts):
+                raise ValueError(
+                    f"Rejected redirect to host outside allowlist: {target_host!r}"
+                )
+        else:
+            origin_host = (urllib.parse.urlparse(req.full_url).hostname or "").lower()
+            if origin_host and extract_registrable_domain(target_host) != extract_registrable_domain(origin_host):
+                raise ValueError(
+                    f"Rejected cross-domain redirect from {origin_host!r} to {target_host!r}"
+                )
+        if self.verify_dns:
+            _resolve_and_verify_global_ips(target_host)
         next_req = super().redirect_request(req, fp, code, msg, headers, safe_target)
         if next_req is None:
-            raise ValueError(f"Unable to construct redirect request for {safe_target!r}")
+            raise ValueError(f"Unable to construct redirect request for {redact_url(safe_target)!r}")
         setattr(next_req, "_eyeeh_redirect_hops", hops)
         return next_req
 
 
-def _build_safe_https_opener(max_redirects: int = MAX_HTTP_REDIRECTS) -> urllib.request.OpenerDirector:
+def _build_safe_https_opener(
+    max_redirects: int = MAX_HTTP_REDIRECTS,
+    allowed_hosts: frozenset[str] | set[str] | tuple[str, ...] | None = None,
+    verify_dns: bool = False,
+) -> urllib.request.OpenerDirector:
     """Builds an HTTPS-only opener (no HTTP, file://, or FTP handlers) with safe redirects."""
     opener = urllib.request.OpenerDirector()
     opener.add_handler(urllib.request.HTTPSHandler())
-    opener.add_handler(_SafeHttpsRedirectHandler(max_redirects=max_redirects))
+    opener.add_handler(
+        _SafeHttpsRedirectHandler(
+            max_redirects=max_redirects,
+            allowed_hosts=allowed_hosts,
+            verify_dns=verify_dns,
+        )
+    )
     opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
     opener.add_handler(urllib.request.HTTPErrorProcessor())
     return opener
@@ -374,17 +579,29 @@ def http_get_bytes(
     max_bytes: int = MAX_FEED_BYTES,
     timeout: int = HTTP_TIMEOUT,
     max_redirects: int = MAX_HTTP_REDIRECTS,
+    allowed_hosts: frozenset[str] | set[str] | tuple[str, ...] | None = None,
+    accept: str = "*/*",
+    verify_dns: bool = True,
 ) -> tuple[int, bytes]:
     safe_url = validate_https_url(url)
     if not safe_url:
-        raise ValueError(f"Rejected unsafe URL: {url!r}")
-    req = urllib.request.Request(safe_url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
-    opener = _build_safe_https_opener(max_redirects=max_redirects)
+        raise ValueError(f"Rejected unsafe URL: {redact_url(url)!r}")
+    host = (urllib.parse.urlparse(safe_url).hostname or "").lower()
+    if allowed_hosts is not None and not _host_matches_allowlist(host, allowed_hosts):
+        raise ValueError(f"Rejected URL host outside allowlist: {host!r}")
+    if verify_dns:
+        _resolve_and_verify_global_ips(host)
+    req = urllib.request.Request(safe_url, headers={"User-Agent": USER_AGENT, "Accept": accept})
+    opener = _build_safe_https_opener(
+        max_redirects=max_redirects,
+        allowed_hosts=allowed_hosts,
+        verify_dns=verify_dns,
+    )
     try:
         with opener.open(req, timeout=timeout) as resp:
             data = resp.read(max_bytes + 1)
             if len(data) > max_bytes:
-                raise ValueError(f"Response exceeded {max_bytes} bytes from {safe_url}")
+                raise ValueError(f"Response exceeded {max_bytes} bytes from {redact_url(safe_url)}")
             return int(resp.status), data
     except urllib.error.HTTPError as exc:
         return int(exc.code), b""
@@ -456,7 +673,25 @@ def parse_rss_or_atom_xml(xml_bytes: bytes, source: dict[str, Any], synced_at: s
         if require_topic and not topics:
             continue
 
-        safe_link = validate_https_url(link) or validate_https_url(source.get("url"))
+        safe_source_url = validate_https_url(source.get("url"))
+        source_host = (urllib.parse.urlparse(safe_source_url).hostname or "").lower() if safe_source_url else ""
+        link_allowlist: set[str] = set(LEGAL_LINK_ALLOWED_HOSTS)
+        if source_host:
+            link_allowlist.add(source_host)
+            root_dom = extract_registrable_domain(source_host)
+            if root_dom:
+                link_allowlist.add(root_dom)
+                link_allowlist.add(f".{root_dom}")
+        for ah in source.get("allowed_hosts") or []:
+            if isinstance(ah, str) and ah.strip():
+                link_allowlist.add(ah.strip().lower())
+
+        candidate_link = validate_https_url(link)
+        if candidate_link:
+            cand_host = (urllib.parse.urlparse(candidate_link).hostname or "").lower()
+            if not _host_matches_allowlist(cand_host, link_allowlist):
+                candidate_link = None
+        safe_link = candidate_link or safe_source_url
         if not safe_link:
             continue
         citation = extract_citation(title, summary)
@@ -555,7 +790,7 @@ def parse_boc_rpaa_json(raw_json: str, sector_slug: str, jurisdiction: str, veri
             if not norm:
                 continue
             aliases = sorted({a for a in (trade, en_legal, fr_legal) if a and a != name})
-            domain = normalize_domain(item.get("website") or item.get("url"))
+            domain = extract_registrable_domain(item.get("website") or item.get("url"))
             reg_id = clean_text(item.get("cif_id") or item.get("registration_number") or "", 40) or None
             out.append(
                 {
@@ -984,7 +1219,7 @@ class EntityIndex:
 
     def upsert(self, candidate: dict[str, Any]) -> str:
         norm = normalize_name(candidate["canonical_name"])
-        domain = normalize_domain(candidate.get("primary_domain"))
+        domain = extract_registrable_domain(candidate.get("primary_domain"))
         target_id = None
         if domain and domain in self.by_domain:
             target_id = self.by_domain[domain]
@@ -1069,22 +1304,30 @@ class EntityIndex:
 
     def match_text(self, text: str, domain: str | None = None) -> list[str]:
         matched: list[str] = []
-        norm_dom = normalize_domain(domain)
+        norm_dom = extract_registrable_domain(domain)
         if norm_dom and norm_dom in self.by_domain:
             matched.append(self.by_domain[norm_dom])
         low = text.lower()
+        norm_corpus = f" {normalize_name(text)} "
         for eid, rec in self.by_id.items():
             if eid in matched:
                 continue
             dom = rec.get("primary_domain")
-            if dom and len(dom) >= 6 and dom in low:
+            if dom and len(dom) >= 6 and re.search(rf"(?<![a-z0-9-]){re.escape(dom)}(?![a-z0-9-])", low):
                 matched.append(eid)
                 continue
-            for label in [rec["canonical_name"]]:
-                nlabel = normalize_name(label)
-                if len(nlabel) < 6 or nlabel in STOPWORD_ALIASES:
+            labels = [rec["canonical_name"], rec.get("legal_name") or "", *(rec.get("aliases") or [])]
+            seen_norms: set[str] = set()
+            for label in labels:
+                if not isinstance(label, str) or not label.strip():
                     continue
-                if re.search(rf"(?<![a-z0-9]){re.escape(label.lower())}(?![a-z0-9])", low):
+                nlabel = normalize_name(label)
+                if not nlabel or nlabel in seen_norms or len(nlabel) < 6 or nlabel in STOPWORD_ALIASES:
+                    continue
+                seen_norms.add(nlabel)
+                if f" {nlabel} " in norm_corpus or re.search(
+                    rf"(?<![a-z0-9]){re.escape(label.lower().strip())}(?![a-z0-9])", low
+                ):
                     matched.append(eid)
                     break
         return sorted(matched)[:8]
@@ -1121,7 +1364,7 @@ def seed_local_entities(idx: EntityIndex, synced_at: str) -> None:
         tags = svc.get("sector_tags") or []
         sector = SECTOR_FROM_TAG.get(tags[0], "saas-digital-commerce") if tags else "saas-digital-commerce"
         hosts = ((svc.get("network") or {}).get("service_hosts")) or []
-        domain = normalize_domain(hosts[0]) if hosts else None
+        domain = extract_registrable_domain(hosts[0]) if hosts else None
         asns = [a.get("asn") for a in ((svc.get("network") or {}).get("asns") or []) if isinstance(a.get("asn"), int)]
         idx.upsert(
             {
@@ -1200,9 +1443,10 @@ def discover_ckan_datastore_resource_id(
     search_url: str,
     resource_match: str = "",
     exclude_word: str = "nothing",
+    allowed_hosts: frozenset[str] | set[str] | tuple[str, ...] | None = OPEN_CANADA_ALLOWED_HOSTS,
 ) -> str | None:
     """Dynamically discovers an active Open Canada CKAN datastore resource_id at runtime."""
-    status, body = http_get_bytes(search_url, max_bytes=262_144)
+    status, body = http_get_bytes(search_url, max_bytes=262_144, allowed_hosts=allowed_hosts)
     if status != 200:
         return None
     doc = json.loads(body.decode("utf-8", errors="replace"))
@@ -1222,8 +1466,12 @@ def discover_ckan_datastore_resource_id(
     return None
 
 
-def discover_ckan_json_url(search_url: str, base_origin: str = "https://www.donneesquebec.ca") -> str | None:
-    status, body = http_get_bytes(search_url, max_bytes=262_144)
+def discover_ckan_json_url(
+    search_url: str,
+    base_origin: str = "https://www.donneesquebec.ca",
+    allowed_hosts: frozenset[str] | set[str] | tuple[str, ...] | None = DONNEES_QC_ALLOWED_HOSTS,
+) -> str | None:
+    status, body = http_get_bytes(search_url, max_bytes=262_144, allowed_hosts=allowed_hosts)
     if status != 200:
         return None
     doc = json.loads(body.decode("utf-8", errors="replace"))
@@ -1236,7 +1484,9 @@ def discover_ckan_json_url(search_url: str, base_origin: str = "https://www.donn
                 rurl = urllib.parse.urljoin(base_origin, rurl)
             safe = validate_https_url(rurl)
             if safe:
-                return safe
+                host = (urllib.parse.urlparse(safe).hostname or "").lower()
+                if _host_matches_allowlist(host, allowed_hosts):
+                    return safe
     return None
 
 
@@ -1246,14 +1496,24 @@ def enrich_open_canada_contracts(idx: EntityIndex, search_url: str, limit: int =
     Note: Intentionally omits `q=` on datastore_search because Open Canada returns 409 CONFLICT
     for full-text search on the Contracts table.
     """
-    rid = discover_ckan_datastore_resource_id(search_url, resource_match="contracts", exclude_word="nothing")
+    rid = discover_ckan_datastore_resource_id(
+        search_url,
+        resource_match="contracts",
+        exclude_word="nothing",
+        allowed_hosts=OPEN_CANADA_ALLOWED_HOSTS,
+    )
     if not rid:
         return 0, 0
     ds_url = (
         "https://open.canada.ca/data/api/3/action/datastore_search?"
         + urllib.parse.urlencode({"resource_id": rid, "limit": str(max(1, min(limit, 250)))})
     )
-    st, raw = http_get_bytes(ds_url, max_bytes=MAX_FEED_BYTES, timeout=20)
+    st, raw = http_get_bytes(
+        ds_url,
+        max_bytes=MAX_FEED_BYTES,
+        timeout=20,
+        allowed_hosts=OPEN_CANADA_ALLOWED_HOSTS,
+    )
     if st != 200:
         return 0, 0
     doc = json.loads(raw.decode("utf-8", errors="replace"))
@@ -1272,8 +1532,12 @@ def enrich_open_canada_contracts(idx: EntityIndex, search_url: str, limit: int =
     return len(records), matched
 
 
-def discover_ckan_csv_url(search_url: str, resource_match: str) -> str | None:
-    status, body = http_get_bytes(search_url, max_bytes=262_144)
+def discover_ckan_csv_url(
+    search_url: str,
+    resource_match: str,
+    allowed_hosts: frozenset[str] | set[str] | tuple[str, ...] | None = OPEN_CANADA_ALLOWED_HOSTS,
+) -> str | None:
+    status, body = http_get_bytes(search_url, max_bytes=262_144, allowed_hosts=allowed_hosts)
     if status != 200:
         return None
     doc = json.loads(body.decode("utf-8", errors="replace"))
@@ -1283,126 +1547,362 @@ def discover_ckan_csv_url(search_url: str, resource_match: str) -> str | None:
             if resource_match in rurl:
                 if rurl.startswith("/"):
                     rurl = urllib.parse.urljoin("https://open.canada.ca", rurl)
-                return validate_https_url(rurl)
+                safe = validate_https_url(rurl)
+                if safe:
+                    host = (urllib.parse.urlparse(safe).hostname or "").lower()
+                    if _host_matches_allowlist(host, allowed_hosts):
+                        return safe
     return None
 
 
-def ingest_eyeeh_breaches(idx: EntityIndex, breaches_url: str, incidents_url: str, synced_at: str) -> int:
+def _ingest_breach_items(
+    idx: EntityIndex,
+    items: list[dict[str, Any]],
+    synced_at: str,
+) -> int:
     count = 0
-    try:
-        st, body = http_get_bytes(breaches_url, max_bytes=MAX_FEED_BYTES)
-        if st == 200:
-            doc = json.loads(body.decode("utf-8", errors="replace"))
-            for item in (doc.get("items") or doc.get("breaches") or []):
-                ent_name = clean_text(item.get("entity_name") or "", 140)
-                dom = normalize_domain(item.get("domain"))
-                is_ca = bool(item.get("is_canadian"))
-                ver = str(item.get("verification") or "suspected")
-                if not ent_name or ent_name.lower() in GENERIC_ENTITY_NAMES:
-                    continue
-                if ver in ("exploited_cve", "cyber_advisory"):
-                    continue
-                matched = idx.match_text(f"{ent_name} {item.get('title', '')}", dom)
-                if not matched and is_ca:
-                    eid = idx.upsert(
-                        {
-                            "entity_id": slugify_id("ent", f"breach|{dom or ent_name}"),
-                            "canonical_name": ent_name,
-                            "legal_name": ent_name,
-                            "aliases": [],
-                            "entity_type": "breach_impacted",
-                            "sector_slug": "other",
-                            "jurisdiction": "CA",
-                            "jurisdictions": ["CA"],
-                            "primary_domain": dom,
-                            "asns": [],
-                            "registry_source": str(item.get("source") or "eyeeh_breaches"),
-                            "registry_id": None,
-                            "standing": "active",
-                            "verification_url": validate_https_url(item.get("reference_url")),
-                            "first_seen_at": synced_at,
-                            "updated_at": synced_at,
-                        }
-                    )
-                    matched = [eid]
-                imp_type = (
-                    "ransomware_claim"
-                    if ver == "ransomware_claim"
-                    else "regulator_notice"
-                    if ver == "regulator_notice"
-                    else "breach"
-                )
-                for eid in matched:
-                    idx.add_impact(
-                        {
-                            "impact_id": slugify_id("imp", f"{eid}|{item.get('breach_id')}"),
-                            "entity_id": eid,
-                            "impact_type": imp_type,
-                            "external_ref_id": clean_text(item.get("breach_id") or "", 80),
-                            "source": clean_text(item.get("source") or "", 40),
-                            "title": clean_text(item.get("title") or ent_name, 160),
-                            "severity": clean_text(item.get("severity") or "medium", 20),
-                            "verification": clean_text(ver, 40),
-                            "occurred_at": parse_date_iso(item.get("breach_date") or item.get("reported_at"), synced_at[:10]),
-                            "reference_url": validate_https_url(item.get("reference_url")),
-                            "updated_at": synced_at,
-                        }
-                    )
-                    count += 1
-    except Exception:
-        pass
-
-    try:
-        st, body = http_get_bytes(incidents_url, max_bytes=MAX_FEED_BYTES)
-        if st == 200:
-            doc = json.loads(body.decode("utf-8", errors="replace"))
-            for inc in doc.get("incidents") or []:
-                slug = str(inc.get("slug") or "")
-                eid = idx.by_norm.get(normalize_name(slug)) or slugify_id("ent", f"svc|{slug}")
-                if eid not in idx.by_id:
-                    continue
-                idx.add_impact(
-                    {
-                        "impact_id": slugify_id("imp", f"{eid}|{inc.get('incident_id')}"),
-                        "entity_id": eid,
-                        "impact_type": "service_advisory",
-                        "external_ref_id": clean_text(inc.get("incident_id") or "", 80),
-                        "source": clean_text(inc.get("source") or "service_monitor", 40),
-                        "title": clean_text(inc.get("title") or slug, 160),
-                        "severity": clean_text(inc.get("impact") or "degraded", 24),
-                        "verification": clean_text(inc.get("status") or "resolved", 24),
-                        "occurred_at": parse_date_iso(inc.get("started_at"), synced_at[:10]),
-                        "reference_url": validate_https_url(inc.get("vendor_url")),
-                        "updated_at": synced_at,
-                    }
-                )
-                count += 1
-    except Exception:
-        pass
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        ent_name = clean_text(item.get("entity_name") or "", 140)
+        dom = extract_registrable_domain(item.get("domain"))
+        is_ca = bool(item.get("is_canadian"))
+        ver = str(item.get("verification") or "suspected")
+        if not ent_name or ent_name.lower() in GENERIC_ENTITY_NAMES:
+            continue
+        if ver in ("exploited_cve", "cyber_advisory"):
+            continue
+        matched = idx.match_text(f"{ent_name} {item.get('title', '')}", dom)
+        if not matched and is_ca:
+            eid = idx.upsert(
+                {
+                    "entity_id": slugify_id("ent", f"breach|{dom or ent_name}"),
+                    "canonical_name": ent_name,
+                    "legal_name": ent_name,
+                    "aliases": [],
+                    "entity_type": "breach_impacted",
+                    "sector_slug": "other",
+                    "jurisdiction": "CA",
+                    "jurisdictions": ["CA"],
+                    "primary_domain": dom,
+                    "asns": [],
+                    "registry_source": str(item.get("source") or "eyeeh_breaches"),
+                    "registry_id": None,
+                    "standing": "active",
+                    "verification_url": validate_https_url(item.get("reference_url")),
+                    "first_seen_at": synced_at,
+                    "updated_at": synced_at,
+                }
+            )
+            matched = [eid]
+        imp_type = (
+            "ransomware_claim"
+            if ver == "ransomware_claim"
+            else "regulator_notice"
+            if ver == "regulator_notice"
+            else "breach"
+        )
+        for eid in matched:
+            idx.add_impact(
+                {
+                    "impact_id": slugify_id("imp", f"{eid}|{item.get('breach_id')}"),
+                    "entity_id": eid,
+                    "impact_type": imp_type,
+                    "external_ref_id": clean_text(item.get("breach_id") or "", 80),
+                    "source": clean_text(item.get("source") or "", 40),
+                    "title": clean_text(item.get("title") or ent_name, 160),
+                    "severity": clean_text(item.get("severity") or "medium", 20),
+                    "verification": clean_text(ver, 40),
+                    "occurred_at": parse_date_iso(item.get("breach_date") or item.get("reported_at"), synced_at[:10]),
+                    "reference_url": validate_https_url(item.get("reference_url")),
+                    "updated_at": synced_at,
+                }
+            )
+            count += 1
     return count
 
 
+def _ingest_incident_items(
+    idx: EntityIndex,
+    incidents: list[dict[str, Any]],
+    synced_at: str,
+) -> int:
+    count = 0
+    for inc in incidents:
+        if not isinstance(inc, dict):
+            continue
+        slug = str(inc.get("slug") or "")
+        eid = idx.by_norm.get(normalize_name(slug)) or slugify_id("ent", f"svc|{slug}")
+        if eid not in idx.by_id:
+            continue
+        idx.add_impact(
+            {
+                "impact_id": slugify_id("imp", f"{eid}|{inc.get('incident_id')}"),
+                "entity_id": eid,
+                "impact_type": "service_advisory",
+                "external_ref_id": clean_text(inc.get("incident_id") or "", 80),
+                "source": clean_text(inc.get("source") or "service_monitor", 40),
+                "title": clean_text(inc.get("title") or slug, 160),
+                "severity": clean_text(inc.get("impact") or "degraded", 24),
+                "verification": clean_text(inc.get("status") or "resolved", 24),
+                "occurred_at": parse_date_iso(inc.get("started_at"), synced_at[:10]),
+                "reference_url": validate_https_url(inc.get("vendor_url")),
+                "updated_at": synced_at,
+            }
+        )
+        count += 1
+    return count
+
+
+def _parse_cf_d1_query_rows(stdout: str) -> list[dict[str, Any]]:
+    arr_idx = stdout.find("[")
+    obj_idx = stdout.find("{")
+    start_idx = arr_idx if (arr_idx >= 0 and (obj_idx < 0 or arr_idx < obj_idx)) else obj_idx
+    if start_idx < 0:
+        return []
+    parsed = json.loads(stdout[start_idx:])
+    if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
+        if isinstance(parsed[0].get("results"), list):
+            return [r for r in parsed[0]["results"] if isinstance(r, dict)]
+        return [r for r in parsed if isinstance(r, dict)]
+    if isinstance(parsed, dict):
+        res = parsed.get("result")
+        if isinstance(res, list) and res and isinstance(res[0], dict) and isinstance(res[0].get("results"), list):
+            return [r for r in res[0]["results"] if isinstance(r, dict)]
+        if isinstance(parsed.get("results"), list):
+            return [r for r in parsed["results"] if isinstance(r, dict)]
+    return []
+
+
+def _fetch_eyeeh_live_from_d1() -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+    """Optional D1 fallback reading breaches & incidents directly from EYEEH_DB when data.eyeeh.ca returns 403."""
+    db_id = (os.environ.get("EYEEH_D1_DATABASE_ID") or os.environ.get("D1_DATABASE_ID") or "").strip()
+    has_token = bool(os.environ.get("CLOUDFLARE_API_TOKEN", "").strip())
+    if not db_id and not has_token:
+        return None
+    try:
+        cf_bin = _resolve_cf_bin()
+    except RuntimeError:
+        return None
+    try:
+        if not db_id:
+            out = subprocess.check_output([cf_bin, "d1", "list", "-q"], text=True)
+            arr_idx = out.find("[")
+            obj_idx = out.find("{")
+            start_idx = arr_idx if (arr_idx >= 0 and (obj_idx < 0 or arr_idx < obj_idx)) else obj_idx
+            if start_idx < 0:
+                return None
+            parsed = json.loads(out[start_idx:])
+            items = parsed if isinstance(parsed, list) else parsed.get("result", [])
+            match = next((d for d in items if isinstance(d, dict) and d.get("name") == "eyeeh-db"), None)
+            if not match or not match.get("uuid"):
+                return None
+            db_id = str(match["uuid"])
+
+        breaches_sql = (
+            "SELECT breach_id, source, entity_name, domain, title, summary, breach_date, "
+            "reported_at_ms, severity, verification, is_canadian, reference_url "
+            "FROM breaches ORDER BY reported_at_ms DESC LIMIT 200;"
+        )
+        incidents_sql = (
+            "SELECT incident_id, slug, title, impact, status, source, vendor_url, started_at_ms "
+            "FROM incidents ORDER BY updated_at_ms DESC LIMIT 100;"
+        )
+        p_b = subprocess.run(
+            [cf_bin, "d1", "query", db_id, "-q", "--sql", breaches_sql],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        p_i = subprocess.run(
+            [cf_bin, "d1", "query", db_id, "-q", "--sql", incidents_sql],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if p_b.returncode != 0 and p_i.returncode != 0:
+            return None
+        b_rows = _parse_cf_d1_query_rows(p_b.stdout) if p_b.returncode == 0 else []
+        i_rows = _parse_cf_d1_query_rows(p_i.stdout) if p_i.returncode == 0 else []
+        for row in b_rows:
+            if "reported_at" not in row and isinstance(row.get("reported_at_ms"), (int, float)):
+                row["reported_at"] = dt.datetime.fromtimestamp(
+                    float(row["reported_at_ms"]) / 1000.0, tz=dt.timezone.utc
+                ).strftime("%Y-%m-%d")
+        for row in i_rows:
+            if "started_at" not in row and isinstance(row.get("started_at_ms"), (int, float)):
+                row["started_at"] = dt.datetime.fromtimestamp(
+                    float(row["started_at_ms"]) / 1000.0, tz=dt.timezone.utc
+                ).strftime("%Y-%m-%d")
+        return b_rows, i_rows
+    except Exception:
+        return None
+
+
+def _restore_prior_breach_impacts(
+    idx: EntityIndex,
+    prior_entities_doc: dict[str, Any] | None,
+    synced_at: str,
+) -> int:
+    """Preserves prior snapshot breach/advisory impacts when live data.eyeeh.ca is geo-blocked (HTTP 403)."""
+    if not isinstance(prior_entities_doc, dict):
+        return 0
+    restored = 0
+    for ent in prior_entities_doc.get("entities") or []:
+        if not isinstance(ent, dict):
+            continue
+        impacts = [
+            imp
+            for imp in (ent.get("impacts") or [])
+            if isinstance(imp, dict)
+            and imp.get("type") in ("breach", "ransomware_claim", "regulator_notice", "service_advisory")
+        ]
+        if not impacts:
+            continue
+        eid = ent.get("id")
+        if eid not in idx.by_id:
+            eid = idx.upsert(
+                {
+                    "entity_id": str(ent.get("id") or slugify_id("ent", f"prior|{ent.get('name', '')}")),
+                    "canonical_name": str(ent.get("name") or ""),
+                    "legal_name": str(ent.get("legal_name") or ent.get("name") or ""),
+                    "aliases": [],
+                    "entity_type": str(ent.get("type") or "breach_impacted"),
+                    "sector_slug": str(ent.get("sector") or "other"),
+                    "jurisdiction": str(ent.get("jurisdiction") or "CA"),
+                    "jurisdictions": list(ent.get("jurisdictions") or [ent.get("jurisdiction") or "CA"]),
+                    "primary_domain": ent.get("domain"),
+                    "asns": list(ent.get("asns") or []),
+                    "registry_source": str(ent.get("registry_source") or "eyeeh_breaches"),
+                    "registry_id": ent.get("registry_id"),
+                    "standing": str(ent.get("standing") or "active"),
+                    "verification_url": ent.get("verification_url"),
+                    "first_seen_at": synced_at,
+                    "updated_at": synced_at,
+                }
+            )
+        for imp in impacts:
+            imp_id = str(imp.get("id") or slugify_id("imp", f"{eid}|{imp.get('title', '')}"))
+            idx.add_impact(
+                {
+                    "impact_id": imp_id,
+                    "entity_id": eid,
+                    "impact_type": str(imp.get("type") or "breach"),
+                    "external_ref_id": imp_id,
+                    "source": clean_text(imp.get("source") or "eyeeh_breaches", 40),
+                    "title": clean_text(imp.get("title") or ent.get("name") or "", 160),
+                    "severity": clean_text(imp.get("severity") or "medium", 20),
+                    "verification": clean_text(imp.get("verification") or "confirmed", 40),
+                    "occurred_at": parse_date_iso(imp.get("occurred_at"), synced_at[:10]),
+                    "reference_url": validate_https_url(imp.get("url")),
+                    "updated_at": synced_at,
+                }
+            )
+            restored += 1
+    return restored
+
+
+def ingest_eyeeh_breaches(
+    idx: EntityIndex,
+    breaches_url: str,
+    incidents_url: str,
+    synced_at: str,
+    prior_entities_doc: dict[str, Any] | None = None,
+) -> tuple[int, int, list[dict[str, Any]]]:
+    """Ingests live EyeEh breaches/incidents with D1 EYEEH_DB and prior-snapshot fallback on 403/error."""
+    count = 0
+    breach_items: list[dict[str, Any]] = []
+    breach_status = 0
+    incident_status = 0
+    b_host = (urllib.parse.urlparse(breaches_url).hostname or "").lower()
+    i_host = (urllib.parse.urlparse(incidents_url).hostname or "").lower()
+    allowed = frozenset({h for h in (b_host, i_host) if h})
+
+    try:
+        st, body = http_get_bytes(breaches_url, max_bytes=MAX_FEED_BYTES, allowed_hosts=allowed)
+        breach_status = st
+        if st == 200:
+            doc = json.loads(body.decode("utf-8", errors="replace"))
+            raw_items = doc.get("items") or doc.get("breaches") or []
+            if isinstance(raw_items, list):
+                breach_items = [x for x in raw_items if isinstance(x, dict)]
+            count += _ingest_breach_items(idx, breach_items, synced_at)
+    except Exception:
+        breach_status = 0
+
+    try:
+        st, body = http_get_bytes(incidents_url, max_bytes=MAX_FEED_BYTES, allowed_hosts=allowed)
+        incident_status = st
+        if st == 200:
+            doc = json.loads(body.decode("utf-8", errors="replace"))
+            raw_incs = doc.get("incidents") or []
+            if isinstance(raw_incs, list):
+                count += _ingest_incident_items(idx, raw_incs, synced_at)
+    except Exception:
+        incident_status = 0
+
+    if breach_status != 200 and incident_status != 200:
+        d1_fallback = _fetch_eyeeh_live_from_d1()
+        if d1_fallback is not None:
+            d1_breaches, d1_incidents = d1_fallback
+            breach_items = d1_breaches
+            count += _ingest_breach_items(idx, d1_breaches, synced_at)
+            count += _ingest_incident_items(idx, d1_incidents, synced_at)
+            return count, 200 if (d1_breaches or d1_incidents) else breach_status, breach_items
+        restored = _restore_prior_breach_impacts(idx, prior_entities_doc, synced_at)
+        count += restored
+        return count, breach_status, breach_items
+
+    return count, 200, breach_items
+
+
+def _iter_bounded_utf8_lines(stream: Any, max_bytes: int, chunk_size: int = 65_536) -> Iterator[str]:
+    """Streams complete UTF-8 lines from a byte stream with O(1) memory, never yielding a truncated final line."""
+    bytes_read = 0
+    buf = b""
+    first_chunk = True
+    while True:
+        remaining = max_bytes - bytes_read
+        if remaining <= 0:
+            # Cap reached; discard any incomplete trailing row so we never slice mid-CSV-row
+            break
+        chunk = stream.read(min(chunk_size, remaining))
+        if not chunk:
+            if buf:
+                yield buf.decode("utf-8", errors="replace")
+            break
+        bytes_read += len(chunk)
+        if first_chunk:
+            first_chunk = False
+            if chunk.startswith(b"\xef\xbb\xbf"):
+                chunk = chunk[3:]
+        buf += chunk
+        while True:
+            nl = buf.find(b"\n")
+            if nl < 0:
+                break
+            line_bytes = buf[: nl + 1]
+            buf = buf[nl + 1 :]
+            yield line_bytes.decode("utf-8", errors="replace")
+
+
 def enrich_from_cbca(idx: EntityIndex, search_url: str, resource_match: str) -> int:
-    csv_url = discover_ckan_csv_url(search_url, resource_match)
+    csv_url = discover_ckan_csv_url(search_url, resource_match, allowed_hosts=OPEN_CANADA_ALLOWED_HOSTS)
     if not csv_url:
+        return 0
+    csv_host = (urllib.parse.urlparse(csv_url).hostname or "").lower()
+    if not _host_matches_allowlist(csv_host, OPEN_CANADA_ALLOWED_HOSTS):
+        return 0
+    try:
+        _resolve_and_verify_global_ips(csv_host)
+    except ValueError:
         return 0
     matched = 0
     req = urllib.request.Request(csv_url, headers={"User-Agent": USER_AGENT})
-    opener = _build_safe_https_opener()
+    opener = _build_safe_https_opener(allowed_hosts=OPEN_CANADA_ALLOWED_HOSTS, verify_dns=True)
     try:
         with opener.open(req, timeout=25) as resp:
-            bytes_read = 0
-            chunks: list[bytes] = []
-            while True:
-                chunk = resp.read(65_536)
-                if not chunk:
-                    break
-                bytes_read += len(chunk)
-                if bytes_read > MAX_CBCA_BYTES:
-                    break
-                chunks.append(chunk)
-            stream = io.StringIO(b"".join(chunks).decode("utf-8-sig", errors="replace"))
-            reader = csv.DictReader(stream)
+            reader = csv.DictReader(_iter_bounded_utf8_lines(resp, MAX_CBCA_BYTES))
             for row in reader:
                 cname = clean_text(row.get("CorporationName") or row.get("corporation_name") or "", 160)
                 if not cname:
@@ -1418,6 +1918,25 @@ def enrich_from_cbca(idx: EntityIndex, search_url: str, resource_match: str) -> 
     except Exception:
         return matched
     return matched
+
+
+def _iter_entity_identifiers(rec: dict[str, Any]) -> list[tuple[str, str]]:
+    pairs: list[tuple[str, str]] = []
+    if rec.get("primary_domain"):
+        pairs.append(("domain", str(rec["primary_domain"])))
+    for asn in rec.get("asns") or []:
+        pairs.append(("asn", str(asn)))
+    if rec.get("registry_id"):
+        pairs.append((str(rec["registry_source"]), str(rec["registry_id"])))
+    for id_type, field in (
+        ("gleif_lei", "lei"),
+        ("bc_orgbook", "bc_orgbook_id"),
+        ("sec_cik", "sec_cik"),
+        ("arin_handle", "arin_handle"),
+    ):
+        if rec.get(field):
+            pairs.append((id_type, str(rec[field])))
+    return pairs
 
 
 def write_sqlite(db_path: Path, idx: EntityIndex, cases: list[dict[str, Any]], source_states: list[dict[str, Any]]) -> None:
@@ -1479,32 +1998,11 @@ def write_sqlite(db_path: Path, idx: EntityIndex, cases: list[dict[str, Any]], s
                     rec["updated_at"],
                 ),
             )
-            if rec["primary_domain"]:
+            for id_type, id_value in _iter_entity_identifiers(rec):
                 conn.execute(
                     "INSERT OR REPLACE INTO entity_identifiers (entity_id, id_type, id_value) VALUES (?, ?, ?)",
-                    (rec["entity_id"], "domain", rec["primary_domain"]),
+                    (rec["entity_id"], id_type, id_value),
                 )
-            for asn in rec["asns"]:
-                conn.execute(
-                    "INSERT OR REPLACE INTO entity_identifiers (entity_id, id_type, id_value) VALUES (?, ?, ?)",
-                    (rec["entity_id"], "asn", str(asn)),
-                )
-            if rec["registry_id"]:
-                conn.execute(
-                    "INSERT OR REPLACE INTO entity_identifiers (entity_id, id_type, id_value) VALUES (?, ?, ?)",
-                    (rec["entity_id"], rec["registry_source"], str(rec["registry_id"])),
-                )
-            for id_type, field in (
-                ("gleif_lei", "lei"),
-                ("bc_orgbook", "bc_orgbook_id"),
-                ("sec_cik", "sec_cik"),
-                ("arin_handle", "arin_handle"),
-            ):
-                if rec.get(field):
-                    conn.execute(
-                        "INSERT OR REPLACE INTO entity_identifiers (entity_id, id_type, id_value) VALUES (?, ?, ?)",
-                        (rec["entity_id"], id_type, str(rec[field])),
-                    )
         for imp in sorted(idx.impacts.values(), key=lambda r: r["impact_id"]):
             conn.execute(
                 """INSERT OR REPLACE INTO entity_impacts (
@@ -1648,6 +2146,11 @@ def _build_d1_sync_statements(
             "verification_url=excluded.verification_url,impact_score=excluded.impact_score,breach_count=excluded.breach_count,"
             "advisory_count=excluded.advisory_count,litigation_count=excluded.litigation_count,updated_at=excluded.updated_at;"
         )
+        for id_type, id_value in _iter_entity_identifiers(rec):
+            id_vals = ", ".join(_sql_lit(v) for v in (rec["entity_id"], id_type, id_value))
+            stmts.append(
+                f"INSERT OR REPLACE INTO entity_identifiers (entity_id,id_type,id_value) VALUES ({id_vals});"
+            )
     for imp in sorted(idx.impacts.values(), key=lambda r: r["impact_id"]):
         if imp["entity_id"] not in synced_entity_ids:
             continue
@@ -1902,6 +2405,75 @@ def build_static_payloads(
     return entities_payload, litigation_payload
 
 
+def _load_prior_snapshot(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        return doc if isinstance(doc, dict) else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _normalize_for_diff(doc: dict[str, Any]) -> dict[str, Any]:
+    """Returns a deep copy of a snapshot payload with volatile sync dates stripped."""
+    cloned = json.loads(json.dumps(doc))
+    cloned.pop("snapshot_date", None)
+    if isinstance(cloned.get("sources"), list):
+        for src in cloned["sources"]:
+            if isinstance(src, dict):
+                src.pop("last_synced_at", None)
+    return cloned
+
+
+def _is_degraded_snapshot(
+    entities_payload: dict[str, Any],
+    litigation_payload: dict[str, Any],
+    prior_entities: dict[str, Any] | None,
+    prior_litigation: dict[str, Any] | None,
+    *,
+    offline: bool = False,
+) -> str | None:
+    """Detects degraded upstream runs that would clobber committed static snapshots."""
+    if offline:
+        return None
+    ent_sum = entities_payload.get("summary") or {}
+    lit_sum = litigation_payload.get("summary") or {}
+    if isinstance(prior_entities, dict):
+        p_ent_sum = prior_entities.get("summary") or {}
+        prev_total = int(p_ent_sum.get("total_entities") or 0)
+        new_total = int(ent_sum.get("total_entities") or 0)
+        if prev_total >= 100 and new_total < max(50, int(prev_total * 0.5)):
+            return f"degraded entity count ({new_total} < 50% of prior {prev_total})"
+        prev_impacts = int(p_ent_sum.get("total_impacts") or 0)
+        new_impacts = int(ent_sum.get("total_impacts") or 0)
+        if prev_impacts >= 5 and new_impacts == 0:
+            return f"degraded impacts count (0 vs prior {prev_impacts})"
+    if isinstance(prior_litigation, dict):
+        p_lit_sum = prior_litigation.get("summary") or {}
+        prev_cases = int(p_lit_sum.get("total_cases") or 0)
+        new_cases = int(lit_sum.get("total_cases") or 0)
+        if prev_cases >= 10 and new_cases == 0:
+            return f"degraded legal cases count (0 vs prior {prev_cases})"
+        prev_active = int(p_lit_sum.get("sources_active") or 0)
+        new_active = int(lit_sum.get("sources_active") or 0)
+        if prev_active >= 5 and new_active == 0:
+            return f"all upstream sources inactive (0 vs prior {prev_active})"
+    return None
+
+
+def _host_allowlist_from_url(url: str, extra: tuple[str, ...] = ()) -> frozenset[str]:
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    items = {h for h in extra if h}
+    if host:
+        items.add(host)
+        root = extract_registrable_domain(host)
+        if root:
+            items.add(root)
+            items.add(f".{root}")
+    return frozenset(items)
+
+
 def run_sync(
     *,
     offline: bool = False,
@@ -1909,14 +2481,23 @@ def run_sync(
     write_static: bool = False,
     sync_d1: bool = False,
     sqlite_out: Path | None = None,
+    entities_out: Path | None = None,
+    litigation_out: Path | None = None,
+    allow_degraded_write: bool = False,
 ) -> dict[str, Any]:
     cfg = json.loads(SOURCES_PATH.read_text(encoding="utf-8"))
     synced_at = utc_now_iso()
     synced_date = synced_at[:10]
+    ent_path = entities_out or ENTITIES_OUT
+    lit_path = litigation_out or LITIGATION_OUT
+    prior_entities_doc = _load_prior_snapshot(ent_path)
+    prior_litigation_doc = _load_prior_snapshot(lit_path)
+
     idx = EntityIndex()
     cases_by_id: dict[str, dict[str, Any]] = {}
     source_states: list[dict[str, Any]] = []
     cve_epss: list[dict[str, Any]] = []
+    cached_breach_items: list[dict[str, Any]] = []
 
     seed_local_entities(idx, synced_at)
 
@@ -1926,9 +2507,18 @@ def run_sync(
             kind = es["kind"]
             try:
                 if kind == "ckan_csv":
-                    csv_url = discover_ckan_csv_url(es["ckan_search_url"], es["resource_match"])
+                    csv_url = discover_ckan_csv_url(
+                        es["ckan_search_url"],
+                        es["resource_match"],
+                        allowed_hosts=OPEN_CANADA_ALLOWED_HOSTS,
+                    )
                     if csv_url:
-                        st, raw = http_get_bytes(csv_url, max_bytes=MAX_CSV_BYTES, timeout=20)
+                        st, raw = http_get_bytes(
+                            csv_url,
+                            max_bytes=MAX_CSV_BYTES,
+                            timeout=20,
+                            allowed_hosts=OPEN_CANADA_ALLOWED_HOSTS,
+                        )
                         if st == 200:
                             recs = parse_osfi_frfi_csv(
                                 raw.decode("utf-8-sig", errors="replace"),
@@ -1965,7 +2555,12 @@ def run_sync(
                         }
                     )
                 elif kind == "json_api":
-                    st, raw = http_get_bytes(es["url"], max_bytes=MAX_CSV_BYTES, timeout=20)
+                    st, raw = http_get_bytes(
+                        es["url"],
+                        max_bytes=MAX_CSV_BYTES,
+                        timeout=20,
+                        allowed_hosts=_host_allowlist_from_url(es["url"]),
+                    )
                     recs = (
                         parse_boc_rpaa_json(
                             raw.decode("utf-8", errors="replace"),
@@ -1992,23 +2587,40 @@ def run_sync(
                         }
                     )
                 elif kind == "eyeeh_json":
-                    imp_cnt = ingest_eyeeh_breaches(idx, es["url"], es["incidents_url"], synced_at)
+                    imp_cnt, eyeeh_st, breach_items = ingest_eyeeh_breaches(
+                        idx,
+                        es["url"],
+                        es["incidents_url"],
+                        synced_at,
+                        prior_entities_doc=prior_entities_doc,
+                    )
+                    if breach_items:
+                        cached_breach_items = breach_items
                     source_states.append(
                         {
                             "source_key": key,
                             "name": es["name"],
                             "kind": "impact_feed",
                             "last_synced_at": synced_date,
-                            "last_status": 200 if imp_cnt > 0 else 0,
+                            "last_status": eyeeh_st,
                             "item_count": imp_cnt,
                             "matched_count": imp_cnt,
                             "attribution": es["license"],
                         }
                     )
                 elif kind == "donnees_qc_rena":
-                    jurl = discover_ckan_json_url(es["ckan_search_url"], "https://www.donneesquebec.ca")
+                    jurl = discover_ckan_json_url(
+                        es["ckan_search_url"],
+                        "https://www.donneesquebec.ca",
+                        allowed_hosts=DONNEES_QC_ALLOWED_HOSTS,
+                    )
                     if jurl:
-                        st, raw = http_get_bytes(jurl, max_bytes=MAX_CSV_BYTES, timeout=20)
+                        st, raw = http_get_bytes(
+                            jurl,
+                            max_bytes=MAX_CSV_BYTES,
+                            timeout=20,
+                            allowed_hosts=DONNEES_QC_ALLOWED_HOSTS,
+                        )
                         recs = (
                             parse_donnees_qc_rena_json(
                                 json.loads(raw.decode("utf-8", errors="replace")),
@@ -2053,6 +2665,7 @@ def run_sync(
                         es["ckan_search_url"],
                         resource_match=str(es.get("resource_match") or "ident_"),
                         exclude_word="",
+                        allowed_hosts=OPEN_CANADA_ALLOWED_HOSTS,
                     )
                     total_recs = 0
                     any_ok = False
@@ -2064,7 +2677,12 @@ def run_sync(
                                 "https://open.canada.ca/data/api/3/action/datastore_search?"
                                 + urllib.parse.urlencode({"resource_id": rid, "q": q_term, "limit": str(q_lim)})
                             )
-                            st, raw = http_get_bytes(ds_url, max_bytes=MAX_FEED_BYTES, timeout=18)
+                            st, raw = http_get_bytes(
+                                ds_url,
+                                max_bytes=MAX_FEED_BYTES,
+                                timeout=18,
+                                allowed_hosts=OPEN_CANADA_ALLOWED_HOSTS,
+                            )
                             if st == 200:
                                 any_ok = True
                                 ds_doc = json.loads(raw.decode("utf-8", errors="replace"))
@@ -2108,6 +2726,7 @@ def run_sync(
                     )
                 elif kind == "sec_edgar_ca":
                     base = str(es["base_url"]).rstrip("/")
+                    edgar_hosts = _host_allowlist_from_url(base)
                     delay = max(0.12, float(es.get("delay_sec", 0.15)))
                     ok_cnt = 0
                     disc_cnt = 0
@@ -2117,7 +2736,10 @@ def run_sync(
                             continue
                         try:
                             st, raw = http_get_bytes(
-                                f"{base}/CIK{cik}.json", max_bytes=MAX_EDGAR_BYTES, timeout=15
+                                f"{base}/CIK{cik}.json",
+                                max_bytes=MAX_EDGAR_BYTES,
+                                timeout=15,
+                                allowed_hosts=edgar_hosts,
                             )
                             if st == 200:
                                 ed_doc = json.loads(raw.decode("utf-8", errors="replace"))
@@ -2144,6 +2766,7 @@ def run_sync(
                     )
                 elif kind == "gleif_lei_enrich":
                     base = str(es["base_url"]).rstrip("/")
+                    gleif_hosts = _host_allowlist_from_url(base)
                     max_l = int(es.get("max_lookups", 25))
                     delay = max(0.15, float(es.get("delay_sec", 0.2)))
                     targets = sorted(
@@ -2165,7 +2788,12 @@ def run_sync(
                             }
                         )
                         try:
-                            st, raw = http_get_bytes(f"{base}?{q_str}", max_bytes=262_144, timeout=12)
+                            st, raw = http_get_bytes(
+                                f"{base}?{q_str}",
+                                max_bytes=262_144,
+                                timeout=12,
+                                allowed_hosts=gleif_hosts,
+                            )
                             if st == 200:
                                 any_ok = True
                                 m = parse_gleif_match(
@@ -2194,6 +2822,7 @@ def run_sync(
                     )
                 elif kind == "bc_orgbook_enrich":
                     base = str(es["base_url"]).rstrip("/")
+                    orgbook_hosts = _host_allowlist_from_url(base)
                     max_l = int(es.get("max_lookups", 15))
                     delay = max(0.15, float(es.get("delay_sec", 0.2)))
                     targets = sorted(
@@ -2214,7 +2843,12 @@ def run_sync(
                             {"q": rec["canonical_name"], "inactive": "false", "revoked": "false", "page_size": "5"}
                         )
                         try:
-                            st, raw = http_get_bytes(f"{base}?{q_str}", max_bytes=262_144, timeout=12)
+                            st, raw = http_get_bytes(
+                                f"{base}?{q_str}",
+                                max_bytes=262_144,
+                                timeout=12,
+                                allowed_hosts=orgbook_hosts,
+                            )
                             if st == 200:
                                 any_ok = True
                                 sid = parse_bc_orgbook_match(
@@ -2246,6 +2880,7 @@ def run_sync(
                     )
                 elif kind == "arin_rdap_enrich":
                     base = str(es["base_url"]).rstrip("/")
+                    arin_hosts = _host_allowlist_from_url(base)
                     max_l = int(es.get("max_lookups", 12))
                     delay = max(0.12, float(es.get("delay_sec", 0.15)))
                     targets = [
@@ -2257,7 +2892,13 @@ def run_sync(
                     for rec in targets:
                         asn = rec["asns"][0]
                         try:
-                            st, raw = http_get_bytes(f"{base}/{asn}", max_bytes=262_144, timeout=12)
+                            st, raw = http_get_bytes(
+                                f"{base}/{asn}",
+                                max_bytes=262_144,
+                                timeout=12,
+                                allowed_hosts=arin_hosts,
+                                accept="application/rdap+json",
+                            )
                             if st == 200:
                                 any_ok = True
                                 handle = parse_arin_rdap(json.loads(raw.decode("utf-8", errors="replace")))
@@ -2281,6 +2922,7 @@ def run_sync(
                     )
                 elif kind == "cira_rdap_enrich":
                     base = str(es["base_url"]).rstrip("/")
+                    cira_hosts = _host_allowlist_from_url(base)
                     max_l = int(es.get("max_lookups", 15))
                     delay = max(0.12, float(es.get("delay_sec", 0.15)))
                     targets = [
@@ -2292,7 +2934,13 @@ def run_sync(
                     for rec in targets:
                         dom = str(rec["primary_domain"])
                         try:
-                            st, raw = http_get_bytes(f"{base}/{urllib.parse.quote(dom)}", max_bytes=262_144, timeout=12)
+                            st, raw = http_get_bytes(
+                                f"{base}/{urllib.parse.quote(dom)}",
+                                max_bytes=262_144,
+                                timeout=12,
+                                allowed_hosts=cira_hosts,
+                                accept="application/rdap+json",
+                            )
                             if st == 200:
                                 any_ok = True
                                 signed, _statuses = parse_cira_rdap(json.loads(raw.decode("utf-8", errors="replace")))
@@ -2315,22 +2963,45 @@ def run_sync(
                         }
                     )
                 elif kind == "first_epss":
-                    st_b, raw_b = http_get_bytes(es["breaches_url"], max_bytes=MAX_FEED_BYTES, timeout=15)
                     cves: set[str] = set()
-                    if st_b == 200:
-                        bdoc = json.loads(raw_b.decode("utf-8", errors="replace"))
-                        for item in (bdoc.get("items") or bdoc.get("breaches") or []):
-                            blob = f"{item.get('title', '')} {item.get('summary', '')} {item.get('breach_id', '')}"
-                            for m in CVE_RE.findall(blob):
-                                cves.add(m.upper())
+                    epss_breach_items = list(cached_breach_items)
+                    if not epss_breach_items:
+                        st_b, raw_b = http_get_bytes(
+                            es["breaches_url"],
+                            max_bytes=MAX_FEED_BYTES,
+                            timeout=15,
+                            allowed_hosts=_host_allowlist_from_url(es["breaches_url"]),
+                        )
+                        if st_b == 200:
+                            bdoc = json.loads(raw_b.decode("utf-8", errors="replace"))
+                            epss_breach_items = [
+                                x for x in (bdoc.get("items") or bdoc.get("breaches") or []) if isinstance(x, dict)
+                            ]
+                    for item in epss_breach_items:
+                        blob = f"{item.get('title', '')} {item.get('summary', '')} {item.get('breach_id', '')}"
+                        for m in CVE_RE.findall(blob):
+                            cves.add(m.upper())
+                    for imp in idx.impacts.values():
+                        blob = f"{imp.get('title', '')} {imp.get('external_ref_id', '')}"
+                        for m in CVE_RE.findall(blob):
+                            cves.add(m.upper())
                     sorted_cves = sorted(cves)[:50]
                     epss_status = 0
                     if sorted_cves:
                         ep_url = f"{es['url']}?" + urllib.parse.urlencode({"cve": ",".join(sorted_cves)})
-                        st_e, raw_e = http_get_bytes(ep_url, max_bytes=524_288, timeout=15)
+                        st_e, raw_e = http_get_bytes(
+                            ep_url,
+                            max_bytes=524_288,
+                            timeout=15,
+                            allowed_hosts=_host_allowlist_from_url(es["url"]),
+                        )
                         epss_status = st_e
                         if st_e == 200:
                             cve_epss = parse_first_epss_json(json.loads(raw_e.decode("utf-8", errors="replace")))
+                    if not cve_epss and isinstance(prior_litigation_doc, dict):
+                        prior_epss = prior_litigation_doc.get("cve_epss")
+                        if isinstance(prior_epss, list) and prior_epss:
+                            cve_epss = list(prior_epss)
                     source_states.append(
                         {
                             "source_key": key,
@@ -2374,7 +3045,12 @@ def run_sync(
         for ls in cfg.get("legal_sources", []):
             try:
                 ls_kind = str(ls.get("kind") or "rss")
-                st, raw = http_get_bytes(ls["url"], max_bytes=MAX_FEED_BYTES, timeout=15)
+                st, raw = http_get_bytes(
+                    ls["url"],
+                    max_bytes=MAX_FEED_BYTES,
+                    timeout=15,
+                    allowed_hosts=_host_allowlist_from_url(ls["url"]),
+                )
                 if st == 200:
                     if ls_kind == "legisinfo_json":
                         parsed_cases, seen_total = parse_legisinfo_bills_json(
@@ -2427,6 +3103,7 @@ def run_sync(
         api_cfg = cfg.get("canlii_api") or {}
         if canlii_key and api_cfg.get("base_url"):
             base = api_cfg["base_url"].rstrip("/")
+            canlii_hosts = frozenset({(urllib.parse.urlparse(base).hostname or "").lower()})
             lookback = int(api_cfg.get("lookback_days", 30))
             after_date = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=lookback)).strftime("%Y-%m-%d")
             fr_dbs = set(api_cfg.get("french_databases") or [])
@@ -2446,7 +3123,13 @@ def run_sync(
                     )
                 )
                 try:
-                    st, raw = http_get_bytes(url, max_bytes=262_144, timeout=12)
+                    st, raw = http_get_bytes(
+                        url,
+                        max_bytes=262_144,
+                        timeout=12,
+                        max_redirects=0,
+                        allowed_hosts=canlii_hosts,
+                    )
                     if st == 200:
                         parsed_api = parse_canlii_api_cases(json.loads(raw.decode("utf-8")), db_id, lang, synced_at)
                         for c in parsed_api:
@@ -2513,19 +3196,57 @@ def run_sync(
     entities_payload, litigation_payload = build_static_payloads(
         idx, cases, source_states, synced_date, cve_epss=cve_epss
     )
-    if write_static:
-        SITE_DATA_DIR.mkdir(parents=True, exist_ok=True)
-        ENTITIES_OUT.write_text(json.dumps(entities_payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        LITIGATION_OUT.write_text(json.dumps(litigation_payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_skipped_reason: str | None = None
+    entities_written = False
+    litigation_written = False
 
-    return {
+    if write_static:
+        degraded = _is_degraded_snapshot(
+            entities_payload,
+            litigation_payload,
+            prior_entities_doc,
+            prior_litigation_doc,
+            offline=offline,
+        )
+        if degraded and not allow_degraded_write:
+            write_skipped_reason = degraded
+            print(f"WARN: Refusing to clobber static intelligence snapshots: {degraded}", file=sys.stderr)
+        else:
+            ent_changed = (
+                prior_entities_doc is None
+                or _normalize_for_diff(prior_entities_doc) != _normalize_for_diff(entities_payload)
+            )
+            if ent_changed:
+                _atomic_write_text_lf(
+                    ent_path,
+                    json.dumps(entities_payload, indent=2, ensure_ascii=False) + "\n",
+                )
+                entities_written = True
+
+            lit_changed = (
+                prior_litigation_doc is None
+                or _normalize_for_diff(prior_litigation_doc) != _normalize_for_diff(litigation_payload)
+            )
+            if lit_changed:
+                _atomic_write_text_lf(
+                    lit_path,
+                    json.dumps(litigation_payload, indent=2, ensure_ascii=False) + "\n",
+                )
+                litigation_written = True
+
+    summary_out: dict[str, Any] = {
         "entities_total": len(idx.by_id),
         "entities_published": len(entities_payload["entities"]),
         "impacts_total": len(idx.impacts),
         "cases_total": len(cases),
         "sources_total": len(source_states),
         "sources_ok": sum(1 for s in source_states if s["last_status"] == 200),
+        "entities_written": entities_written,
+        "litigation_written": litigation_written,
     }
+    if write_skipped_reason:
+        summary_out["write_skipped_reason"] = write_skipped_reason
+    return summary_out
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import sqlite3
 import subprocess
@@ -10,10 +12,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+import build_intelligence as bi  # noqa: E402
 import sync_intelligence as si  # noqa: E402
 
 
@@ -397,7 +401,7 @@ class TestIntelligencePipeline(unittest.TestCase):
             for stmt in si._build_d1_sync_statements(idx, [], []):
                 conn.execute(stmt)
             conn.execute(
-                "INSERT INTO entity_identifiers (entity_id, id_type, id_value) VALUES (?, 'domain', 'alphabank.ca')",
+                "INSERT INTO entity_identifiers (entity_id, id_type, id_value) VALUES (?, 'custom_hist', 'alpha-legacy-01')",
                 (e1,),
             )
 
@@ -431,10 +435,16 @@ class TestIntelligencePipeline(unittest.TestCase):
                 "SELECT COUNT(*) FROM entity_impacts WHERE impact_id = 'imp_hist_111111111111'"
             ).fetchone()[0]
             self.assertEqual(hist_imp_cnt, 1)
-            ident_cnt = conn.execute(
-                "SELECT COUNT(*) FROM entity_identifiers WHERE entity_id = ?", (e1,)
+            hist_ident_cnt = conn.execute(
+                "SELECT COUNT(*) FROM entity_identifiers WHERE entity_id = ? AND id_type = 'custom_hist'",
+                (e1,),
             ).fetchone()[0]
-            self.assertEqual(ident_cnt, 1)
+            self.assertEqual(hist_ident_cnt, 1)
+            dom_ident_cnt = conn.execute(
+                "SELECT COUNT(*) FROM entity_identifiers WHERE entity_id = ? AND id_type = 'domain' AND id_value = 'alphabank.ca'",
+                (e1,),
+            ).fetchone()[0]
+            self.assertEqual(dom_ident_cnt, 1)
             first_seen, updated = conn.execute(
                 "SELECT first_seen_at, updated_at FROM entities WHERE entity_id = ?", (e1,)
             ).fetchone()
@@ -500,6 +510,346 @@ class TestIntelligencePipeline(unittest.TestCase):
             check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
+    def test_etld_plus_1_domains_and_alias_matching(self) -> None:
+        cases = {
+            "my.1password.ca": "1password.ca",
+            "auth.bell.ca": "bell.ca",
+            "soa-gw.canadapost.ca": "canadapost.ca",
+            "api.meraki.ca": "meraki.ca",
+            "ams-sga.cra-arc.gc.ca": "cra-arc.gc.ca",
+            "gateway.hub-verify.interac-id.ca": "interac-id.ca",
+            "https://www.maplepay.ca/status": "maplepay.ca",
+        }
+        for raw, expected in cases.items():
+            self.assertEqual(si.extract_registrable_domain(raw), expected, raw)
+
+        idx = si.EntityIndex()
+        si.seed_local_entities(idx, "2026-12-27T00:00:00Z")
+        seeded_domains = {rec["primary_domain"] for rec in idx.by_id.values() if rec.get("primary_domain")}
+        for sub in (
+            "my.1password.ca",
+            "auth.bell.ca",
+            "soa-gw.canadapost.ca",
+            "api.meraki.ca",
+            "ams-sga.cra-arc.gc.ca",
+            "gateway.hub-verify.interac-id.ca",
+        ):
+            self.assertNotIn(sub, seeded_domains)
+        for root in ("1password.ca", "bell.ca", "canadapost.ca", "meraki.ca", "cra-arc.gc.ca", "interac-id.ca"):
+            self.assertIn(root, seeded_domains)
+
+        # Normalized corporate name + non-stopword alias + subdomain matching
+        eid = idx.upsert(
+            {
+                "entity_id": "ent_northstar_111111111111",
+                "canonical_name": "Northstar Financial Corp.",
+                "legal_name": "Northstar Holdings Limited",
+                "aliases": ["Northstar Trust", "Global", "Canada"],
+                "entity_type": "regulated_fi",
+                "sector_slug": "financial-services",
+                "jurisdiction": "ON",
+                "jurisdictions": ["ON"],
+                "primary_domain": "portal.northstarbank.ca",
+                "asns": [],
+                "registry_source": "osfi_frfi",
+                "registry_id": "Banks",
+                "standing": "active",
+                "verification_url": "https://www.osfi-bsif.gc.ca/",
+                "first_seen_at": "2026-12-27T00:00:00Z",
+                "updated_at": "2026-12-27T00:00:00Z",
+            }
+        )
+        self.assertEqual(idx.by_id[eid]["primary_domain"], "northstarbank.ca")
+        self.assertIn(eid, idx.match_text("Class action against Northstar Financial over breach"))
+        self.assertIn(eid, idx.match_text("Privacy order naming Northstar Trust"))
+        self.assertIn(eid, idx.match_text("Incident report", domain="login.northstarbank.ca"))
+        # Stopword alias 'Global' must not match arbitrary text
+        self.assertNotIn(eid, idx.match_text("Global cyber advisory published today"))
+
+    def test_clean_text_ssrf_allowlist_dns_redaction_and_cbca_streaming(self) -> None:
+        # Unbounded tag > 400 chars & double-encoded HTML tags must be stripped
+        long_attr = "a" * 500
+        dirty = f"<div data-x='{long_attr}'>Hello</div> &amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt; <img src=x"
+        cleaned = si.clean_text(dirty, max_len=200)
+        self.assertNotIn("<", cleaned)
+        self.assertNotIn(">", cleaned)
+        self.assertNotIn("script", cleaned.lower())
+        self.assertIn("Hello", cleaned)
+
+        # Redact URL query strings and credentials
+        redacted = si.redact_url("https://api.canlii.org/v1/caseBrowse/en/onca/?api_key=SECRET123&offset=0")
+        self.assertNotIn("SECRET123", redacted)
+        self.assertIn("<redacted>", redacted)
+
+        # Redirect handler blocks cross-domain and disallowed-host redirects
+        import urllib.request
+
+        handler = si._SafeHttpsRedirectHandler(max_redirects=2, allowed_hosts=frozenset({"open.canada.ca"}))
+        req = urllib.request.Request("https://open.canada.ca/data/api")
+        with self.assertRaises(ValueError):
+            handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example/payload")
+        # Redirect handler redacts api_key on max_redirects=0
+        no_redir = si._SafeHttpsRedirectHandler(max_redirects=0)
+        canlii_req = urllib.request.Request("https://api.canlii.org/v1/caseBrowse/en/fc/?api_key=TOPSECRET99")
+        with self.assertRaises(ValueError) as ctx:
+            no_redir.redirect_request(canlii_req, None, 302, "Found", {}, "https://api.canlii.org/v1/other")
+        self.assertNotIn("TOPSECRET99", str(ctx.exception))
+
+        # DNS global-IP verifier rejects private, loopback, link-local, and ULA IPs
+        for bad_ip in ("10.0.0.5", "127.0.0.1", "169.254.169.254", "fd00::1"):
+            with mock.patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", (bad_ip, 443))]):
+                with self.assertRaises(ValueError):
+                    si._resolve_and_verify_global_ips("rebind.example.ca")
+        with mock.patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 443))]):
+            si._resolve_and_verify_global_ips("public.example.ca")
+
+        # CKAN discovery rejects external non-allowlisted hosts
+        ckan_doc = json.dumps(
+            {
+                "result": {
+                    "results": [
+                        {
+                            "resources": [
+                                {"format": "CSV", "url": "https://evil.example/who_we_regulate_fi_eng.csv"},
+                                {"format": "JSON", "url": "https://evil.example/rena.json"},
+                            ]
+                        }
+                    ]
+                }
+            }
+        ).encode("utf-8")
+        with mock.patch.object(si, "http_get_bytes", return_value=(200, ckan_doc)):
+            self.assertIsNone(
+                si.discover_ckan_csv_url("https://open.canada.ca/api", "who_we_regulate_fi_eng.csv")
+            )
+            self.assertIsNone(
+                si.discover_ckan_json_url("https://www.donneesquebec.ca/api")
+            )
+
+        # RSS parser rejects external evil <link> host and falls back to source URL
+        source = {
+            "key": "canlii_test",
+            "court_code": "onca",
+            "jurisdiction": "ON",
+            "name": "ONCA",
+            "url": "https://www.ontariocourts.ca/rss.xml",
+            "require_topic_match": False,
+            "attribution": "ONCA",
+        }
+        rss_evil = b"""<?xml version="1.0" encoding="utf-8"?>
+        <rss version="2.0"><channel><item>
+          <title>Spoof Link Case, 2026 ONCA 9</title>
+          <link>https://evil.example/phish</link>
+          <description>Data breach claim.</description>
+        </item></channel></rss>"""
+        parsed, _ = si.parse_rss_or_atom_xml(rss_evil, source, "2026-12-27T00:00:00Z")
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["source_url"], "https://www.ontariocourts.ca/rss.xml")
+
+        # Streaming CBCA reader never buffers whole file or yields truncated mid-row lines on cap
+        csv_bytes = (
+            b"\xef\xbb\xbfCorporationName,CorporationNumber\n"
+            b"Alpha Bank Canada,123456\n"
+            b"Truncated Corp Name,999999\n"
+        )
+        lines = list(si._iter_bounded_utf8_lines(io.BytesIO(csv_bytes), max_bytes=len(csv_bytes) - 10, chunk_size=16))
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[0], "CorporationName,CorporationNumber\n")
+        self.assertEqual(lines[1], "Alpha Bank Canada,123456\n")
+
+    def test_d1_entity_identifiers_sync_and_403_preservation_and_noop_churn(self) -> None:
+        # 1. D1 statements include entity_identifiers matching 0001_init.sql + 0002_entity_identifiers_index.sql
+        idx = si.EntityIndex()
+        eid = idx.upsert(
+            {
+                "entity_id": "ent_bell_111111111111",
+                "canonical_name": "Bell Canada",
+                "legal_name": "BCE Inc.",
+                "aliases": ["Bell"],
+                "entity_type": "telecom_isp",
+                "sector_slug": "telecom-msp",
+                "jurisdiction": "CA",
+                "jurisdictions": ["CA", "ON", "QC"],
+                "primary_domain": "auth.bell.ca",
+                "asns": [577],
+                "registry_source": "eyeeh_networks",
+                "registry_id": "AS577",
+                "standing": "active",
+                "verification_url": "https://stat.ripe.net/app/launchpad/AS577",
+                "lei": "549300TESTLEI0000001",
+                "sec_cik": "0000718940",
+                "arin_handle": "BELL-CANADA",
+                "first_seen_at": "2026-12-27T00:00:00Z",
+                "updated_at": "2026-12-27T00:00:00Z",
+            }
+        )
+        stmts = si._build_d1_sync_statements(idx, [], [])
+        ident_stmts = [s for s in stmts if "INTO entity_identifiers" in s]
+        self.assertGreaterEqual(len(ident_stmts), 5)
+
+        conn = sqlite3.connect(":memory:")
+        try:
+            conn.execute("PRAGMA foreign_keys = ON;")
+            conn.executescript(si.MIGRATION_PATH.read_text(encoding="utf-8"))
+            mig2 = REPO_ROOT / "migrations" / "entities" / "0002_entity_identifiers_index.sql"
+            conn.executescript(mig2.read_text(encoding="utf-8"))
+            for stmt in stmts:
+                conn.execute(stmt)
+            rows = set(
+                conn.execute(
+                    "SELECT id_type, id_value FROM entity_identifiers WHERE entity_id = ?", (eid,)
+                ).fetchall()
+            )
+            self.assertIn(("domain", "bell.ca"), rows)
+            self.assertIn(("asn", "577"), rows)
+            self.assertIn(("gleif_lei", "549300TESTLEI0000001"), rows)
+            self.assertIn(("sec_cik", "0000718940"), rows)
+            self.assertIn(("arin_handle", "BELL-CANADA"), rows)
+        finally:
+            conn.close()
+
+        # 2. HTTP 403 on data.eyeeh.ca preserves prior breach impacts when D1 fallback is absent
+        prior_ent = {
+            "schema_version": 1,
+            "snapshot_date": "2026-12-25",
+            "summary": {"total_entities": 200, "published_entities": 200, "impacted_entities": 1, "total_impacts": 1},
+            "entities": [
+                {
+                    "id": "ent_breach_prev_1",
+                    "name": "Maple Clinic Inc.",
+                    "legal_name": "Maple Clinic Inc.",
+                    "type": "breach_impacted",
+                    "sector": "healthcare",
+                    "jurisdiction": "ON",
+                    "jurisdictions": ["ON"],
+                    "domain": "mapleclinic.ca",
+                    "asns": [],
+                    "registry_source": "oipc_ab",
+                    "registry_id": None,
+                    "standing": "active",
+                    "verification_url": "https://oipc.ab.ca/",
+                    "impacts": [
+                        {
+                            "id": "imp_prev_1",
+                            "type": "breach",
+                            "source": "oipc_ab",
+                            "title": "Maple Clinic privacy breach",
+                            "severity": "high",
+                            "verification": "regulator_notice",
+                            "occurred_at": "2026-12-20",
+                            "url": "https://oipc.ab.ca/",
+                        }
+                    ],
+                }
+            ],
+        }
+        idx_403 = si.EntityIndex()
+        with (
+            mock.patch.object(si, "http_get_bytes", return_value=(403, b"")),
+            mock.patch.object(si, "_fetch_eyeeh_live_from_d1", return_value=None),
+        ):
+            cnt, status, _items = si.ingest_eyeeh_breaches(
+                idx_403,
+                "https://data.eyeeh.ca/v1/breaches.json",
+                "https://data.eyeeh.ca/v1/incidents.json",
+                "2026-12-27T00:00:00Z",
+                prior_entities_doc=prior_ent,
+            )
+            self.assertEqual(status, 403)
+            self.assertEqual(cnt, 1)
+            self.assertIn("imp_prev_1", idx_403.impacts)
+
+        # 3. Degraded snapshot guard refuses to clobber committed static snapshots
+        degraded_reason = si._is_degraded_snapshot(
+            {"summary": {"total_entities": 300, "total_impacts": 0}},
+            {"summary": {"total_cases": 0, "sources_active": 0}},
+            {"summary": {"total_entities": 300, "total_impacts": 10}},
+            {"summary": {"total_cases": 150, "sources_active": 20}},
+            offline=False,
+        )
+        self.assertIsNotNone(degraded_reason)
+
+        # 4. Atomic LF write + no-op timestamp churn guard
+        with tempfile.TemporaryDirectory() as tmp:
+            ent_out = Path(tmp) / "entities-index.json"
+            lit_out = Path(tmp) / "litigation-feed.json"
+            with mock.patch.object(si, "utc_now_iso", return_value="2026-12-20T00:00:00Z"):
+                s1 = si.run_sync(offline=True, write_static=True, entities_out=ent_out, litigation_out=lit_out)
+            self.assertTrue(s1["entities_written"])
+            self.assertTrue(s1["litigation_written"])
+            raw_ent = ent_out.read_bytes()
+            self.assertFalse(raw_ent.startswith(b"\xef\xbb\xbf"))
+            self.assertNotIn(b"\r", raw_ent)
+            self.assertEqual(list(Path(tmp).glob("*.tmp")), [])
+
+            # Re-run on a later date with identical offline data -> must skip rewriting & keep snapshot_date
+            with mock.patch.object(si, "utc_now_iso", return_value="2026-12-27T00:00:00Z"):
+                s2 = si.run_sync(offline=True, write_static=True, entities_out=ent_out, litigation_out=lit_out)
+            self.assertFalse(s2["entities_written"])
+            self.assertFalse(s2["litigation_written"])
+            self.assertEqual(json.loads(ent_out.read_text(encoding="utf-8"))["snapshot_date"], "2026-12-20")
+
+    def test_rdap_accept_header_and_canlii_no_redirects(self) -> None:
+        calls: list[tuple[str, dict[str, object]]] = []
+
+        def fake_get(url: str, **kwargs: object) -> tuple[int, bytes]:
+            calls.append((url, kwargs))
+            if "rdap.ca.fury.ca" in url:
+                return 200, json.dumps({"secureDNS": {"delegationSigned": True}, "status": ["active"]}).encode("utf-8")
+            if "rdap.arin.net" in url:
+                return 200, json.dumps({"name": "TEST-ASN", "handle": "AS577"}).encode("utf-8")
+            if "api.canlii.org" in url:
+                return 200, json.dumps({"cases": []}).encode("utf-8")
+            return 403, b""
+
+        with (
+            mock.patch.object(si, "http_get_bytes", side_effect=fake_get),
+            mock.patch.object(si, "_fetch_eyeeh_live_from_d1", return_value=None),
+            mock.patch.object(si.time, "sleep", return_value=None),
+            mock.patch.dict("os.environ", {"CANLII_API_KEY": "dummy-key-for-test"}, clear=False),
+        ):
+            si.run_sync(offline=False, write_static=False)
+
+        cira_calls = [(u, kw) for u, kw in calls if "rdap.ca.fury.ca" in u]
+        arin_calls = [(u, kw) for u, kw in calls if "rdap.arin.net" in u]
+        canlii_calls = [(u, kw) for u, kw in calls if "api.canlii.org" in u]
+        self.assertGreater(len(cira_calls), 0)
+        self.assertGreater(len(arin_calls), 0)
+        self.assertGreater(len(canlii_calls), 0)
+        for _u, kw in cira_calls + arin_calls:
+            self.assertEqual(kw.get("accept"), "application/rdap+json")
+        for _u, kw in canlii_calls:
+            self.assertEqual(kw.get("max_redirects"), 0)
+
+    def test_build_intelligence_repo_root_cache_bust_and_e10_footer(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "site" / "assets" / "data"
+            data_dir.mkdir(parents=True, exist_ok=True)
+            ent_bytes = (json.dumps({"snapshot_date": "2026-12-27", "summary": {"total_entities": 5, "impacted_entities": 2}}) + "\n").encode("utf-8")
+            lit_bytes = (json.dumps({"snapshot_date": "2026-12-27", "summary": {"total_cases": 3, "sources_active": 4, "sources_total": 5}}) + "\n").encode("utf-8")
+            (data_dir / "entities-index.json").write_bytes(ent_bytes)
+            (data_dir / "litigation-feed.json").write_bytes(lit_bytes)
+
+            rc_build = bi.main(["--repo-root", str(root)])
+            self.assertEqual(rc_build, 0)
+            rc_check = bi.main(["--repo-root", str(root), "--check"])
+            self.assertEqual(rc_check, 0)
+
+            out_html = root / "site" / "intelligence" / "index.html"
+            raw = out_html.read_bytes()
+            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
+            self.assertNotIn(b"\r", raw)
+            self.assertEqual(list(out_html.parent.glob("*.tmp")), [])
+
+            text = raw.decode("utf-8")
+            ent_h = hashlib.sha256(ent_bytes).hexdigest()[:8]
+            lit_h = hashlib.sha256(lit_bytes).hexdigest()[:8]
+            self.assertIn(f'data-entities-url="/assets/data/entities-index.json?v={ent_h}"', text)
+            self.assertIn(f'data-litigation-url="/assets/data/litigation-feed.json?v={lit_h}"', text)
+            self.assertIn('id="footer-non-affiliation"', text)
+            self.assertIn("https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md", text)
 
 
 if __name__ == "__main__":

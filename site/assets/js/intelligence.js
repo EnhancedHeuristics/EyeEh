@@ -4,7 +4,9 @@
   var THEME_STORAGE_KEY = "eyeeh-theme";
   var LANG_STORAGE_KEY = "eyeeh-lang";
   var ENTITIES_URL = "/assets/data/entities-index.json";
+  var ENTITIES_URL_RE = /^\/assets\/data\/entities-index\.json(?:\?v=[a-z0-9_-]{1,16})?$/i;
   var LITIGATION_URL = "/assets/data/litigation-feed.json";
+  var LITIGATION_URL_RE = /^\/assets\/data\/litigation-feed\.json(?:\?v=[a-z0-9_-]{1,16})?$/i;
   var PAGE_SIZE = 30;
   var VALID_TABS = ["entities", "litigation", "sources"];
 
@@ -18,17 +20,17 @@
   var CSV_FORMULA_RE = /^[=+\-@\t\r]/;
 
   var SECTOR_LABELS = {
-    "financial-services": "Financial Services & Banking",
-    "healthcare": "Healthcare & Life Sciences",
-    "retail-hospitality": "Retail, Hospitality & POS",
-    "public-sector": "Public Sector & GovTech",
-    "logistics-supply-chain": "Logistics, Aviation & Supply Chain",
-    "professional-services": "Legal, Accounting & Professional Services",
-    "telecom-msp": "Telecom, MSP & IT Infrastructure",
-    "education-research": "Education & Research",
-    "energy-utilities": "Energy, Resources & Utilities",
-    "saas-digital-commerce": "SaaS, Cloud & Digital Commerce",
-    "other": "Other / Multi-Sector"
+    "financial-services": ["Financial Services & Banking", "Services financiers et bancaires"],
+    "healthcare": ["Healthcare & Life Sciences", "Santé et sciences de la vie"],
+    "retail-hospitality": ["Retail, Hospitality & POS", "Commerce de détail, accueil et PDV"],
+    "public-sector": ["Public Sector & GovTech", "Secteur public et GovTech"],
+    "logistics-supply-chain": ["Logistics, Aviation & Supply Chain", "Logistique, aviation et chaîne d'approvisionnement"],
+    "professional-services": ["Legal, Accounting & Professional Services", "Services juridiques, comptables et professionnels"],
+    "telecom-msp": ["Telecom, MSP & IT Infrastructure", "Télécoms, MSP et infrastructure TI"],
+    "education-research": ["Education & Research", "Éducation et recherche"],
+    "energy-utilities": ["Energy, Resources & Utilities", "Énergie, ressources et services publics"],
+    "saas-digital-commerce": ["SaaS, Cloud & Digital Commerce", "SaaS, infonuagique et commerce numérique"],
+    "other": ["Other / Multi-Sector", "Autre / Multisectoriel"]
   };
 
   var TOPIC_LABELS = {
@@ -44,14 +46,21 @@
   };
 
   var SOURCE_LABELS = {
-    osfi_frfi: "OSFI FRFI",
-    boc_rpaa: "BoC RPAA",
-    sec_edgar_ca: "SEC EDGAR (CA)",
-    cra_charities: "CRA Charity",
-    qc_rena: "Québec RENA",
-    eyeeh_services: "EyeEh Monitored",
-    eyeeh_networks: "CA ASN / ISP",
-    kb_registries: "KB Approved Operator"
+    osfi_frfi: ["OSFI FRFI", "IFRF BSIF"],
+    boc_rpaa: ["BoC RPAA", "BdC LAA Paiements"],
+    sec_edgar_ca: ["SEC EDGAR (CA)", "SEC EDGAR (CA)"],
+    cra_charities: ["CRA Charity", "Organisme ARC"],
+    qc_rena: ["Québec RENA", "RENA Québec"],
+    eyeeh_services: ["EyeEh Monitored", "Surveillé par EyeEh"],
+    eyeeh_networks: ["CA ASN / ISP", "ASN / FAI canadien"],
+    kb_registries: ["KB Approved Operator", "Opérateur agréé (Guides)"]
+  };
+
+  var STANDING_LABELS = {
+    active: ["active", "actif"],
+    monitored: ["monitored", "surveillé"],
+    registered: ["registered", "inscrit"],
+    revoked: ["revoked", "révoqué"]
   };
 
   var I18N = {
@@ -72,6 +81,9 @@
     theme_system: ["System", "Système"],
     theme_light: ["Light", "Clair"],
     theme_dark: ["Dark", "Sombre"],
+    bc_nav: ["Breadcrumb", "Fil d'Ariane"],
+    kpi_aria: ["Intelligence summary", "Sommaire des renseignements"],
+    tabs_aria: ["Intelligence sections", "Sections de renseignements"],
     page_heading: ["Canadian Entity Impact & Legal Litigation Intelligence", "Base canadienne d'entités et veille juridique"],
     btn_registries: ["Corporate Registries", "Registres corporatifs"],
     btn_report_tip: ["Report a Breach", "Signaler une fuite"],
@@ -105,9 +117,44 @@
     ]
   };
 
+  function resolveDataAttrUrl(candidate, attrNames, pattern, fallback) {
+    var raw = typeof candidate === "string" ? candidate.trim() : "";
+    if (!raw && typeof document !== "undefined" && document.getElementById) {
+      var main = document.getElementById("main-content");
+      if (main && main.getAttribute) {
+        for (var i = 0; i < attrNames.length; i += 1) {
+          var v = String(main.getAttribute(attrNames[i]) || "").trim();
+          if (v) {
+            raw = v;
+            break;
+          }
+        }
+      }
+    }
+    return pattern.test(raw) ? raw : fallback;
+  }
+
+  function resolveEntitiesUrl(candidate) {
+    return resolveDataAttrUrl(
+      candidate,
+      ["data-entities-data", "data-entities-url", "data-entities-index"],
+      ENTITIES_URL_RE,
+      ENTITIES_URL
+    );
+  }
+
+  function resolveLitigationUrl(candidate) {
+    return resolveDataAttrUrl(
+      candidate,
+      ["data-litigation-data", "data-litigation-url", "data-litigation-feed"],
+      LITIGATION_URL_RE,
+      LITIGATION_URL
+    );
+  }
+
   function isBlockedHost(hostname) {
     var h = String(hostname || "").toLowerCase();
-    if (!h || h === "localhost" || h.endsWith(".local") || h.endsWith(".")) return true;
+    if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".")) return true;
     if (h.indexOf(":") !== -1 || h.indexOf("[") !== -1) return true;
     if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h)) return true;
     var parts = h.split(".");
@@ -135,6 +182,16 @@
     return parsed.toString();
   }
 
+  function safeHref(raw) {
+    if (typeof raw !== "string") return null;
+    var trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 512 || /[\u0000-\u001f\u007f\\]/.test(trimmed)) return null;
+    if (trimmed.startsWith("#") || (trimmed.startsWith("/") && !trimmed.startsWith("//"))) {
+      return trimmed;
+    }
+    return safeHttpsUrl(trimmed);
+  }
+
   function csvCell(raw) {
     var s = String(raw === null || raw === undefined ? "" : raw);
     if (CSV_FORMULA_RE.test(s)) s = "'" + s;
@@ -151,13 +208,15 @@
         if (v === null || v === undefined || v === false) return;
         if (FORBIDDEN_ATTR_RE.test(k)) throw new Error("Disallowed attribute: " + k);
         if (k === "href") {
-          if (String(v).startsWith("#") || (String(v).startsWith("/") && !String(v).startsWith("//"))) {
-            node.setAttribute("href", String(v));
-            return;
-          }
-          var checked = safeHttpsUrl(String(v));
-          if (!checked) throw new Error("Unsafe href: " + String(v));
-          node.setAttribute("href", checked);
+          var checkedHref = safeHref(String(v));
+          if (!checkedHref) throw new Error("Unsafe href: " + String(v));
+          node.setAttribute("href", checkedHref);
+          return;
+        }
+        if (k === "src") {
+          var checkedSrc = safeHttpsUrl(String(v));
+          if (!checkedSrc) throw new Error("Unsafe src: " + String(v));
+          node.setAttribute("src", checkedSrc);
           return;
         }
         if (k === "hidden" || k === "disabled" || k === "checked" || k === "selected") {
@@ -186,7 +245,7 @@
   }
 
   function clearNode(node) {
-    while (node.firstChild) node.removeChild(node.firstChild);
+    while (node && node.firstChild) node.removeChild(node.firstChild);
   }
 
   function parseHash(hashStr) {
@@ -248,11 +307,14 @@
 
   globalThis.__EYEEH_INTEL_PURE__ = {
     safeHttpsUrl: safeHttpsUrl,
+    safeHref: safeHref,
     csvCell: csvCell,
     el: el,
     parseHash: parseHash,
     filterEntities: filterEntities,
-    filterCases: filterCases
+    filterCases: filterCases,
+    resolveEntitiesUrl: resolveEntitiesUrl,
+    resolveLitigationUrl: resolveLitigationUrl
   };
 
   if (typeof window === "undefined" || typeof document === "undefined" || typeof fetch !== "function") {
@@ -274,13 +336,93 @@
     litQuery: "",
     litPage: 1,
     entitiesData: null,
-    litigationData: null
+    litigationData: null,
+    loadFailed: false
   };
+
+  function t(en, fr) {
+    return state.lang === "fr" ? fr : en;
+  }
 
   function tr(key) {
     var e = I18N[key];
     if (!e) return key;
     return state.lang === "fr" ? e[1] : e[0];
+  }
+
+  function sectorLabel(key) {
+    var pair = SECTOR_LABELS[key];
+    if (!pair) return String(key || "");
+    return state.lang === "fr" ? pair[1] : pair[0];
+  }
+
+  function topicLabel(key) {
+    var pair = TOPIC_LABELS[key];
+    if (!pair) return String(key || "");
+    return state.lang === "fr" ? pair[1] : pair[0];
+  }
+
+  function sourceLabel(key) {
+    var pair = SOURCE_LABELS[key];
+    if (!pair) return String(key || "");
+    return state.lang === "fr" ? pair[1] : pair[0];
+  }
+
+  function standingLabel(key) {
+    var norm = String(key || "").toLowerCase();
+    var pair = STANDING_LABELS[norm];
+    if (!pair) return String(key || "");
+    return state.lang === "fr" ? pair[1] : pair[0];
+  }
+
+  function createTimeoutSignal(ms) {
+    return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(ms)
+      : undefined;
+  }
+
+  function makeFetchOptions() {
+    var opts = { credentials: "omit" };
+    var sig = createTimeoutSignal(10000);
+    if (sig) opts.signal = sig;
+    return opts;
+  }
+
+  function clearKpisToPlaceholder() {
+    ["intel-kpi-entities", "intel-kpi-impacted", "intel-kpi-cases", "intel-kpi-sources", "intel-updated"].forEach(function (id) {
+      var node = document.getElementById(id);
+      if (node) node.textContent = "\u2014";
+    });
+  }
+
+  function renderKpis() {
+    if (state.loadFailed) {
+      clearKpisToPlaceholder();
+      return;
+    }
+    if (!state.entitiesData || !state.litigationData) return;
+    var locale = state.lang === "fr" ? "fr-CA" : "en-CA";
+    var eSum = state.entitiesData.summary || {};
+    var lSum = state.litigationData.summary || {};
+    var kE = document.getElementById("intel-kpi-entities");
+    var kI = document.getElementById("intel-kpi-impacted");
+    var kC = document.getElementById("intel-kpi-cases");
+    var kS = document.getElementById("intel-kpi-sources");
+    var upd = document.getElementById("intel-updated");
+    if (kE) kE.textContent = Number(eSum.total_entities || 0).toLocaleString(locale);
+    if (kI) kI.textContent = Number(eSum.impacted_entities || 0).toLocaleString(locale);
+    if (kC) kC.textContent = Number(lSum.total_cases || 0).toLocaleString(locale);
+    if (kS) kS.textContent = String(lSum.sources_active || 0) + " / " + String(lSum.sources_total || 0);
+    if (upd && state.entitiesData.snapshot_date) upd.textContent = state.entitiesData.snapshot_date;
+  }
+
+  function renderLoadedPanels() {
+    var entPanel = document.getElementById("panel-entities");
+    var litPanel = document.getElementById("panel-litigation");
+    var srcPanel = document.getElementById("panel-sources");
+    if (entPanel && state.entitiesData) renderEntitiesPanel(entPanel, state.entitiesData);
+    if (litPanel && state.litigationData) renderLitigationPanel(litPanel, state.litigationData);
+    if (srcPanel && state.litigationData) renderSourcesPanel(srcPanel, state.litigationData);
   }
 
   function applyTheme(choice) {
@@ -304,10 +446,16 @@
       var k = node.getAttribute("data-i18n-aria");
       if (I18N[k]) node.setAttribute("aria-label", tr(k));
     });
+    var tablist = document.getElementById("intel-tablist");
+    if (tablist) tablist.setAttribute("aria-label", tr("tabs_aria"));
+    var kpiGrid = document.querySelector ? document.querySelector(".kb-kpi-grid") : null;
+    if (kpiGrid && kpiGrid.setAttribute) kpiGrid.setAttribute("aria-label", tr("kpi_aria"));
     document.querySelectorAll("[data-lang-choice]").forEach(function (btn) {
       btn.setAttribute("aria-pressed", btn.getAttribute("data-lang-choice") === state.lang ? "true" : "false");
     });
     try { localStorage.setItem(LANG_STORAGE_KEY, state.lang); } catch (_e) {}
+    renderKpis();
+    renderLoadedPanels();
   }
 
   function updateHash() {
@@ -343,46 +491,70 @@
 
   function ptSelectOptions() {
     return [
-      ["all", "All jurisdictions"], ["CA", "Federal / Pan-Canadian (CA)"],
+      ["all", t("All jurisdictions", "Toutes les juridictions")],
+      ["CA", t("Federal / Pan-Canadian (CA)", "Fédéral / Pancanadien (CA)")],
       ["BC", "BC"], ["AB", "AB"], ["SK", "SK"], ["MB", "MB"], ["ON", "ON"],
       ["QC", "QC"], ["NB", "NB"], ["NS", "NS"], ["PE", "PE"], ["NL", "NL"],
       ["YT", "YT"], ["NT", "NT"], ["NU", "NU"]
     ].map(function (pair) { return el("option", { value: pair[0] }, pair[1]); });
   }
 
+  function restorePaginationFocus(focusDir, prevBtn, nextBtn, headingEl) {
+    if (!focusDir) return;
+    var preferred = focusDir === "next" ? nextBtn : prevBtn;
+    var alternate = focusDir === "next" ? prevBtn : nextBtn;
+    var target = !preferred.disabled
+      ? preferred
+      : (!alternate.disabled ? alternate : headingEl);
+    if (target && typeof target.focus === "function") {
+      target.focus();
+    }
+  }
+
   function renderEntitiesPanel(panel, data) {
+    if (!panel || !data) return;
     clearNode(panel);
     var sec = el("section", { class: "kb-section-block", "aria-labelledby": "ent-h" });
-    sec.appendChild(el("h2", { id: "ent-h" }, "Centralized Canadian Entity Impact Directory"));
+    var headingEl = el(
+      "h2",
+      { id: "ent-h", tabindex: "-1" },
+      t("Centralized Canadian Entity Impact Directory", "Répertoire centralisé des entités canadiennes et impacts")
+    );
+    sec.appendChild(headingEl);
 
     var controls = el("div", { class: "kb-inline-controls" });
-    var qIn = el("input", { id: "ent-q", type: "search", placeholder: "Name, domain, ASN, registry ID...", value: state.entQuery });
-    var secSel = el("select", { id: "ent-sec" }, [el("option", { value: "all" }, "All sectors")].concat(
-      Object.keys(SECTOR_LABELS).map(function (k) { return el("option", { value: k }, SECTOR_LABELS[k]); })
+    var qIn = el("input", {
+      id: "ent-q",
+      type: "search",
+      placeholder: t("Name, domain, ASN, registry ID...", "Nom, domaine, ASN, ID de registre..."),
+      value: state.entQuery
+    });
+    var secSel = el("select", { id: "ent-sec" }, [el("option", { value: "all" }, t("All sectors", "Tous les secteurs"))].concat(
+      Object.keys(SECTOR_LABELS).map(function (k) { return el("option", { value: k }, sectorLabel(k)); })
     ));
     secSel.value = state.entSector;
     var ptSel = el("select", { id: "ent-pt" }, ptSelectOptions());
     ptSel.value = state.entPt;
     var srcSel = el("select", { id: "ent-src" }, [
-      el("option", { value: "all" }, "All sources"),
-      el("option", { value: "osfi_frfi" }, "OSFI Regulated FIs"),
-      el("option", { value: "boc_rpaa" }, "Bank of Canada RPAA PSPs"),
-      el("option", { value: "sec_edgar_ca" }, "SEC EDGAR (Dual-Listed CA)"),
-      el("option", { value: "cra_charities" }, "CRA Charities"),
-      el("option", { value: "qc_rena" }, "Québec RENA (AMP)"),
-      el("option", { value: "eyeeh_services" }, "EyeEh Monitored Services"),
-      el("option", { value: "eyeeh_networks" }, "Canadian ISP / ASN"),
-      el("option", { value: "kb_registries" }, "Approved Operators (KB)")
+      el("option", { value: "all" }, t("All sources", "Toutes les sources")),
+      el("option", { value: "osfi_frfi" }, t("OSFI Regulated FIs", "IFRF réglementées (BSIF)")),
+      el("option", { value: "boc_rpaa" }, t("Bank of Canada RPAA PSPs", "FSP enregistrés LAA (Banque du Canada)")),
+      el("option", { value: "sec_edgar_ca" }, t("SEC EDGAR (Dual-Listed CA)", "SEC EDGAR (sociétés CA cotées)")),
+      el("option", { value: "cra_charities" }, t("CRA Charities", "Organismes de bienfaisance (ARC)")),
+      el("option", { value: "qc_rena" }, t("Québec RENA (AMP)", "Québec RENA (AMP)")),
+      el("option", { value: "eyeeh_services" }, t("EyeEh Monitored Services", "Services surveillés EyeEh")),
+      el("option", { value: "eyeeh_networks" }, t("Canadian ISP / ASN", "FAI / ASN canadiens")),
+      el("option", { value: "kb_registries" }, t("Approved Operators (KB)", "Opérateurs agréés (Guides)"))
     ]);
     srcSel.value = state.entSource;
     var impChk = el("input", { id: "ent-imp", type: "checkbox", checked: state.entImpactedOnly });
-    var exportBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, "Export CSV");
+    var exportBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Export CSV", "Exporter CSV"));
 
-    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "ent-q" }, "Search"), qIn]));
-    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "ent-sec" }, "Sector"), secSel]));
-    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "ent-pt" }, "Jurisdiction"), ptSel]));
-    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "ent-src" }, "Source"), srcSel]));
-    controls.appendChild(el("div", { class: "kb-control-field" }, el("label", { class: "kb-check-label" }, [impChk, "Impacted only"])));
+    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "ent-q" }, t("Search", "Recherche")), qIn]));
+    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "ent-sec" }, t("Sector", "Secteur")), secSel]));
+    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "ent-pt" }, t("Jurisdiction", "Juridiction")), ptSel]));
+    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "ent-src" }, t("Source", "Source")), srcSel]));
+    controls.appendChild(el("div", { class: "kb-control-field" }, el("label", { class: "kb-check-label" }, [impChk, t("Impacted only", "Touchées seulement")])));
     controls.appendChild(el("div", { class: "kb-control-field" }, exportBtn));
     sec.appendChild(controls);
 
@@ -394,34 +566,39 @@
     sec.appendChild(pager);
     panel.appendChild(sec);
 
-    function draw() {
+    function draw(focusDir) {
       var rows = filterEntities(data.entities, {
         sector: state.entSector, pt: state.entPt, source: state.entSource,
         impactedOnly: state.entImpactedOnly, q: state.entQuery
       });
       var pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
       if (state.entPage > pages) state.entPage = pages;
+      if (state.entPage < 1) state.entPage = 1;
       var slice = rows.slice((state.entPage - 1) * PAGE_SIZE, state.entPage * PAGE_SIZE);
-      meta.textContent = rows.length + " matching entity record(s) (of " + (data.summary.total_entities || 0) + " tracked)";
+      var trackedTotal = (data.summary && data.summary.total_entities) || 0;
+      meta.textContent = t(
+        rows.length + " matching entity record(s) (of " + trackedTotal + " tracked)",
+        rows.length + " entité(s) correspondante(s) (sur " + trackedTotal + " suivies)"
+      );
       clearNode(wrap);
       if (!slice.length) {
-        wrap.appendChild(el("p", { class: "section-note" }, "No entities match the active filters."));
+        wrap.appendChild(el("p", { class: "section-note" }, t("No entities match the active filters.", "Aucune entité ne correspond aux filtres actifs.")));
       } else {
         var tbl = el("table", { class: "kb-table" });
         tbl.appendChild(el("thead", null, el("tr", null, [
-          el("th", { scope: "col" }, "Entity"),
-          el("th", { scope: "col" }, "Sector & PT"),
-          el("th", { scope: "col" }, "Source / Standing"),
-          el("th", { scope: "col" }, "Impacts"),
-          el("th", { scope: "col" }, "Verify")
+          el("th", { scope: "col" }, t("Entity", "Entité")),
+          el("th", { scope: "col" }, t("Sector & PT", "Secteur et prov./terr.")),
+          el("th", { scope: "col" }, t("Source / Standing", "Source / Statut")),
+          el("th", { scope: "col" }, t("Impacts", "Impacts")),
+          el("th", { scope: "col" }, t("Verify", "Vérifier"))
         ])));
         var tb = el("tbody");
         slice.forEach(function (ent) {
-          var impNodes = [el("span", { class: "kb-badge-level" }, "Score " + ent.impact_score)];
+          var impNodes = [el("span", { class: "kb-badge-level" }, t("Score ", "Indice ") + ent.impact_score)];
           var counts = [];
-          if (ent.breach_count > 0) counts.push(ent.breach_count + " breach");
-          if (ent.advisory_count > 0) counts.push(ent.advisory_count + " adv");
-          if (ent.litigation_count > 0) counts.push(ent.litigation_count + " legal");
+          if (ent.breach_count > 0) counts.push(ent.breach_count + t(" breach", " fuite(s)"));
+          if (ent.advisory_count > 0) counts.push(ent.advisory_count + t(" adv", " avis"));
+          if (ent.litigation_count > 0) counts.push(ent.litigation_count + t(" legal", " litige(s)"));
           if (counts.length) impNodes.push(el("div", { class: "kb-q-note" }, counts.join(" \u00b7 ")));
           var topImp = (ent.impacts || [])[0];
           if (topImp && topImp.title) {
@@ -433,8 +610,8 @@
           if (ent.sec_cik) enrichBits.push("SEC: " + ent.sec_cik + ((ent.tickers && ent.tickers.length) ? " (" + ent.tickers.join("/") + ")" : ""));
           if (ent.arin_handle) enrichBits.push("ARIN: " + ent.arin_handle);
           if (ent.dnssec_signed === true) enrichBits.push("DNSSEC \u2713");
-          else if (ent.dnssec_signed === false) enrichBits.push("DNSSEC unsigned");
-          if (ent.federal_contracts_count > 0) enrichBits.push("Fed contracts: " + ent.federal_contracts_count);
+          else if (ent.dnssec_signed === false) enrichBits.push(t("DNSSEC unsigned", "DNSSEC non signé"));
+          if (ent.federal_contracts_count > 0) enrichBits.push(t("Fed contracts: ", "Contrats féd. : ") + ent.federal_contracts_count);
           tb.appendChild(el("tr", null, [
             el("td", null, [
               el("strong", null, ent.name),
@@ -443,15 +620,15 @@
               enrichBits.length ? el("div", { class: "kb-q-note" }, enrichBits.join(" \u00b7 ")) : null
             ]),
             el("td", null, [
-              SECTOR_LABELS[ent.sector] || ent.sector,
+              sectorLabel(ent.sector),
               el("div", { class: "kb-q-note" }, (ent.jurisdictions || [ent.jurisdiction]).join(", "))
             ]),
             el("td", null, [
-              SOURCE_LABELS[ent.registry_source] || ent.registry_source,
-              el("div", { class: "kb-q-note" }, ent.standing + (ent.registry_id ? " \u00b7 " + ent.registry_id : ""))
+              sourceLabel(ent.registry_source),
+              el("div", { class: "kb-q-note" }, standingLabel(ent.standing) + (ent.registry_id ? " \u00b7 " + ent.registry_id : ""))
             ]),
             el("td", null, impNodes),
-            el("td", null, safeHttpsUrl(ent.verification_url) ? el("a", { href: ent.verification_url, rel: "noopener noreferrer" }, "Official \u2197") : "\u2014")
+            el("td", null, safeHttpsUrl(ent.verification_url) ? el("a", { href: ent.verification_url, rel: "noopener noreferrer" }, t("Official \u2197", "Officiel \u2197")) : "\u2014")
           ]));
         });
         tbl.appendChild(tb);
@@ -459,12 +636,21 @@
       }
 
       clearNode(pager);
-      var prev = el("button", { type: "button", class: "btn btn-small btn-secondary", disabled: state.entPage <= 1 }, "Previous");
-      var next = el("button", { type: "button", class: "btn btn-small btn-secondary", disabled: state.entPage >= pages }, "Next");
-      prev.addEventListener("click", function () { state.entPage -= 1; draw(); });
-      next.addEventListener("click", function () { state.entPage += 1; draw(); });
-      pager.appendChild(el("span", null, "Page " + state.entPage + " of " + pages));
+      var prev = el(
+        "button",
+        { type: "button", class: "btn btn-small btn-secondary", "data-page-dir": "prev", disabled: state.entPage <= 1 },
+        t("Previous", "Précédent")
+      );
+      var next = el(
+        "button",
+        { type: "button", class: "btn btn-small btn-secondary", "data-page-dir": "next", disabled: state.entPage >= pages },
+        t("Next", "Suivant")
+      );
+      prev.addEventListener("click", function () { state.entPage -= 1; draw("prev"); });
+      next.addEventListener("click", function () { state.entPage += 1; draw("next"); });
+      pager.appendChild(el("span", null, t("Page " + state.entPage + " of " + pages, "Page " + state.entPage + " sur " + pages)));
       pager.appendChild(el("div", { class: "kb-hero-actions" }, [prev, next]));
+      restorePaginationFocus(focusDir, prev, next, headingEl);
     }
 
     exportBtn.addEventListener("click", function () {
@@ -490,26 +676,40 @@
   }
 
   function renderLitigationPanel(panel, data) {
+    if (!panel || !data) return;
     clearNode(panel);
     var sec = el("section", { class: "kb-section-block", "aria-labelledby": "lit-h" });
-    sec.appendChild(el("h2", { id: "lit-h" }, "CanLII, Court & Privacy Tribunal Litigation Monitor"));
-    sec.appendChild(el("p", { class: "section-note" }, data.compliance_note || ""));
+    var headingEl = el(
+      "h2",
+      { id: "lit-h", tabindex: "-1" },
+      t("CanLII, Court & Privacy Tribunal Litigation Monitor", "Veille juridique : CanLII, tribunaux et commissaires à la vie privée")
+    );
+    sec.appendChild(headingEl);
+    var complianceNote = state.lang === "fr"
+      ? (data.compliance_note_fr || "Flux de métadonnées uniquement, conforme aux conditions d'utilisation de CanLII (aucune copie intégrale des jugements).")
+      : (data.compliance_note || "Metadata-only feed compliant with CanLII Terms of Use (zero full-text judgment mirroring).");
+    sec.appendChild(el("p", { class: "section-note" }, complianceNote));
 
     var controls = el("div", { class: "kb-inline-controls" });
-    var qIn = el("input", { id: "lit-q", type: "search", placeholder: "Case name, citation, court, entity...", value: state.litQuery });
-    var topicSel = el("select", { id: "lit-topic" }, [el("option", { value: "all" }, "All legal topics")].concat(
-      Object.keys(TOPIC_LABELS).map(function (k) { return el("option", { value: k }, TOPIC_LABELS[k][0]); })
+    var qIn = el("input", {
+      id: "lit-q",
+      type: "search",
+      placeholder: t("Case name, citation, court, entity...", "Intitulé, référence, tribunal, entité..."),
+      value: state.litQuery
+    });
+    var topicSel = el("select", { id: "lit-topic" }, [el("option", { value: "all" }, t("All legal topics", "Tous les sujets juridiques"))].concat(
+      Object.keys(TOPIC_LABELS).map(function (k) { return el("option", { value: k }, topicLabel(k)); })
     ));
     topicSel.value = state.litTopic;
     var ptSel = el("select", { id: "lit-pt" }, ptSelectOptions());
     ptSel.value = state.litPt;
     var matchChk = el("input", { id: "lit-match", type: "checkbox", checked: state.litMatchedOnly });
-    var exportBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, "Export CSV");
+    var exportBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Export CSV", "Exporter CSV"));
 
-    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "lit-q" }, "Search"), qIn]));
-    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "lit-topic" }, "Topic"), topicSel]));
-    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "lit-pt" }, "Jurisdiction"), ptSel]));
-    controls.appendChild(el("div", { class: "kb-control-field" }, el("label", { class: "kb-check-label" }, [matchChk, "Linked entities only"])));
+    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "lit-q" }, t("Search", "Recherche")), qIn]));
+    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "lit-topic" }, t("Topic", "Sujet")), topicSel]));
+    controls.appendChild(el("div", { class: "kb-control-field" }, [el("label", { for: "lit-pt" }, t("Jurisdiction", "Juridiction")), ptSel]));
+    controls.appendChild(el("div", { class: "kb-control-field" }, el("label", { class: "kb-check-label" }, [matchChk, t("Linked entities only", "Entités liées seulement")])));
     controls.appendChild(el("div", { class: "kb-control-field" }, exportBtn));
     sec.appendChild(controls);
 
@@ -521,30 +721,33 @@
     sec.appendChild(pager);
     panel.appendChild(sec);
 
-    function draw() {
+    function draw(focusDir) {
       var rows = filterCases(data.cases, {
         topic: state.litTopic, pt: state.litPt, matchedOnly: state.litMatchedOnly, q: state.litQuery
       });
       var pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
       if (state.litPage > pages) state.litPage = pages;
+      if (state.litPage < 1) state.litPage = 1;
       var slice = rows.slice((state.litPage - 1) * PAGE_SIZE, state.litPage * PAGE_SIZE);
-      meta.textContent = rows.length + " matching decision(s) / notice(s)";
+      meta.textContent = t(
+        rows.length + " matching decision(s) / notice(s)",
+        rows.length + " décision(s) ou avis correspondant(s)"
+      );
       clearNode(grid);
       if (!slice.length) {
-        grid.appendChild(el("p", { class: "section-note" }, "No legal decisions match the active filters."));
+        grid.appendChild(el("p", { class: "section-note" }, t("No legal decisions match the active filters.", "Aucune décision juridique ne correspond aux filtres actifs.")));
       } else {
         slice.forEach(function (c) {
           var tags = el("ul", { class: "kb-tag-list", role: "list" });
           (c.topic_tags || []).forEach(function (tg) {
-            var lbl = TOPIC_LABELS[tg] ? TOPIC_LABELS[tg][0] : tg;
-            tags.appendChild(el("li", { class: "kb-tag" }, lbl));
+            tags.appendChild(el("li", { class: "kb-tag" }, topicLabel(tg)));
           });
           var actions = el("div", { class: "kb-card-actions" });
           if (safeHttpsUrl(c.source_url)) {
-            actions.appendChild(el("a", { class: "btn btn-small btn-primary", href: c.source_url, rel: "noopener noreferrer" }, "Official Source \u2197"));
+            actions.appendChild(el("a", { class: "btn btn-small btn-primary", href: c.source_url, rel: "noopener noreferrer" }, t("Official Source \u2197", "Source officielle \u2197")));
           }
           if (safeHttpsUrl(c.canlii_url) && c.canlii_url !== c.source_url) {
-            actions.appendChild(el("a", { class: "btn btn-small btn-secondary", href: c.canlii_url, rel: "noopener noreferrer" }, "Find on CanLII \u2197"));
+            actions.appendChild(el("a", { class: "btn btn-small btn-secondary", href: c.canlii_url, rel: "noopener noreferrer" }, t("Find on CanLII \u2197", "Voir sur CanLII \u2197")));
           }
           var kids = [
             el("div", { class: "kb-module-head" }, [
@@ -558,7 +761,7 @@
           ];
           if (c.matched_entities && c.matched_entities.length) {
             kids.push(el("p", { class: "kb-q-note" }, [
-              el("strong", null, "Linked entities: "),
+              el("strong", null, t("Linked entities: ", "Entités liées : ")),
               c.matched_entities.map(function (m) { return m.name; }).join(", ")
             ]));
           }
@@ -568,12 +771,21 @@
       }
 
       clearNode(pager);
-      var prev = el("button", { type: "button", class: "btn btn-small btn-secondary", disabled: state.litPage <= 1 }, "Previous");
-      var next = el("button", { type: "button", class: "btn btn-small btn-secondary", disabled: state.litPage >= pages }, "Next");
-      prev.addEventListener("click", function () { state.litPage -= 1; draw(); });
-      next.addEventListener("click", function () { state.litPage += 1; draw(); });
-      pager.appendChild(el("span", null, "Page " + state.litPage + " of " + pages));
+      var prev = el(
+        "button",
+        { type: "button", class: "btn btn-small btn-secondary", "data-page-dir": "prev", disabled: state.litPage <= 1 },
+        t("Previous", "Précédent")
+      );
+      var next = el(
+        "button",
+        { type: "button", class: "btn btn-small btn-secondary", "data-page-dir": "next", disabled: state.litPage >= pages },
+        t("Next", "Suivant")
+      );
+      prev.addEventListener("click", function () { state.litPage -= 1; draw("prev"); });
+      next.addEventListener("click", function () { state.litPage += 1; draw("next"); });
+      pager.appendChild(el("span", null, t("Page " + state.litPage + " of " + pages, "Page " + state.litPage + " sur " + pages)));
       pager.appendChild(el("div", { class: "kb-hero-actions" }, [prev, next]));
+      restorePaginationFocus(focusDir, prev, next, headingEl);
     }
 
     exportBtn.addEventListener("click", function () {
@@ -597,23 +809,39 @@
   }
 
   function renderSourcesPanel(panel, litData) {
+    if (!panel || !litData) return;
     clearNode(panel);
     var sec = el("section", { class: "kb-section-block", "aria-labelledby": "src-h" });
-    sec.appendChild(el("h2", { id: "src-h" }, "Source Health, Attribution & CanLII Compliance"));
-    sec.appendChild(el("p", { class: "section-note" }, "CanLII REST API v1 adapter is " + (litData.canlii_api_enabled ? "ACTIVE (metadata-only)." : "standby (activates automatically when CANLII_API_KEY is configured). Zero full-text judgments are stored.")));
+    sec.appendChild(el(
+      "h2",
+      { id: "src-h" },
+      t("Source Health, Attribution & CanLII Compliance", "État des sources, attribution et conformité CanLII")
+    ));
+    var canliiMsg = litData.canlii_api_enabled
+      ? t(
+          "CanLII REST API v1 adapter is ACTIVE (metadata-only).",
+          "L'adaptateur API REST v1 de CanLII est ACTIF (métadonnées uniquement)."
+        )
+      : t(
+          "CanLII REST API v1 adapter is standby (activates automatically when CANLII_API_KEY is configured). Zero full-text judgments are stored.",
+          "L'adaptateur API REST v1 de CanLII est en veille (s'active automatiquement lorsque CANLII_API_KEY est configurée). Aucun jugement intégral n'est stocké."
+        );
+    sec.appendChild(el("p", { class: "section-note" }, canliiMsg));
 
     var wrap = el("div", { class: "kb-table-wrap", tabindex: "0", role: "region", "aria-labelledby": "src-h" });
     var tbl = el("table", { class: "kb-table" });
     tbl.appendChild(el("thead", null, el("tr", null, [
-      el("th", { scope: "col" }, "Source"),
-      el("th", { scope: "col" }, "Kind"),
-      el("th", { scope: "col" }, "Status"),
-      el("th", { scope: "col" }, "Items / Matched"),
-      el("th", { scope: "col" }, "Attribution")
+      el("th", { scope: "col" }, t("Source", "Source")),
+      el("th", { scope: "col" }, t("Kind", "Type")),
+      el("th", { scope: "col" }, t("Status", "État")),
+      el("th", { scope: "col" }, t("Items / Matched", "Éléments / Liés")),
+      el("th", { scope: "col" }, t("Attribution", "Attribution"))
     ])));
     var tb = el("tbody");
     (litData.sources || []).forEach(function (s) {
-      var stLbl = s.last_status === 200 ? "HTTP 200 OK" : (s.last_status === 0 ? "Standby / Skipped" : "HTTP " + s.last_status);
+      var stLbl = s.last_status === 200
+        ? "HTTP 200 OK"
+        : (s.last_status === 0 ? t("Standby / Skipped", "En veille / Ignoré") : "HTTP " + s.last_status);
       tb.appendChild(el("tr", null, [
         el("td", null, el("strong", null, s.name)),
         el("td", null, s.kind),
@@ -629,16 +857,27 @@
 
     if (Array.isArray(litData.cve_epss) && litData.cve_epss.length > 0) {
       var epssSec = el("section", { class: "kb-section-block", "aria-labelledby": "epss-h" });
-      epssSec.appendChild(el("h2", { id: "epss-h" }, "Active CVE Exploitation Risk (FIRST EPSS)"));
-      epssSec.appendChild(el("p", { class: "section-note" }, "30-day exploitation probability scores from FIRST EPSS for CVEs currently referenced in EyeEh breach and advisory feeds."));
+      epssSec.appendChild(el(
+        "h2",
+        { id: "epss-h" },
+        t("Active CVE Exploitation Risk (FIRST EPSS)", "Risque d'exploitation des CVE actives (FIRST EPSS)")
+      ));
+      epssSec.appendChild(el(
+        "p",
+        { class: "section-note" },
+        t(
+          "30-day exploitation probability scores from FIRST EPSS for CVEs currently referenced in EyeEh breach and advisory feeds.",
+          "Probabilité d'exploitation à 30 jours selon FIRST EPSS pour les CVE référencées dans les flux de fuites et d'avis EyeEh."
+        )
+      ));
       var eWrap = el("div", { class: "kb-table-wrap", tabindex: "0", role: "region", "aria-labelledby": "epss-h" });
       var eTbl = el("table", { class: "kb-table" });
       eTbl.appendChild(el("thead", null, el("tr", null, [
         el("th", { scope: "col" }, "CVE"),
-        el("th", { scope: "col" }, "EPSS 30-Day Prob."),
-        el("th", { scope: "col" }, "Percentile"),
-        el("th", { scope: "col" }, "Date"),
-        el("th", { scope: "col" }, "Reference")
+        el("th", { scope: "col" }, t("EPSS 30-Day Prob.", "Prob. EPSS 30 j")),
+        el("th", { scope: "col" }, t("Percentile", "Centile")),
+        el("th", { scope: "col" }, t("Date", "Date")),
+        el("th", { scope: "col" }, t("Reference", "Référence"))
       ])));
       var eTb = el("tbody");
       litData.cve_epss.forEach(function (item) {
@@ -660,6 +899,10 @@
   }
 
   function boot() {
+    state.entitiesData = null;
+    state.litigationData = null;
+    state.loadFailed = false;
+
     var savedTheme = "system";
     var savedLang = "en";
     try {
@@ -697,10 +940,10 @@
 
     function activateTab(tab, push) {
       state.tab = VALID_TABS.indexOf(tab) !== -1 ? tab : "entities";
-      tabs.forEach(function (t) {
-        var sel = t.getAttribute("data-tab") === state.tab;
-        t.setAttribute("aria-selected", sel ? "true" : "false");
-        t.setAttribute("tabindex", sel ? "0" : "-1");
+      tabs.forEach(function (tabEl) {
+        var sel = tabEl.getAttribute("data-tab") === state.tab;
+        tabEl.setAttribute("aria-selected", sel ? "true" : "false");
+        tabEl.setAttribute("tabindex", sel ? "0" : "-1");
       });
       VALID_TABS.forEach(function (k) {
         if (panels[k]) panels[k].hidden = k !== state.tab;
@@ -726,32 +969,35 @@
 
     activateTab(state.tab, false);
 
-    Promise.all([
-      fetch(ENTITIES_URL, { credentials: "omit" }).then(function (r) { if (!r.ok) throw new Error("ent"); return r.json(); }),
-      fetch(LITIGATION_URL, { credentials: "omit" }).then(function (r) { if (!r.ok) throw new Error("lit"); return r.json(); })
+    var entitiesUrl = resolveEntitiesUrl();
+    var litigationUrl = resolveLitigationUrl();
+
+    return Promise.all([
+      fetch(entitiesUrl, makeFetchOptions()).then(function (r) { if (!r.ok) throw new Error("ent"); return r.json(); }),
+      fetch(litigationUrl, makeFetchOptions()).then(function (r) { if (!r.ok) throw new Error("lit"); return r.json(); })
     ]).then(function (results) {
       state.entitiesData = results[0];
       state.litigationData = results[1];
-      var eSum = state.entitiesData.summary || {};
-      var lSum = state.litigationData.summary || {};
-      var kE = document.getElementById("intel-kpi-entities");
-      var kI = document.getElementById("intel-kpi-impacted");
-      var kC = document.getElementById("intel-kpi-cases");
-      var kS = document.getElementById("intel-kpi-sources");
-      var upd = document.getElementById("intel-updated");
-      if (kE) kE.textContent = Number(eSum.total_entities || 0).toLocaleString("en-CA");
-      if (kI) kI.textContent = Number(eSum.impacted_entities || 0).toLocaleString("en-CA");
-      if (kC) kC.textContent = Number(lSum.total_cases || 0).toLocaleString("en-CA");
-      if (kS) kS.textContent = String(lSum.sources_active || 0) + " / " + String(lSum.sources_total || 0);
-      if (upd && state.entitiesData.snapshot_date) upd.textContent = state.entitiesData.snapshot_date;
-      renderEntitiesPanel(panels.entities, state.entitiesData);
-      renderLitigationPanel(panels.litigation, state.litigationData);
-      renderSourcesPanel(panels.sources, state.litigationData);
+      state.loadFailed = false;
+      var err = document.getElementById("intel-error");
+      if (err) err.hidden = true;
+      renderKpis();
+      renderLoadedPanels();
     }).catch(function () {
+      state.loadFailed = true;
+      clearKpisToPlaceholder();
       var err = document.getElementById("intel-error");
       if (err) err.hidden = false;
     });
   }
+
+  globalThis.__EYEEH_INTEL_APP__ = {
+    applyLang: applyLang,
+    renderEntitiesPanel: renderEntitiesPanel,
+    renderLitigationPanel: renderLitigationPanel,
+    renderSourcesPanel: renderSourcesPanel,
+    boot: boot
+  };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);

@@ -2,15 +2,18 @@
 """Zero-dependency static generator for EyeEh /intelligence/ unified tabbed hub.
 
 Generates site/intelligence/index.html (pure-static, zero inline scripts/styles,
-WCAG 2.2 AA, noscript fallback). Supports --check mode.
+WCAG 2.2 AA, noscript fallback). Supports --check and --repo-root modes.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -37,17 +40,58 @@ def esc(text: str) -> str:
     return html.escape(str(text), quote=True)
 
 
-def render_page() -> str:
+def _short_sha256(path: Path) -> str:
+    if not path.is_file():
+        return "0"
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+
+
+def _atomic_write_text_lf(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="\n",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(text)
+            handle.flush()
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
+
+
+def render_page(repo_root: Path | None = None) -> str:
+    root = repo_root.resolve() if repo_root is not None else REPO_ROOT
+    entities_path = root / "site" / "assets" / "data" / "entities-index.json"
+    litigation_path = root / "site" / "assets" / "data" / "litigation-feed.json"
+
     ent_summary = {"total_entities": 0, "impacted_entities": 0, "total_impacts": 0}
     lit_summary = {"total_cases": 0, "sources_active": 0, "sources_total": 0}
     snap_date = "2026-12-23"
-    if ENTITIES_PATH.is_file():
-        doc = json.loads(ENTITIES_PATH.read_text(encoding="utf-8"))
+    if entities_path.is_file():
+        doc = json.loads(entities_path.read_text(encoding="utf-8"))
         ent_summary = doc.get("summary", ent_summary)
         snap_date = str(doc.get("snapshot_date") or snap_date)
-    if LITIGATION_PATH.is_file():
-        doc = json.loads(LITIGATION_PATH.read_text(encoding="utf-8"))
+    if litigation_path.is_file():
+        doc = json.loads(litigation_path.read_text(encoding="utf-8"))
         lit_summary = doc.get("summary", lit_summary)
+
+    ent_v = _short_sha256(entities_path)
+    lit_v = _short_sha256(litigation_path)
+    entities_href = f"/assets/data/entities-index.json?v={ent_v}"
+    litigation_href = f"/assets/data/litigation-feed.json?v={lit_v}"
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -117,7 +161,7 @@ def render_page() -> str:
     </div>
   </header>
 
-  <main id="main-content" class="container main-content" tabindex="-1">
+  <main id="main-content" class="container main-content" tabindex="-1" data-entities-url="{esc(entities_href)}" data-litigation-url="{esc(litigation_href)}">
     <nav class="breadcrumb" aria-label="Breadcrumb">
       <ol>
         <li><a href="/">EyeEh</a></li>
@@ -179,8 +223,8 @@ def render_page() -> str:
         <h2>JavaScript Disabled / <span lang="fr">JavaScript d&eacute;sactiv&eacute;</span></h2>
         <p>Download the machine-readable JSON snapshots directly:</p>
         <ul>
-          <li><a href="/assets/data/entities-index.json">Canadian Entity Impact Index JSON</a></li>
-          <li><a href="/assets/data/litigation-feed.json">Canadian Cyber &amp; Privacy Litigation Feed JSON</a></li>
+          <li><a href="{esc(entities_href)}">Canadian Entity Impact Index JSON</a></li>
+          <li><a href="{esc(litigation_href)}">Canadian Cyber &amp; Privacy Litigation Feed JSON</a></li>
         </ul>
       </div>
     </noscript>
@@ -193,12 +237,15 @@ def render_page() -> str:
       <div class="footer-meta">
         <p><strong data-i18n="footer_updated">Intelligence snapshot:</strong> <time id="intel-updated">{esc(snap_date)}</time></p>
         <p class="footer-note">
-          <a href="/assets/data/entities-index.json">entities-index.json</a>
+          <a href="{esc(entities_href)}">entities-index.json</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="/assets/data/litigation-feed.json">litigation-feed.json</a>
+          <a href="{esc(litigation_href)}">litigation-feed.json</a>
         </p>
       </div>
       <div class="footer-disclosures">
+        <p id="footer-non-affiliation">
+          <strong>Non-affiliation:</strong> EyeEh is an independent status and Canadian intelligence aggregator operated by TitanHold and is not affiliated with, endorsed by, or sponsored by any listed entity, monitored vendor, court, or regulator. Trademarks belong to their respective owners.
+        </p>
         <p id="footer-privacy" data-i18n="footer_privacy"><strong>Privacy:</strong> This dashboard uses cookieless Cloudflare Web Analytics. Zero full-text court judgments are mirrored; all legal links direct to official sources or CanLII.</p>
         <p class="footer-links">
           <a href="/" data-i18n="nav_status">Status</a>
@@ -223,6 +270,8 @@ def render_page() -> str:
           <span aria-hidden="true">&middot;</span>
           <a href="https://github.com/TitanHold/EyeEh" rel="noopener noreferrer">GitHub Repository</a>
           <span aria-hidden="true">&middot;</span>
+          <a href="https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">Security Policy</a>
+          <span aria-hidden="true">&middot;</span>
           <span>Apache-2.0 License &copy; 2026 Andrew Paolucci</span>
         </p>
       </div>
@@ -236,23 +285,30 @@ def render_page() -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build site/intelligence/index.html.")
     parser.add_argument("--check", action="store_true", help="Exit non-zero if generated HTML drifts.")
+    parser.add_argument(
+        "--repo-root",
+        type=Path,
+        default=REPO_ROOT,
+        help="Repository root directory.",
+    )
     args = parser.parse_args(argv)
+    repo_root = args.repo_root.resolve()
+    out_html = repo_root / "site" / "intelligence" / "index.html"
 
-    rendered = render_page()
+    rendered = render_page(repo_root)
     if args.check:
-        if not OUT_HTML.is_file():
-            print(f"MISSING: {OUT_HTML}", file=sys.stderr)
+        if not out_html.is_file():
+            print(f"MISSING: {out_html}", file=sys.stderr)
             return 1
-        existing = OUT_HTML.read_text(encoding="utf-8")
+        existing = out_html.read_text(encoding="utf-8")
         if existing != rendered:
-            print(f"DRIFT: {OUT_HTML} is out of date. Run python3 scripts/build_intelligence.py", file=sys.stderr)
+            print(f"DRIFT: {out_html} is out of date. Run python3 scripts/build_intelligence.py", file=sys.stderr)
             return 1
         print("OK: site/intelligence/index.html is up to date.")
         return 0
 
-    OUT_HTML.parent.mkdir(parents=True, exist_ok=True)
-    OUT_HTML.write_text(rendered, encoding="utf-8", newline="\n")
-    print(f"Generated {OUT_HTML.relative_to(REPO_ROOT)}")
+    _atomic_write_text_lf(out_html, rendered)
+    print(f"Generated {out_html.relative_to(repo_root)}")
     return 0
 
 
