@@ -123,19 +123,20 @@ export interface ObservedClientTelemetry {
 
 export interface StoredTipOutcome {
   id: string;
+  receipt_id: string;
   status: TipStatus;
   channel: TipChannel;
   deduplicated: boolean;
   corroborations: number;
   created_at: string;
   updated_at: string;
+  d1_writes: number;
+  has_rows_written_meta: boolean;
 }
 
 export interface PublicTipReceipt {
   id: string;
   status: TipStatus;
-  channel: TipChannel;
-  corroborations: number;
   created_at: string;
   updated_at: string;
 }

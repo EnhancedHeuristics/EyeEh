@@ -27,15 +27,15 @@ export function passesLuhn(digits: string): boolean {
 }
 
 const CRA_BN_RE = /\b\d{9}\s?(?:RC|RP|RT|RM|RZ)\d{4}\b/gi;
-const SIN_CANDIDATE_RE = /\b(\d{3})[-\s]?(\d{3})[-\s]?(\d{3})\b/g;
+const SIN_CANDIDATE_RE = /\b(\d{3})[\s.\-\/]?(\d{3})[\s.\-\/]?(\d{3})\b/g;
 const OHIP_RE =
   /\b\d{4}[-\s]?\d{3}[-\s]?\d{3}[-\s]?[A-Z]{2}\b|\b(?:ohip|health\s*card)\s*(?:#|no\.?|number)?\s*[:=]?\s*\d{4}[-\s]?\d{3}[-\s]?\d{3}\b/i;
 const RAMQ_RE =
   /\b(?:ramq|nam|assurance\s+maladie)\s*(?:#|no\.?|number|num[eé]ro)?\s*[:=]?\s*[A-Z]{4}[-\s]?\d{4}[-\s]?\d{4}\b|\b[A-Z]{4}\s\d{4}\s\d{4}\b/i;
 const PHN_RE =
   /\b(?:phn|care\s*card|personal\s+health\s+(?:number|id))\s*(?:#|no\.?|number)?\s*[:=]?\s*\d{3,4}[-\s]?\d{3}[-\s]?\d{3,4}\b/i;
-const CARD_CANDIDATE_RE = /\b(?:\d[-\s]?){13,19}\b/g;
-const PEM_KEY_RE = /-----BEGIN\s+(?:[A-Z0-9\s]+)?PRIVATE\s+KEY-----/i;
+const CARD_CANDIDATE_RE = /\b\d(?:[\s.\-\/]?\d){12,18}\b/g;
+const PEM_KEY_RE = /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----/i;
 const SECRET_TOKEN_RE =
   /\b(?:AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{20,}|eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}|cf_[A-Za-z0-9_-]{30,}|sk_(?:live|test)_[A-Za-z0-9]{20,})\b/;
 const CREDENTIAL_LINE_RE =
@@ -49,11 +49,13 @@ export function detectProhibitedPiiOrSecrets(submission: BreachTipSubmission): P
   const reasons = new Set<string>();
   const textFields = [
     submission.entity_name,
+    submission.entity_domain ?? "",
     submission.summary,
     submission.reporter_contact ?? "",
     ...submission.evidence_urls,
   ];
-  const corpus = textFields.join("\n");
+  // NFKC-normalize and strip Unicode format/zero-width characters (\p{Cf}) before scanning.
+  const corpus = textFields.join("\n").normalize("NFKC").replace(/\p{Cf}+/gu, "");
 
   if (PEM_KEY_RE.test(corpus)) reasons.add("pem_private_key");
   if (SECRET_TOKEN_RE.test(corpus)) reasons.add("secret_or_api_token");
@@ -81,7 +83,7 @@ export function detectProhibitedPiiOrSecrets(submission: BreachTipSubmission): P
   CARD_CANDIDATE_RE.lastIndex = 0;
   let cardMatch: RegExpExecArray | null;
   while ((cardMatch = CARD_CANDIDATE_RE.exec(corpus)) !== null) {
-    const digits = cardMatch[0].replace(/[-\s]/g, "");
+    const digits = cardMatch[0].replace(/[\s.\-\/]/g, "");
     if (digits.length >= 13 && digits.length <= 19 && passesLuhn(digits)) {
       reasons.add("payment_card_number");
       break;

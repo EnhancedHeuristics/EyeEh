@@ -6,8 +6,13 @@ import { describe, it } from "node:test";
 
 import { createWorkerHandler } from "../../workers/breach-intake/src/index.ts";
 import { countLeadingZeroBits, issueChallenge, verifyChallengeSolution } from "../../workers/breach-intake/src/pow.ts";
-import { passesLuhn } from "../../workers/breach-intake/src/privacy.ts";
-import { consumeNonce } from "../../workers/breach-intake/src/storage.ts";
+import { detectProhibitedPiiOrSecrets, passesLuhn } from "../../workers/breach-intake/src/privacy.ts";
+import {
+  INITIAL_ESTIMATED_D1_WRITES,
+  NONCE_CLEANUP_LIMIT,
+  computeTipFingerprint,
+  consumeNonce,
+} from "../../workers/breach-intake/src/storage.ts";
 import type { D1Database, D1PreparedStatement, Env } from "../../workers/breach-intake/src/types.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..");
@@ -19,14 +24,22 @@ const MIGRATION_0002_PATH = join(
   "migrations",
   "0002_quota_ledger.sql",
 );
+const MIGRATION_0003_PATH = join(
+  REPO_ROOT,
+  "workers",
+  "breach-intake",
+  "migrations",
+  "0003_receipt_privacy.sql",
+);
 const TEST_POW_SECRET = "test-pow-secret-key-for-unit-tests-only-123456";
 const TEST_ADMIN_TOKEN = "test-admin-token-for-unit-tests-only-1234567890";
 
-function createTestD1(): D1Database {
+function createTestD1(opts: { rowsWrittenPerChange?: number } = {}): D1Database {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON;");
   sqlite.exec(readFileSync(MIGRATION_PATH, "utf8"));
   sqlite.exec(readFileSync(MIGRATION_0002_PATH, "utf8"));
+  sqlite.exec(readFileSync(MIGRATION_0003_PATH, "utf8"));
 
   function makeStmt(query: string, values: unknown[] = []): D1PreparedStatement {
     return {
@@ -41,10 +54,15 @@ function createTestD1(): D1Database {
       async run<T = Record<string, unknown>>() {
         const stmt = sqlite.prepare(query);
         const info = stmt.run(...(values as Array<string | number | null>));
+        const changes = Number(info.changes ?? 0);
+        const meta: { changes: number; rows_written?: number } = { changes };
+        if (opts.rowsWrittenPerChange !== undefined) {
+          meta.rows_written = changes * opts.rowsWrittenPerChange;
+        }
         return {
           success: true,
           results: [] as T[],
-          meta: { changes: Number(info.changes ?? 0) },
+          meta,
         };
       },
       async all<T = Record<string, unknown>>() {
@@ -86,9 +104,9 @@ async function solvePow(challengeToken: string, bits: number): Promise<string> {
   throw new Error("Could not solve PoW within test iteration bound");
 }
 
-function makeEnv(): Env {
+function makeEnv(opts: { rowsWrittenPerChange?: number } = {}): Env {
   return {
-    DB: createTestD1(),
+    DB: createTestD1(opts),
     POW_SECRET: TEST_POW_SECRET,
     ADMIN_TOKEN: TEST_ADMIN_TOKEN,
     POW_DIFFICULTY_BITS: "8",
@@ -153,18 +171,12 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
       env,
     );
     assert.equal(submit1.status, 201);
-    const s1 = (await submit1.json()) as {
-      id: string;
-      status: string;
-      channel: string;
-      deduplicated: boolean;
-      corroborations: number;
-    };
-    assert.match(s1.id, /^tip_[0-9a-f]{16}$/);
+    const s1 = (await submit1.json()) as Record<string, unknown>;
+    assert.match(String(s1.id), /^tip_[0-9a-f]{16}$/);
     assert.equal(s1.status, "staged");
-    assert.equal(s1.channel, "private_triage");
-    assert.equal(s1.deduplicated, false);
-    assert.equal(s1.corroborations, 1);
+    assert.equal("channel" in s1, false);
+    assert.equal("deduplicated" in s1, false);
+    assert.equal("corroborations" in s1, false);
 
     // Replay same PoW challenge -> 409 and MUST NOT burn daily intake_quota_ledger slots
     const ledgerBeforeReplay = await env.DB.prepare(
@@ -173,6 +185,7 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
       .bind("2026-12-23")
       .first<{ submissions: number; d1_writes: number }>();
     assert.equal(ledgerBeforeReplay?.submissions, 1);
+    assert.ok((ledgerBeforeReplay?.d1_writes ?? 0) >= INITIAL_ESTIMATED_D1_WRITES);
 
     for (let i = 0; i < 3; i += 1) {
       const replay = await worker.fetch(
@@ -196,26 +209,27 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
       .first<{ submissions: number; d1_writes: number }>();
     assert.deepEqual(ledgerAfterReplay, ledgerBeforeReplay);
 
-    // Public receipt leaks zero entity, summary, or contact fields
+    // Public receipt leaks zero entity, summary, contact, channel, or corroborations fields
     const receiptRes = await worker.fetch(
-      new Request(`https://intake.eyeeh.ca/v1/tips/${s1.id}`),
+      new Request(`https://intake.eyeeh.ca/v1/tips/${String(s1.id)}`),
       env,
     );
     assert.equal(receiptRes.status, 200);
     const receipt = (await receiptRes.json()) as Record<string, unknown>;
     assert.deepEqual(Object.keys(receipt).sort(), [
-      "channel",
-      "corroborations",
       "created_at",
       "id",
       "status",
       "updated_at",
     ]);
+    assert.equal("channel" in receipt, false);
+    assert.equal("corroborations" in receipt, false);
     assert.equal("entity_name" in receipt, false);
     assert.equal("summary" in receipt, false);
     assert.equal("reporter_contact" in receipt, false);
 
-    // Second submission for same entity within 30d corroborates & escalates to private_sensitive
+    // Second submission for same entity within 30d corroborates internally & escalates to private_sensitive,
+    // while returning a unique per-submission receipt ID and uniform 201 response (no enumeration oracle).
     nowMs += 3600_000;
     const ch2 = (await (
       await worker.fetch(new Request("https://intake.eyeeh.ca/v1/challenge"), env)
@@ -236,17 +250,24 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
       }),
       env,
     );
-    assert.equal(submit2.status, 200);
-    const s2 = (await submit2.json()) as {
-      id: string;
-      channel: string;
-      deduplicated: boolean;
-      corroborations: number;
-    };
-    assert.equal(s2.id, s1.id);
-    assert.equal(s2.deduplicated, true);
-    assert.equal(s2.corroborations, 2);
-    assert.equal(s2.channel, "private_sensitive");
+    assert.equal(submit2.status, 201);
+    const s2 = (await submit2.json()) as Record<string, unknown>;
+    assert.match(String(s2.id), /^tip_[0-9a-f]{16}$/);
+    assert.notEqual(s2.id, s1.id);
+    assert.equal("deduplicated" in s2, false);
+    assert.equal("corroborations" in s2, false);
+    assert.equal("channel" in s2, false);
+
+    // Second submitter can look up status using their own unique receipt ID
+    const receipt2Res = await worker.fetch(
+      new Request(`https://intake.eyeeh.ca/v1/tips/${String(s2.id)}`),
+      env,
+    );
+    assert.equal(receipt2Res.status, 200);
+    const receipt2 = (await receipt2Res.json()) as Record<string, unknown>;
+    assert.equal(receipt2.id, s2.id);
+    assert.equal(receipt2.status, "staged");
+    assert.deepEqual(Object.keys(receipt2).sort(), ["created_at", "id", "status", "updated_at"]);
 
     // Admin auth checks
     const unauth = await worker.fetch(new Request("https://intake.eyeeh.ca/v1/admin/tips"), env);
@@ -259,12 +280,17 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
       env,
     );
     assert.equal(listRes.status, 200);
-    const listed = (await listRes.json()) as { count: number; tips: Array<{ id: string }> };
+    const listed = (await listRes.json()) as {
+      count: number;
+      tips: Array<{ id: string; corroborations: number; channel: string }>;
+    };
     assert.equal(listed.count, 1);
     assert.equal(listed.tips[0].id, s1.id);
+    assert.equal(listed.tips[0].corroborations, 2);
+    assert.equal(listed.tips[0].channel, "private_sensitive");
 
     const patchRes = await worker.fetch(
-      new Request(`https://intake.eyeeh.ca/v1/admin/tips/${s1.id}`, {
+      new Request(`https://intake.eyeeh.ca/v1/admin/tips/${String(s1.id)}`, {
         method: "PATCH",
         headers: {
           Authorization: `Bearer ${TEST_ADMIN_TOKEN}`,
@@ -276,6 +302,12 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     );
     assert.equal(patchRes.status, 200);
 
+    // Both receipt IDs now reflect updated review status publicly
+    const receipt2Updated = (await (
+      await worker.fetch(new Request(`https://intake.eyeeh.ca/v1/tips/${String(s2.id)}`), env)
+    ).json()) as { status: string };
+    assert.equal(receipt2Updated.status, "reviewing");
+
     const statsRes = await worker.fetch(
       new Request("https://intake.eyeeh.ca/v1/admin/stats", {
         headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
@@ -286,9 +318,9 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     const stats = (await statsRes.json()) as { by_status: Array<{ status: string; count: number }> };
     assert.equal(stats.by_status[0].status, "reviewing");
 
-    // Admin detail endpoint returns full tip + corroborations_list
+    // Admin detail endpoint returns full tip + corroborations_list including private receipt_id
     const detailRes = await worker.fetch(
-      new Request(`https://intake.eyeeh.ca/v1/admin/tips/${s1.id}`, {
+      new Request(`https://intake.eyeeh.ca/v1/admin/tips/${String(s1.id)}`, {
         headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
       }),
       env,
@@ -296,18 +328,22 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     assert.equal(detailRes.status, 200);
     const detail = (await detailRes.json()) as {
       id: string;
-      corroborations_list: Array<{ reporter_role: string }>;
+      corroborations_list: Array<{ reporter_role: string; receipt_id: string }>;
     };
     assert.equal(detail.id, s1.id);
     assert.equal(detail.corroborations_list.length, 1);
     assert.equal(detail.corroborations_list[0].reporter_role, "employee_whistleblower");
+    assert.equal(detail.corroborations_list[0].receipt_id, s2.id);
 
-    // Daily quota circuit breaker returns 503 once cap is reached
+    // Daily quota circuit breaker returns 503 AND performs ZERO nonce writes once cap is reached
     await env.DB.prepare(
       "INSERT OR REPLACE INTO intake_quota_ledger (utc_day, submissions, d1_writes, updated_at) VALUES (?, 250, 2498, ?)",
     )
       .bind("2026-12-23", new Date(nowMs).toISOString())
       .run();
+    const noncesBeforeCap = await env.DB.prepare("SELECT COUNT(*) AS c FROM used_nonces").first<{
+      c: number;
+    }>();
     const chCap = (await (
       await worker.fetch(new Request("https://intake.eyeeh.ca/v1/challenge"), env)
     ).json()) as { challenge_token: string; difficulty_bits: number };
@@ -326,6 +362,10 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     assert.equal(capRes.status, 503);
     const capJson = (await capRes.json()) as { error: string };
     assert.equal(capJson.error, "intake_daily_cap_reached");
+    const noncesAfterCap = await env.DB.prepare("SELECT COUNT(*) AS c FROM used_nonces").first<{
+      c: number;
+    }>();
+    assert.equal(noncesAfterCap?.c, noncesBeforeCap?.c);
   });
 
   it("handles CRA BN exclusion, RAMQ/PHN detection, inequality text, and chunked body caps", async () => {
@@ -452,19 +492,21 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     );
     assert.equal(huge.status, 413);
 
-    // Invalid evidence URL -> 400
-    const badUrl = await worker.fetch(
-      new Request("https://intake.eyeeh.ca/v1/tips", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...validTipBase({ evidence_urls: ["https://127.0.0.1/secret"] }),
-          pow: { challenge_token: "v1.dummy.8.9999999999.sig", nonce: "0" },
+    // Invalid evidence URLs (including *.localhost SSRF parity) -> 400
+    for (const unsafeUrl of ["https://127.0.0.1/secret", "https://sub.localhost/secret"]) {
+      const badUrl = await worker.fetch(
+        new Request("https://intake.eyeeh.ca/v1/tips", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...validTipBase({ evidence_urls: [unsafeUrl] }),
+            pow: { challenge_token: "v1.dummy.8.9999999999.sig", nonce: "0" },
+          }),
         }),
-      }),
-      env,
-    );
-    assert.equal(badUrl.status, 400);
+        env,
+      );
+      assert.equal(badUrl.status, 400, `Expected 400 for unsafe URL ${unsafeUrl}`);
+    }
 
     // Rolled-over impossible calendar dates (e.g. Feb 31, Apr 31) -> 400
     for (const badDate of ["2026-02-31", "2026-04-31"]) {
@@ -592,9 +634,20 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
       result: { isError: boolean; content: Array<{ text: string }> };
     };
     assert.equal(subJson.result.isError, false);
-    const receipt = JSON.parse(subJson.result.content[0].text) as { id: string; channel: string };
-    assert.equal(receipt.channel, "private_sensitive");
-    assert.match(receipt.id, /^tip_[0-9a-f]{16}$/);
+    const receipt = JSON.parse(subJson.result.content[0].text) as Record<string, unknown>;
+    assert.match(String(receipt.id), /^tip_[0-9a-f]{16}$/);
+    assert.equal("channel" in receipt, false);
+    assert.equal("corroborations" in receipt, false);
+    // Verify internally routed to private_sensitive via admin API
+    const adminMcp = (await (
+      await worker.fetch(
+        new Request(`https://intake.eyeeh.ca/v1/admin/tips/${String(receipt.id)}`, {
+          headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+        }),
+        env,
+      )
+    ).json()) as { channel: string };
+    assert.equal(adminMcp.channel, "private_sensitive");
   });
 
   it("consumes PoW nonce before reserving quota, rejects malformed tokens, and propagates D1 errors", async () => {
@@ -666,5 +719,205 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
       },
     };
     await assert.rejects(() => consumeNonce(brokenDb, "cid12345", 2_000_000_000, 1_900_000_000), /D1 outage/);
+  });
+
+  it("Cycle 5: bounds expired nonce cleanup, reconciles actual D1 rows_written, hardens PII/ReDoS, NFKD fingerprints, and enforces strict MCP id types", async () => {
+    const nowMs = Date.parse("2026-12-23T12:00:00Z");
+    const nowSec = Math.floor(nowMs / 1000);
+    // Simulate Cloudflare D1 reporting 4 rows_written per modified row (table + indexes)
+    const env = makeEnv({ rowsWrittenPerChange: 4 });
+    const worker = createWorkerHandler({ nowMs: () => nowMs });
+
+    // 1. Seed 75 expired nonces; verify cleanup is strictly bounded to NONCE_CLEANUP_LIMIT (50)
+    for (let i = 0; i < 75; i += 1) {
+      await env.DB.prepare("INSERT INTO used_nonces (challenge_id, expires_at) VALUES (?, ?)")
+        .bind(`expired_${i}`, nowSec - 100 - i)
+        .run();
+    }
+    const ch = (await (
+      await worker.fetch(new Request("https://intake.eyeeh.ca/v1/challenge"), env)
+    ).json()) as { challenge_token: string; difficulty_bits: number };
+    const nonce = await solvePow(ch.challenge_token, ch.difficulty_bits);
+    const subRes = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/v1/tips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...validTipBase({ entity_name: "Bounded Cleanup Corp" }),
+          pow: { challenge_token: ch.challenge_token, nonce },
+        }),
+      }),
+      env,
+    );
+    assert.equal(subRes.status, 201);
+
+    const remainingExpired = await env.DB.prepare(
+      "SELECT COUNT(*) AS c FROM used_nonces WHERE expires_at < ?",
+    )
+      .bind(nowSec)
+      .first<{ c: number }>();
+    assert.equal(remainingExpired?.c, 75 - NONCE_CLEANUP_LIMIT);
+
+    // 2. Verify actual D1 rows_written reconciliation (1 nonce + 50 deletes + 1 quota + 1 tip = 53 changes * 4 + 1 reconcile = 213)
+    const ledger = await env.DB.prepare(
+      "SELECT submissions, d1_writes FROM intake_quota_ledger WHERE utc_day = ?",
+    )
+      .bind("2026-12-23")
+      .first<{ submissions: number; d1_writes: number }>();
+    assert.equal(ledger?.submissions, 1);
+    assert.equal(ledger?.d1_writes, (1 + NONCE_CLEANUP_LIMIT + 1 + 1) * 4 + 1);
+
+    // 3. Exhaust d1_writes quota (2495 + 10 > 2500) -> 503 with ZERO writes to used_nonces
+    await env.DB.prepare(
+      "UPDATE intake_quota_ledger SET submissions = 10, d1_writes = 2495 WHERE utc_day = ?",
+    )
+      .bind("2026-12-23")
+      .run();
+    const totalNoncesBefore = await env.DB.prepare("SELECT COUNT(*) AS c FROM used_nonces").first<{
+      c: number;
+    }>();
+    const chOver = (await (
+      await worker.fetch(new Request("https://intake.eyeeh.ca/v1/challenge"), env)
+    ).json()) as { challenge_token: string; difficulty_bits: number };
+    const nonceOver = await solvePow(chOver.challenge_token, chOver.difficulty_bits);
+    const overRes = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/v1/tips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...validTipBase({ entity_name: "Write Cap Corp" }),
+          pow: { challenge_token: chOver.challenge_token, nonce: nonceOver },
+        }),
+      }),
+      env,
+    );
+    assert.equal(overRes.status, 503);
+    const totalNoncesAfter = await env.DB.prepare("SELECT COUNT(*) AS c FROM used_nonces").first<{
+      c: number;
+    }>();
+    assert.equal(totalNoncesAfter?.c, totalNoncesBefore?.c);
+
+    // 4. NFKD + \p{L}\p{N} fingerprinting preserves non-Latin scripts and folds accents
+    const baseSub = validTipBase() as Parameters<typeof computeTipFingerprint>[0];
+    const fpJp1 = await computeTipFingerprint({ ...baseSub, entity_name: "株式会社テスト", entity_domain: null }, nowMs);
+    const fpJp2 = await computeTipFingerprint({ ...baseSub, entity_name: "株式会社別の会社", entity_domain: null }, nowMs);
+    assert.notEqual(fpJp1, fpJp2);
+    const fpFr1 = await computeTipFingerprint({ ...baseSub, entity_name: "Québec Télécom" }, nowMs);
+    const fpFr2 = await computeTipFingerprint({ ...baseSub, entity_name: "Quebec Telecom" }, nowMs);
+    assert.equal(fpFr1, fpFr2);
+
+    // 5. Privacy hardening: NFKC full-width digits, zero-width \p{Cf}, dot/slash separators, entity_domain scan, linear PEM regex
+    const zwSin = detectProhibitedPiiOrSecrets({
+      ...baseSub,
+      summary: "Obfuscated SIN 130\u200B.692\u200C/544 in text.",
+    });
+    assert.equal(zwSin.ok, false);
+    assert.ok(zwSin.reasons.includes("canadian_sin_pattern"));
+
+    const fullWidthSin = detectProhibitedPiiOrSecrets({
+      ...baseSub,
+      summary: "Fullwidth SIN \uFF11\uFF13\uFF10-\uFF16\uFF19\uFF12-\uFF15\uFF14\uFF14 in export.",
+    });
+    assert.equal(fullWidthSin.ok, false);
+    assert.ok(fullWidthSin.reasons.includes("canadian_sin_pattern"));
+
+    const dotCard = detectProhibitedPiiOrSecrets({
+      ...baseSub,
+      summary: "Exposed card 4532.0151/1283.0366 in checkout logs.",
+    });
+    assert.equal(dotCard.ok, false);
+    assert.ok(dotCard.reasons.includes("payment_card_number"));
+
+    const domainSin = detectProhibitedPiiOrSecrets({
+      ...baseSub,
+      entity_domain: "130-692-544.example.ca",
+      summary: "Clean summary without identifiers describing vendor incident notice.",
+    });
+    assert.equal(domainSin.ok, false);
+    assert.ok(domainSin.reasons.includes("canadian_sin_pattern"));
+
+    const t0 = performance.now();
+    const redosCheck = detectProhibitedPiiOrSecrets({
+      ...baseSub,
+      summary: "-----BEGIN " + "A ".repeat(4000) + "NOT A KEY",
+    });
+    const elapsedMs = performance.now() - t0;
+    assert.equal(redosCheck.ok, true);
+    assert.ok(elapsedMs < 50, `Expected linear PEM regex <50ms, took ${elapsedMs.toFixed(2)}ms`);
+
+    // 6. Strict MCP JSON-RPC id type checking (rejects object, array, boolean)
+    for (const badId of [{ nested: 1 }, [1, 2], true, false]) {
+      const badRes = await worker.fetch(
+        new Request("https://intake.eyeeh.ca/mcp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: badId, method: "ping" }),
+        }),
+        env,
+      );
+      assert.equal(badRes.status, 400);
+      const badJson = (await badRes.json()) as { id: unknown; error: { code: number } };
+      assert.equal(badJson.id, null);
+      assert.equal(badJson.error.code, -32600);
+    }
+    for (const goodId of ["str-1", 42, null]) {
+      const okRes = await worker.fetch(
+        new Request("https://intake.eyeeh.ca/mcp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: goodId, method: "ping" }),
+        }),
+        env,
+      );
+      assert.equal(okRes.status, 200);
+      const okJson = (await okRes.json()) as { id: unknown };
+      assert.equal(okJson.id, goodId);
+    }
+
+    // 7. Concurrent burst at cap boundary (submissions = 249): atomic batch accepts 1, rejects 3 with 503,
+    //    and writes ONLY 1 row into used_nonces (zero extra nonce inserts for rejected burst requests).
+    const burstEnv = makeEnv();
+    const burstWorker = createWorkerHandler({ nowMs: () => nowMs });
+    await burstEnv.DB.prepare(
+      "INSERT INTO intake_quota_ledger (utc_day, submissions, d1_writes, updated_at) VALUES (?, 249, 2400, ?)",
+    )
+      .bind("2026-12-23", new Date(nowMs).toISOString())
+      .run();
+    const solvedChallenges = await Promise.all(
+      [0, 1, 2, 3].map(async (idx) => {
+        const c = await issueChallenge(TEST_POW_SECRET, 8, 600, nowMs);
+        const n = await solvePow(c.challenge_token, c.difficulty_bits);
+        return { idx, token: c.challenge_token, nonce: n };
+      }),
+    );
+    const burstResponses = await Promise.all(
+      solvedChallenges.map(({ idx, token, nonce: n }) =>
+        burstWorker.fetch(
+          new Request("https://intake.eyeeh.ca/v1/tips", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...validTipBase({ entity_name: `Cap Burst Org ${idx}` }),
+              pow: { challenge_token: token, nonce: n },
+            }),
+          }),
+          burstEnv,
+        ),
+      ),
+    );
+    assert.deepEqual(
+      burstResponses.map((r) => r.status).sort(),
+      [201, 503, 503, 503],
+    );
+    const burstLedger = await burstEnv.DB.prepare(
+      "SELECT submissions FROM intake_quota_ledger WHERE utc_day = ?",
+    )
+      .bind("2026-12-23")
+      .first<{ submissions: number }>();
+    assert.equal(burstLedger?.submissions, 250);
+    const burstNonces = await burstEnv.DB.prepare("SELECT COUNT(*) AS c FROM used_nonces").first<{
+      c: number;
+    }>();
+    assert.equal(burstNonces?.c, 1);
   });
 });

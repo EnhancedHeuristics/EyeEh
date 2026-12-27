@@ -86,7 +86,9 @@ export function sanitizeText(value: string): string {
 
 function isBlockedHost(hostname: string): boolean {
   const h = hostname.toLowerCase();
-  if (!h || h === "localhost" || h.endsWith(".local") || h.endsWith(".")) return true;
+  if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".")) {
+    return true;
+  }
   if (h.includes(":") || h.includes("[")) return true;
   if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h)) return true;
   const parts = h.split(".");

@@ -86,7 +86,7 @@
         <h1 id="page-title" class="page-heading" data-i18n="page_heading">Report a Potential Canadian Breach</h1>
         <div class="kb-hero-actions">
           <a class="btn btn-small btn-secondary" href="/breaches/" data-i18n="btn_back_breaches">&larr; Back to Breaches Feed</a>
-          <a class="btn btn-small btn-secondary" href="/knowledge/registries/">Verify Entity Registry</a>
+          <a class="btn btn-small btn-secondary" href="/knowledge/registries/" data-i18n="btn_verify_registry">Verify Entity Registry</a>
         </div>
       </div>
       <p class="sector-tagline" data-i18n="page_tagline">Tips enter EyeEh's private staging queue (intake.eyeeh.ca) for human verification before anything is published. Submitting here does NOT replace mandatory statutory reporting to CCCS, OPC, IPC, OIPC, or CAI.</p>
@@ -109,60 +109,60 @@
           </div>
           <div class="br-field">
             <label for="br-domain" data-i18n="lbl_domain">Primary Domain (optional)</label>
-            <input id="br-domain" name="entity_domain" type="text" maxlength="253" placeholder="example.ca" autocomplete="off">
+            <input id="br-domain" name="entity_domain" type="text" maxlength="253" placeholder="example.ca" data-i18n-placeholder="ph_domain" autocomplete="off">
           </div>
           <div class="br-field">
             <label for="br-sector" data-i18n="lbl_sector">Sector *</label>
             <select id="br-sector" name="sector_slug" required>
-              <option value="financial-services">Financial Services &amp; Banking</option>
-              <option value="healthcare">Healthcare &amp; Life Sciences</option>
-              <option value="retail-hospitality">Retail, Hospitality &amp; POS</option>
-              <option value="public-sector">Public Sector &amp; GovTech</option>
-              <option value="logistics-supply-chain">Logistics, Aviation &amp; Supply Chain</option>
-              <option value="professional-services">Legal, Accounting &amp; Professional Services</option>
-              <option value="telecom-msp">Telecom, MSP &amp; IT Infrastructure</option>
-              <option value="education-research">Education &amp; Research</option>
-              <option value="energy-utilities">Energy, Resources &amp; Utilities</option>
-              <option value="saas-digital-commerce">SaaS, Cloud &amp; Digital Commerce</option>
-              <option value="other">Other / Unknown</option>
+              <option value="financial-services" data-i18n="opt_sector_fs">Financial Services &amp; Banking</option>
+              <option value="healthcare" data-i18n="opt_sector_hc">Healthcare &amp; Life Sciences</option>
+              <option value="retail-hospitality" data-i18n="opt_sector_rh">Retail, Hospitality &amp; POS</option>
+              <option value="public-sector" data-i18n="opt_sector_ps">Public Sector &amp; GovTech</option>
+              <option value="logistics-supply-chain" data-i18n="opt_sector_ls">Logistics, Aviation &amp; Supply Chain</option>
+              <option value="professional-services" data-i18n="opt_sector_pr">Legal, Accounting &amp; Professional Services</option>
+              <option value="telecom-msp" data-i18n="opt_sector_tm">Telecom, MSP &amp; IT Infrastructure</option>
+              <option value="education-research" data-i18n="opt_sector_er">Education &amp; Research</option>
+              <option value="energy-utilities" data-i18n="opt_sector_eu">Energy, Resources &amp; Utilities</option>
+              <option value="saas-digital-commerce" data-i18n="opt_sector_sc">SaaS, Cloud &amp; Digital Commerce</option>
+              <option value="other" data-i18n="opt_sector_other">Other / Unknown</option>
             </select>
           </div>
           <div class="br-field">
             <label for="br-pt" data-i18n="lbl_pt">Primary Jurisdiction *</label>
             <select id="br-pt" name="jurisdiction" required>
-              <option value="CA">Federal / Pan-Canadian (CA)</option>
-              <option value="BC">British Columbia (BC)</option>
-              <option value="AB">Alberta (AB)</option>
-              <option value="SK">Saskatchewan (SK)</option>
-              <option value="MB">Manitoba (MB)</option>
-              <option value="ON">Ontario (ON)</option>
-              <option value="QC">Qu&eacute;bec (QC)</option>
-              <option value="NB">New Brunswick (NB)</option>
-              <option value="NS">Nova Scotia (NS)</option>
-              <option value="PE">Prince Edward Island (PE)</option>
-              <option value="NL">Newfoundland and Labrador (NL)</option>
-              <option value="YT">Yukon (YT)</option>
-              <option value="NT">Northwest Territories (NT)</option>
-              <option value="NU">Nunavut (NU)</option>
+              <option value="CA" data-i18n="opt_pt_ca">Federal / Pan-Canadian (CA)</option>
+              <option value="BC" data-i18n="opt_pt_bc">British Columbia (BC)</option>
+              <option value="AB" data-i18n="opt_pt_ab">Alberta (AB)</option>
+              <option value="SK" data-i18n="opt_pt_sk">Saskatchewan (SK)</option>
+              <option value="MB" data-i18n="opt_pt_mb">Manitoba (MB)</option>
+              <option value="ON" data-i18n="opt_pt_on">Ontario (ON)</option>
+              <option value="QC" data-i18n="opt_pt_qc">Qu&eacute;bec (QC)</option>
+              <option value="NB" data-i18n="opt_pt_nb">New Brunswick (NB)</option>
+              <option value="NS" data-i18n="opt_pt_ns">Nova Scotia (NS)</option>
+              <option value="PE" data-i18n="opt_pt_pe">Prince Edward Island (PE)</option>
+              <option value="NL" data-i18n="opt_pt_nl">Newfoundland and Labrador (NL)</option>
+              <option value="YT" data-i18n="opt_pt_yt">Yukon (YT)</option>
+              <option value="NT" data-i18n="opt_pt_nt">Northwest Territories (NT)</option>
+              <option value="NU" data-i18n="opt_pt_nu">Nunavut (NU)</option>
             </select>
           </div>
           <div class="br-field">
             <label for="br-category" data-i18n="lbl_category">Report Category *</label>
             <select id="br-category" name="incident_category" required>
-              <option value="suspected_exposure">Suspected Exposure / Unverified</option>
-              <option value="confirmed_breach">Confirmed Breach (Official Notice)</option>
-              <option value="ransomware_claim">Ransomware / Extortion Claim</option>
-              <option value="regulator_notice">Regulator / Privacy Notice</option>
-              <option value="vulnerability_disclosure">Vulnerability Disclosure (Private Sensitive)</option>
+              <option value="suspected_exposure" data-i18n="opt_cat_suspected">Suspected Exposure / Unverified</option>
+              <option value="confirmed_breach" data-i18n="opt_cat_confirmed">Confirmed Breach (Official Notice)</option>
+              <option value="ransomware_claim" data-i18n="opt_cat_ransomware">Ransomware / Extortion Claim</option>
+              <option value="regulator_notice" data-i18n="opt_cat_regulator">Regulator / Privacy Notice</option>
+              <option value="vulnerability_disclosure" data-i18n="opt_cat_vuln">Vulnerability Disclosure (Private Sensitive)</option>
             </select>
           </div>
           <div class="br-field">
             <label for="br-severity" data-i18n="lbl_severity">Estimated Severity *</label>
             <select id="br-severity" name="severity" required>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-              <option value="high">High</option>
-              <option value="critical">Critical</option>
+              <option value="medium" data-i18n="opt_sev_medium">Medium</option>
+              <option value="low" data-i18n="opt_sev_low">Low</option>
+              <option value="high" data-i18n="opt_sev_high">High</option>
+              <option value="critical" data-i18n="opt_sev_critical">Critical</option>
             </select>
           </div>
           <div class="br-field">
@@ -172,41 +172,41 @@
           <div class="br-field">
             <label for="br-role" data-i18n="lbl_role">Your Role *</label>
             <select id="br-role" name="reporter_role" required>
-              <option value="public_observer">Public Observer</option>
-              <option value="affected_individual">Affected Individual</option>
-              <option value="security_researcher">Security Researcher</option>
-              <option value="organization_representative">Organization Representative</option>
-              <option value="employee_whistleblower">Employee / Whistleblower (Private Sensitive)</option>
-              <option value="journalist">Journalist</option>
+              <option value="public_observer" data-i18n="opt_role_observer">Public Observer</option>
+              <option value="affected_individual" data-i18n="opt_role_affected">Affected Individual</option>
+              <option value="security_researcher" data-i18n="opt_role_researcher">Security Researcher</option>
+              <option value="organization_representative" data-i18n="opt_role_org">Organization Representative</option>
+              <option value="employee_whistleblower" data-i18n="opt_role_whistleblower">Employee / Whistleblower (Private Sensitive)</option>
+              <option value="journalist" data-i18n="opt_role_journalist">Journalist</option>
             </select>
           </div>
         </div>
 
         <div class="br-field">
           <label for="br-summary" data-i18n="lbl_summary">Sanitized Summary * (20&ndash;2,000 characters)</label>
-          <textarea id="br-summary" name="summary" required minlength="20" maxlength="2000" placeholder="Describe what happened, approximate scope, and how this was observed — without pasting any personal data, passwords, or private keys."></textarea>
+          <textarea id="br-summary" name="summary" required minlength="20" maxlength="2000" aria-describedby="br-summary-count" placeholder="Describe what happened, approximate scope, and how this was observed — without pasting any personal data, passwords, or private keys." data-i18n-placeholder="ph_summary"></textarea>
           <p id="br-summary-count" class="br-hint">0 / 2,000 characters</p>
         </div>
 
         <fieldset class="br-fieldset">
           <legend data-i18n="lbl_data_types">Reportedly Affected Data Categories (optional)</legend>
           <div class="br-data-grid">
-            <label class="kb-check-label"><input type="checkbox" name="data_type" value="names_contacts"> Names / Contacts</label>
-            <label class="kb-check-label"><input type="checkbox" name="data_type" value="email_addresses"> Email Addresses</label>
-            <label class="kb-check-label"><input type="checkbox" name="data_type" value="credentials_hashes"> Credentials / Hashes</label>
-            <label class="kb-check-label"><input type="checkbox" name="data_type" value="financial_payment"> Financial / Payment</label>
-            <label class="kb-check-label"><input type="checkbox" name="data_type" value="government_ids"> Government IDs</label>
-            <label class="kb-check-label"><input type="checkbox" name="data_type" value="health_records"> Health Records (PHI)</label>
-            <label class="kb-check-label"><input type="checkbox" name="data_type" value="employee_hr"> Employee / HR</label>
-            <label class="kb-check-label"><input type="checkbox" name="data_type" value="customer_records"> Customer Records</label>
-            <label class="kb-check-label"><input type="checkbox" name="data_type" value="source_code_internal"> Internal Docs / Code</label>
-            <label class="kb-check-label"><input type="checkbox" name="data_type" value="unknown"> Unknown</label>
+            <label class="kb-check-label"><input type="checkbox" name="data_type" value="names_contacts"> <span data-i18n="dt_names">Names / Contacts</span></label>
+            <label class="kb-check-label"><input type="checkbox" name="data_type" value="email_addresses"> <span data-i18n="dt_emails">Email Addresses</span></label>
+            <label class="kb-check-label"><input type="checkbox" name="data_type" value="credentials_hashes"> <span data-i18n="dt_creds">Credentials / Hashes</span></label>
+            <label class="kb-check-label"><input type="checkbox" name="data_type" value="financial_payment"> <span data-i18n="dt_financial">Financial / Payment</span></label>
+            <label class="kb-check-label"><input type="checkbox" name="data_type" value="government_ids"> <span data-i18n="dt_gov">Government IDs</span></label>
+            <label class="kb-check-label"><input type="checkbox" name="data_type" value="health_records"> <span data-i18n="dt_health">Health Records (PHI)</span></label>
+            <label class="kb-check-label"><input type="checkbox" name="data_type" value="employee_hr"> <span data-i18n="dt_hr">Employee / HR</span></label>
+            <label class="kb-check-label"><input type="checkbox" name="data_type" value="customer_records"> <span data-i18n="dt_customer">Customer Records</span></label>
+            <label class="kb-check-label"><input type="checkbox" name="data_type" value="source_code_internal"> <span data-i18n="dt_code">Internal Docs / Code</span></label>
+            <label class="kb-check-label"><input type="checkbox" name="data_type" value="unknown"> <span data-i18n="dt_unknown">Unknown</span></label>
           </div>
         </fieldset>
 
         <div class="br-field">
           <label for="br-urls" data-i18n="lbl_urls">Public Evidence / Official Notice URLs (optional, up to 5 HTTPS links, one per line)</label>
-          <textarea id="br-urls" name="evidence_urls" placeholder="https://example.ca/security-notice"></textarea>
+          <textarea id="br-urls" name="evidence_urls" placeholder="https://example.ca/security-notice" data-i18n-placeholder="ph_urls"></textarea>
         </div>
 
         <div class="br-field">
@@ -226,26 +226,26 @@
 
     <section class="br-form-card" aria-labelledby="br-lookup-heading">
       <h2 id="br-lookup-heading" data-i18n="lookup_heading">Check Tip Receipt Status</h2>
-      <p class="br-hint" data-i18n="lookup_note">Enter your receipt ID (e.g. tip_0123456789abcdef) to check review status and corroboration count. No entity or summary text is ever returned publicly.</p>
+      <p class="br-hint" data-i18n="lookup_note">Enter your receipt ID (e.g. tip_0123456789abcdef) to check its review status. No entity, summary text, or submission counts are ever returned publicly.</p>
       <form id="br-lookup-form" class="br-form-actions" novalidate>
         <div class="br-field">
-          <label for="br-receipt-id" class="visually-hidden">Tip Receipt ID</label>
-          <input id="br-receipt-id" type="text" placeholder="tip_0123456789abcdef" maxlength="32" autocomplete="off">
+          <label for="br-receipt-id" class="visually-hidden" data-i18n="lbl_receipt_id">Tip Receipt ID</label>
+          <input id="br-receipt-id" type="text" placeholder="tip_0123456789abcdef" data-i18n-placeholder="ph_receipt_id" maxlength="32" autocomplete="off">
         </div>
         <button type="submit" id="br-lookup-btn" class="btn btn-secondary" data-i18n="btn_lookup">Check Status</button>
       </form>
-      <div id="br-lookup-status" class="br-status-box" role="status" aria-live="polite" hidden></div>
+      <div id="br-lookup-status" class="br-status-box" role="status" aria-live="polite" tabindex="-1" hidden></div>
     </section>
 
     <section class="kb-section-block" aria-labelledby="br-direct-heading">
       <h2 id="br-direct-heading" data-i18n="direct_heading">Direct &amp; Official Statutory Reporting Channels</h2>
       <div class="kb-grid">
         <article class="kb-card">
-          <h3 class="kb-card-title">Direct Encrypted / Private Contact</h3>
-          <p class="kb-card-body">Prefer not to use the web form? Send a sanitized summary directly via <a href="mailto:security@titanhold.ca">security@titanhold.ca</a> or <strong>+1 (437) 332-1211</strong> (<a href="https://t.me/TitanHoldCA" rel="noopener noreferrer">Telegram TitanHoldCA</a> / Signal).</p>
+          <h3 class="kb-card-title" data-i18n="direct_card_title">Direct Encrypted / Private Contact</h3>
+          <p class="kb-card-body"><span data-i18n="direct_card_prefix">Prefer not to use the web form? Send a sanitized summary directly via </span><a href="mailto:security@titanhold.ca">security@titanhold.ca</a><span data-i18n="direct_card_mid"> or </span><strong>+1 (437) 332-1211</strong> (<a href="https://t.me/TitanHoldCA" rel="noopener noreferrer">Telegram TitanHoldCA</a> / Signal).</p>
         </article>
         <article class="kb-card">
-          <h3 class="kb-card-title">CCCS &amp; Privacy Regulators</h3>
+          <h3 class="kb-card-title" data-i18n="regulators_card_title">CCCS &amp; Privacy Regulators</h3>
           <ul class="kb-point-list">
             <li><a href="https://www.cyber.gc.ca/en/incident-management" rel="noopener noreferrer">Canadian Centre for Cyber Security (CCCS)</a></li>
             <li><a href="https://www.priv.gc.ca/en/report-a-concern/report-a-privacy-breach-at-your-business/" rel="noopener noreferrer">OPC (Federal PIPEDA)</a></li>

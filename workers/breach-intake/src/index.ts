@@ -3,13 +3,15 @@ import { constantTimeEqualString, issueChallenge, verifyChallengeSolution } from
 import { classifyTipChannel, detectProhibitedPiiOrSecrets } from "./privacy.ts";
 import { sanitizeText, TIP_SCHEMA_V1, validateTipSubmission } from "./schema.ts";
 import {
-  consumeNonce,
+  INITIAL_ESTIMATED_D1_WRITES,
+  consumeNonceAndReserveQuotaAtomic,
   getAdminTipDetail,
   getAdminTipStats,
   getPublicTipReceipt,
+  isIntakeQuotaAvailable,
   isNonceUsed,
   listAdminTips,
-  reserveIntakeWriteQuota,
+  reconcileIntakeWriteQuota,
   storeOrCorroborateTip,
   updateAdminTipStatus,
 } from "./storage.ts";
@@ -241,8 +243,8 @@ export async function processTipSubmission(
     };
   }
 
-  // 4. Read-only replay check BEFORE reserving daily write quota so replayed PoW
-  //    challenges cannot exhaust the daily intake submission cap.
+  // 4. Read-only replay check BEFORE any D1 write so replayed PoW challenges
+  //    cannot exhaust the daily intake submission cap or write to D1.
   if (await isNonceUsed(env.DB, powCheck.challengeId)) {
     return {
       httpStatus: 409,
@@ -253,15 +255,33 @@ export async function processTipSubmission(
     };
   }
 
-  // 5. Single-use nonce consumption in D1 BEFORE reserving daily write quota so
-  //    concurrent replays of one solved PoW challenge cannot drain the 250/day cap.
-  const consumed = await consumeNonce(
+  // 5. Read-only quota gate BEFORE ANY D1 write so exhausted days perform zero writes.
+  const utcDay = new Date(nowMs).toISOString().slice(0, 10);
+  const nowIso = new Date(nowMs).toISOString();
+  if (!(await isIntakeQuotaAvailable(env.DB, utcDay, INITIAL_ESTIMATED_D1_WRITES))) {
+    return {
+      httpStatus: 503,
+      body: {
+        error: "intake_daily_cap_reached",
+        message:
+          "Daily automated intake cap reached. Send sanitized summaries directly to security@titanhold.ca.",
+      },
+    };
+  }
+
+  // 6. Atomic single-batch nonce consumption + daily quota reservation (E5 shared-account protection).
+  //    Guarantees concurrent bursts at the cap boundary (e.g. submissions = 249) write 0 extra nonces
+  //    and run 0 cleanup DELETEs, while concurrent replays never consume quota.
+  const gateOutcome = await consumeNonceAndReserveQuotaAtomic(
     env.DB,
     powCheck.challengeId,
     powCheck.expiresAt,
     Math.floor(nowMs / 1000),
+    utcDay,
+    nowIso,
+    INITIAL_ESTIMATED_D1_WRITES,
   );
-  if (!consumed) {
+  if (gateOutcome.status === "replayed") {
     return {
       httpStatus: 409,
       body: {
@@ -270,11 +290,7 @@ export async function processTipSubmission(
       },
     };
   }
-
-  // 6. Daily D1 write quota circuit breaker (E5 shared-account protection)
-  const utcDay = new Date(nowMs).toISOString().slice(0, 10);
-  const quotaOk = await reserveIntakeWriteQuota(env.DB, utcDay, 6, new Date(nowMs).toISOString());
-  if (!quotaOk) {
+  if (gateOutcome.status === "quota_exceeded") {
     return {
       httpStatus: 503,
       body: {
@@ -306,21 +322,27 @@ export async function processTipSubmission(
     nowMs,
   );
 
+  // 9. Reconcile actual D1 writes (including index writes and bounded nonce cleanup)
+  //    back into intake_quota_ledger so the 2,500/day circuit breaker is enforceable.
+  const actualWrites = gateOutcome.writes + stored.d1_writes;
+  const hasRowsWrittenMeta = gateOutcome.hasRowsWrittenMeta || stored.has_rows_written_meta;
+  const deltaWrites = actualWrites + 1 - INITIAL_ESTIMATED_D1_WRITES;
+  if ((hasRowsWrittenMeta && deltaWrites !== 0) || (!hasRowsWrittenMeta && deltaWrites > 0)) {
+    await reconcileIntakeWriteQuota(env.DB, utcDay, deltaWrites, nowIso);
+  }
+
+  // Privacy-preserving uniform 201 receipt: unique per-submission receipt_id,
+  // zero corroboration/deduplication/channel disclosure to prevent fingerprint enumeration.
   const responseBody: Record<string, unknown> = {
-    id: stored.id,
-    status: stored.status,
-    channel: stored.channel,
-    deduplicated: stored.deduplicated,
-    corroborations: stored.corroborations,
-    status_url: `/v1/tips/${stored.id}`,
+    id: stored.receipt_id,
+    status: "staged",
+    status_url: `/v1/tips/${stored.receipt_id}`,
     notice:
-      stored.channel === "private_sensitive"
-        ? "Tip received in EyeEh's restricted sensitive-triage queue. Do not publish unpatched or personal-data details publicly."
-        : "Tip received in EyeEh's private triage queue. Submissions are reviewed before any public publication.",
+      "Tip received in EyeEh's private triage queue. Submissions are reviewed before any public publication.",
   };
 
   return {
-    httpStatus: stored.deduplicated ? 200 : 201,
+    httpStatus: 201,
     body: responseBody,
   };
 }

@@ -3,13 +3,6 @@ import { TIP_SCHEMA_V1 } from "./schema.ts";
 import { getPublicTipReceipt } from "./storage.ts";
 import type { Env } from "./types.ts";
 
-interface JsonRpcRequest {
-  jsonrpc?: string;
-  id?: string | number | null;
-  method?: string;
-  params?: Record<string, unknown>;
-}
-
 const MCP_TOOLS = [
   {
     name: "get_intake_schema",
@@ -29,7 +22,7 @@ const MCP_TOOLS = [
   },
   {
     name: "get_tip_status",
-    description: "Check non-sensitive receipt status and corroboration count for a tip ID.",
+    description: "Check non-sensitive receipt status for a tip ID.",
     inputSchema: {
       type: "object",
       required: ["id"],
@@ -55,8 +48,24 @@ export async function handleMcpJsonRpc(
       body: { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC request." } },
     };
   }
-  const req = rawBody as JsonRpcRequest;
-  const id = req.id ?? null;
+  const req = rawBody as Record<string, unknown>;
+  const rawId = req.id;
+  if (
+    rawId !== undefined &&
+    rawId !== null &&
+    typeof rawId !== "string" &&
+    !(typeof rawId === "number" && Number.isFinite(rawId))
+  ) {
+    return {
+      status: 400,
+      body: {
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "Invalid JSON-RPC id: expected string, number, or null." },
+      },
+    };
+  }
+  const id: string | number | null = rawId === undefined ? null : (rawId as string | number | null);
 
   if (req.jsonrpc !== "2.0" || typeof req.method !== "string") {
     return {
@@ -97,7 +106,10 @@ export async function handleMcpJsonRpc(
   }
 
   if (req.method === "tools/call") {
-    const params = req.params ?? {};
+    const params: Record<string, unknown> =
+      typeof req.params === "object" && req.params !== null && !Array.isArray(req.params)
+        ? (req.params as Record<string, unknown>)
+        : {};
     const name = typeof params.name === "string" ? params.name : "";
     const args = params.arguments;
 
