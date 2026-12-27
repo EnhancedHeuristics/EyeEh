@@ -690,9 +690,13 @@
 }
 
 /* Focus indicators & coarse pointers */
-:where(.atlas-pt-tile, .atlas-tab, .atlas-row-btn):focus-visible {
-  outline: 3px solid var(--accent);
+:where(.atlas-pt-tile, .atlas-tab, .atlas-row-btn, .atlas-dialog .btn, .atlas-dialog a, .atlas-pager .btn, .atlas-table-wrap, .atlas-tabpanel):focus-visible {
+  outline: 3px solid var(--focus-ring, var(--accent));
   outline-offset: 2px;
+}
+
+.atlas-tab:focus-visible {
+  outline-offset: -3px;
 }
 
 @media (pointer: coarse) {
@@ -708,5 +712,9 @@
   .atlas-pt-tile[aria-pressed="true"],
   .atlas-tab[aria-selected="true"]::after {
     border-color: Highlight;
+  }
+
+  :where(.atlas-pt-tile, .atlas-tab, .atlas-row-btn, .atlas-dialog .btn, .atlas-dialog a):focus-visible {
+    outline: 3px solid Highlight;
   }
 }

@@ -6,7 +6,7 @@
     "facilities_total": 141,
     "provinces_covered": 9,
     "physical_networks_total": 48,
-    "satellites_total": 37,
+    "satellites_total": 40,
     "grid_profiles_total": 13,
     "corridors_total": 6,
     "external_resources_total": 48
@@ -7110,6 +7110,134 @@
       "business_use_en": "Continuous severe-storm, wildfire-smoke, solar-flare, and lightning telemetry powering Canadian weather forecasts, hydro/wind dispatch, and insurance.",
       "business_use_fr": "Télémétrie continue des tempêtes, fumées de feux et foudre alimentant ECCC, l'aviation, l'énergie et les assurances.",
       "official_url": "https://weather.gc.ca/"
+    },
+    {
+      "id": "sat-telesat-geo",
+      "name": "Telesat Anik / Nimiq / Telstar GEO",
+      "operator": "Telesat",
+      "ownership": "canadian_sovereign",
+      "orbit": "GEO",
+      "orbit_detail": "Geostationary Orbit (Canadian & North American Fleet)",
+      "mission_category": "broadband_backhaul",
+      "frequency_bands": [
+        "C-band",
+        "Ku-band",
+        "Ka-band"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "telecom-msp",
+        "financial-services",
+        "energy-utilities",
+        "public-sector"
+      ],
+      "canadian_partners": [
+        "Telesat",
+        "Bell",
+        "Rogers"
+      ],
+      "business_use_en": "Aggregate NORAD TLE tracking group for additional active Telesat Anik, Nimiq, and Telstar geostationary spacecraft.",
+      "business_use_fr": "Groupe de suivi TLE NORAD pour les autres satellites géostationnaires actifs Anik, Nimiq et Telstar de Télésat.",
+      "official_url": "https://www.telesat.com/satellites/"
+    },
+    {
+      "id": "sat-ca-other",
+      "name": "Other Canadian-Owned / CSA Payloads",
+      "operator": "Canadian Licensed / CSA",
+      "ownership": "canadian_sovereign",
+      "orbit": "LEO",
+      "orbit_detail": "LEO / MEO / GEO Canadian Catalog Payloads",
+      "mission_category": "earth_observation",
+      "frequency_bands": [
+        "S-band",
+        "X-band",
+        "UHF"
+      ],
+      "ised_status": "canadian_licensed",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL",
+        "YT",
+        "NT",
+        "NU"
+      ],
+      "arctic_capable": true,
+      "canadian_sectors": [
+        "education-research",
+        "public-sector",
+        "energy-utilities"
+      ],
+      "canadian_partners": [
+        "Canadian Space Agency (CSA)",
+        "Canadian universities"
+      ],
+      "business_use_en": "Active Canadian-registered spaceborne science, maritime, and research payloads tracked in NORAD SATCAT (OWNER=CA).",
+      "business_use_fr": "Charges utiles scientifiques, maritimes et de recherche enregistrées au Canada et suivies dans NORAD SATCAT.",
+      "official_url": "https://www.asc-csa.gc.ca/eng/satellites/"
+    },
+    {
+      "id": "sat-echostar-fleet",
+      "name": "Hughes / EchoStar Legacy & Spaceway GEO Fleet",
+      "operator": "Hughes / EchoStar",
+      "ownership": "foreign_ised_approved",
+      "orbit": "GEO",
+      "orbit_detail": "Geostationary Orbit (North American Fleet)",
+      "mission_category": "broadcast_dth",
+      "frequency_bands": [
+        "Ku-band",
+        "Ka-band"
+      ],
+      "ised_status": "ised_approved_foreign",
+      "status": "operating",
+      "coverage_regions": [
+        "BC",
+        "AB",
+        "SK",
+        "MB",
+        "ON",
+        "QC",
+        "NB",
+        "NS",
+        "PE",
+        "NL"
+      ],
+      "arctic_capable": false,
+      "canadian_sectors": [
+        "telecom-msp",
+        "retail-hospitality"
+      ],
+      "canadian_partners": [
+        "EchoStar / Hughes North America partners"
+      ],
+      "business_use_en": "Legacy EchoStar broadcast and Spaceway geostationary fleet spacecraft tracked distinctly from Jupiter 2 / Jupiter 3 broadband satellites.",
+      "business_use_fr": "Flotte géostationnaire EchoStar et Spaceway suivie séparément des satellites à large bande Jupiter 2 et Jupiter 3.",
+      "official_url": "https://www.echostar.com/"
     }
   ]
 }

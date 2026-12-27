@@ -13,8 +13,10 @@ import hashlib
 import html
 import ipaddress
 import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -123,6 +125,34 @@ BRAND_SVG = """          <svg class="brand-mark" width="44" height="28" viewBox=
 
 def esc(text: str) -> str:
     return html.escape(str(text), quote=True)
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(data)
+            handle.flush()
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
+
+
+def _atomic_write_text_lf(path: Path, text: str) -> None:
+    _atomic_write_bytes(path, text.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8"))
 
 
 def _check_https_url(url: str, ctx: str) -> None:
@@ -586,6 +616,9 @@ def render_page(cfg: dict, data_rev: str = "", tle_rev: str = "1") -> str:
         </p>
       </div>
       <div class="footer-disclosures">
+        <p id="footer-non-affiliation">
+          <strong>Non-affiliation:</strong> EyeEh is an independent status and Canadian digital infrastructure aggregator operated by TitanHold and is not affiliated with, endorsed by, or sponsored by any listed data-centre operator, carrier, satellite operator, power utility, or regulator. Trademarks belong to their respective owners.
+        </p>
         <p id="footer-privacy" data-i18n="footer_privacy"><strong>Privacy:</strong> This dashboard uses cookieless Cloudflare Web Analytics. Static atlas data runs with zero Worker invocations; external mapping portals are linked directly and attributed.</p>
         <p class="footer-links">
           <a href="/" data-i18n="nav_status">Status</a>
@@ -609,6 +642,8 @@ def render_page(cfg: dict, data_rev: str = "", tle_rev: str = "1") -> str:
           <span>+1 (437) 332-1211 (<a href="https://t.me/TitanHoldCA" rel="noopener noreferrer">Telegram TitanHoldCA</a> / Signal)</span>
           <span aria-hidden="true">&middot;</span>
           <a href="https://github.com/TitanHold/EyeEh" rel="noopener noreferrer">GitHub Repository</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">Security Policy</a>
           <span aria-hidden="true">&middot;</span>
           <span>Apache-2.0 License &copy; 2026 Andrew Paolucci</span>
         </p>
@@ -667,10 +702,8 @@ def main(argv: list[str] | None = None) -> int:
         print("OK: site/atlas/index.html and site/assets/data/atlas.json are up to date.")
         return 0
 
-    out_json.parent.mkdir(parents=True, exist_ok=True)
-    out_json.write_bytes(raw_bytes)
-    out_html.parent.mkdir(parents=True, exist_ok=True)
-    out_html.write_text(rendered_html, encoding="utf-8", newline="\n")
+    _atomic_write_bytes(out_json, raw_bytes)
+    _atomic_write_text_lf(out_html, rendered_html)
     print(f"Generated {out_json.relative_to(repo_root)} and {out_html.relative_to(repo_root)}")
     return 0
 

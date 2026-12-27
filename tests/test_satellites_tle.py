@@ -5,8 +5,12 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -113,6 +117,85 @@ class TestSatellitesTle(unittest.TestCase):
         doc = json.loads(json_path.read_text(encoding="utf-8"))
         self.assertGreaterEqual(doc["counts"]["total"], 100)
         self.assertGreaterEqual(doc["counts"]["canadian_sovereign"], 15)
+
+    def test_cycle11_epoch_bounds_hughes_rules_http_hardening_and_orphan_check(self) -> None:
+        # DOY bounds [1.0, 367.0)
+        bad_zero = _fix_checksum("1 28378U 04027A   26000.50000000  .00000100  00000-0  00000-0 0  999")
+        bad_high = _fix_checksum("1 28378U 04027A   26367.00000000  .00000100  00000-0  00000-0 0  999")
+        with self.assertRaises(ValueError):
+            tle.parse_tle_epoch(bad_zero)
+        with self.assertRaises(ValueError):
+            tle.parse_tle_epoch(bad_high)
+        ok_leap = _fix_checksum("1 28378U 04027A   24366.50000000  .00000100  00000-0  00000-0 0  999")
+        self.assertEqual(tle.parse_tle_epoch(ok_leap), "2024-12-31T12:00:00Z")
+
+        # Hughes Jupiter vs EchoStar/Spaceway fleet classification
+        for name in ("JUPITER 3 (ECHOSTAR 24)", "ECHOSTAR 24", "ECHOSTAR XXIV", "ECHOSTAR 19"):
+            cls = tle.classify_spacecraft(name, 91001, None)
+            assert cls is not None
+            self.assertEqual(cls["program_id"], "sat-hughes-jupiter3", name)
+        for name in ("ECHOSTAR 14", "ECHOSTAR 2", "SPACEWAY 3"):
+            cls = tle.classify_spacecraft(name, 91002, None)
+            assert cls is not None
+            self.assertEqual(cls["program_id"], "sat-echostar-fleet", name)
+        t1 = tle.classify_spacecraft("ECHOSTAR T1", 33278, None)
+        assert t1 is not None
+        self.assertEqual(t1["program_id"], "sat-terrestar-t1")
+
+        # URL allowlist, redirect guard, HTTPErrorProcessor, and byte-cap streaming
+        for bad_url in (
+            "http://celestrak.org/pub/satcat.csv",
+            "https://celestrak.org:8443/pub/satcat.csv",
+            "https://u:p@celestrak.org/pub/satcat.csv",
+            "https://evil.example/satcat.csv",
+        ):
+            with self.assertRaises(ValueError):
+                tle._validate_allowed_https_url(bad_url)
+
+        opener = tle._build_safe_https_opener()
+        self.assertTrue(any(isinstance(h, urllib.request.HTTPErrorProcessor) for h in opener.handlers))
+        handler = tle._SafeHttpsRedirectHandler()
+        req = urllib.request.Request("https://celestrak.org/pub/satcat.csv")
+        with self.assertRaises(urllib.error.URLError):
+            handler.redirect_request(req, None, 302, "Found", {}, "http://celestrak.org/next")
+        with self.assertRaises(urllib.error.URLError):
+            handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example/next")
+
+        class _OversizeResp:
+            def __init__(self, payload: bytes) -> None:
+                self._buf = payload
+                self._pos = 0
+
+            def read(self, n: int = -1) -> bytes:
+                if self._pos >= len(self._buf):
+                    return b""
+                chunk = self._buf[self._pos : self._pos + n]
+                self._pos += len(chunk)
+                return chunk
+
+            def __enter__(self) -> "_OversizeResp":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+        fake_opener = mock.Mock()
+        fake_opener.open.return_value = _OversizeResp(b"A" * 2048)
+        with mock.patch.object(tle, "_build_safe_https_opener", return_value=fake_opener):
+            with self.assertRaises(ValueError):
+                tle._http_get_text("https://celestrak.org/pub/satcat.csv", max_bytes=1024)
+
+        # Orphan program_id rejection in check_outputs
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            atlas_tmp = tdir / "atlas.json"
+            atlas_tmp.write_text(json.dumps({"satellites": [{"id": "sat-telesat-anik-f2"}]}), encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                tle.check_outputs(
+                    REPO_ROOT / "site" / "assets" / "data" / "satellites-tle.json",
+                    REPO_ROOT / "site" / "assets" / "data" / "tle",
+                    atlas_tmp,
+                )
 
 
 if __name__ == "__main__":

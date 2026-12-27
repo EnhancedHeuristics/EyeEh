@@ -24,8 +24,10 @@ import datetime as dt
 import io
 import json
 import math
+import os
 import re
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -41,6 +43,10 @@ USER_AGENT = "EyeEh-AtlasTLE/1.0 (+https://eyeeh.ca/atlas/; security@titanhold.c
 SATCAT_URL = "https://celestrak.org/pub/satcat.csv"
 ACTIVE_TLE_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle"
 TLE_API_BASE = "https://tle.ivanstanojevic.me/api/tle/"
+ALLOWED_TLE_HOSTS = frozenset({"celestrak.org", "tle.ivanstanojevic.me"})
+MAX_HTTP_REDIRECTS = 3
+MAX_SATCAT_TLE_BYTES = 32 * 1024 * 1024
+MAX_FALLBACK_JSON_BYTES = 2 * 1024 * 1024
 
 MU_EARTH = 398600.4418  # km^3 / s^2
 R_EARTH = 6378.137  # km
@@ -120,7 +126,8 @@ PROGRAM_RULES: list[tuple[re.Pattern[str], str, str, str]] = [
     (re.compile(r"^KUIPER\b", re.I), "sat-amazon-kuiper", "foreign_ised_approved", "Amazon Project Kuiper"),
     (re.compile(r"^O3B\b", re.I), "sat-ses-o3b", "foreign_ised_approved", "SES"),
     (re.compile(r"^(?:VIASAT|INMARSAT|GX[\s-]?\d)\b", re.I), "sat-viasat-inmarsat", "foreign_ised_approved", "Viasat / Inmarsat"),
-    (re.compile(r"^(?:ECHOSTAR|JUPITER|SPACEWAY)\b", re.I), "sat-hughes-jupiter3", "foreign_ised_approved", "Hughes / EchoStar"),
+    (re.compile(r"^(?:JUPITER|ECHOSTAR[\s-]*(?:19|XIX|24|XXIV))\b", re.I), "sat-hughes-jupiter3", "foreign_ised_approved", "Hughes / EchoStar"),
+    (re.compile(r"^(?:ECHOSTAR|SPACEWAY)\b", re.I), "sat-echostar-fleet", "foreign_ised_approved", "Hughes / EchoStar"),
     (re.compile(r"^(?:INTELSAT|GALAXY)\b", re.I), "sat-intelsat-fleet", "foreign_ised_approved", "Intelsat"),
     (re.compile(r"^IRIDIUM\b", re.I), "sat-iridium-next", "foreign_ised_approved", "Iridium"),
     (re.compile(r"^GLOBALSTAR\b", re.I), "sat-globalstar", "foreign_ised_approved", "Globalstar"),
@@ -199,9 +206,13 @@ def parse_tle_epoch(tle1: str) -> str:
     """Converts TLE Line 1 epoch (YYDDD.DDDDDDDD) to ISO-8601 UTC string."""
     yy_str = tle1[18:20].strip()
     doy_str = tle1[20:32].strip()
+    if not yy_str.isdigit():
+        raise ValueError(f"Invalid TLE epoch year: {yy_str!r}")
     yy = int(yy_str)
     year = 1900 + yy if yy >= 57 else 2000 + yy
     doy_float = float(doy_str)
+    if not math.isfinite(doy_float) or doy_float < 1.0 or doy_float >= 367.0:
+        raise ValueError(f"Invalid TLE epoch day-of-year: {doy_str!r}")
     base = dt.datetime(year, 1, 1, tzinfo=dt.timezone.utc)
     ts = base + dt.timedelta(days=doy_float - 1.0)
     return ts.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -354,6 +365,7 @@ def build_tle_catalog(
     program_labels: dict[str, str] = {
         "sat-telesat-geo": "Telesat Anik / Nimiq / Telstar GEO",
         "sat-ca-other": "Other Canadian-Owned / CSA Payloads",
+        "sat-echostar-fleet": "Hughes / EchoStar Legacy & Spaceway GEO Fleet",
     }
     if atlas_cfg and isinstance(atlas_cfg.get("satellites"), list):
         for s in atlas_cfg["satellites"]:
@@ -462,15 +474,95 @@ def build_tle_catalog(
     return catalog, bundles_map
 
 
-def _http_get_text(url: str, timeout: int = 30) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read().decode("utf-8", errors="replace")
+def _validate_allowed_https_url(
+    url: str,
+    allowed_hosts: frozenset[str] = ALLOWED_TLE_HOSTS,
+) -> str:
+    parsed = urllib.parse.urlparse(str(url or "").strip())
+    if parsed.scheme != "https" or parsed.username is not None or parsed.password is not None:
+        raise ValueError(f"Rejected non-HTTPS or credentialed URL: {url!r}")
+    if parsed.port not in (None, 443):
+        raise ValueError(f"Rejected non-443 port in URL: {url!r}")
+    host = (parsed.hostname or "").lower()
+    if host not in allowed_hosts:
+        raise ValueError(f"Rejected host outside TLE allowlist: {host!r}")
+    return parsed.geturl()
+
+
+class _SafeHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Enforces HTTPS:443, host allowlist, and hop cap across HTTP redirects."""
+
+    def __init__(
+        self,
+        max_redirects: int = MAX_HTTP_REDIRECTS,
+        allowed_hosts: frozenset[str] = ALLOWED_TLE_HOSTS,
+    ) -> None:
+        super().__init__()
+        self.max_redirects = max(0, int(max_redirects))
+        self.allowed_hosts = allowed_hosts
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: object,
+        code: int,
+        msg: str,
+        headers: object,
+        newurl: str,
+    ) -> urllib.request.Request:
+        hops = int(getattr(req, "_eyeeh_redirect_hops", 0)) + 1
+        if hops > self.max_redirects:
+            raise urllib.error.URLError(f"Exceeded max redirects ({self.max_redirects})")
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        try:
+            safe_target = _validate_allowed_https_url(resolved, self.allowed_hosts)
+        except ValueError as exc:
+            raise urllib.error.URLError(str(exc)) from exc
+        next_req = super().redirect_request(req, fp, code, msg, headers, safe_target)
+        if next_req is None:
+            raise urllib.error.URLError("Unable to construct redirect request")
+        setattr(next_req, "_eyeeh_redirect_hops", hops)
+        return next_req
+
+
+def _build_safe_https_opener(
+    allowed_hosts: frozenset[str] = ALLOWED_TLE_HOSTS,
+    max_redirects: int = MAX_HTTP_REDIRECTS,
+) -> urllib.request.OpenerDirector:
+    opener = urllib.request.OpenerDirector()
+    opener.add_handler(urllib.request.HTTPSHandler())
+    opener.add_handler(_SafeHttpsRedirectHandler(max_redirects=max_redirects, allowed_hosts=allowed_hosts))
+    opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
+    opener.add_handler(urllib.request.HTTPErrorProcessor())
+    return opener
+
+
+def _http_get_text(
+    url: str,
+    timeout: int = 30,
+    max_bytes: int = MAX_SATCAT_TLE_BYTES,
+    allowed_hosts: frozenset[str] = ALLOWED_TLE_HOSTS,
+) -> str:
+    safe_url = _validate_allowed_https_url(url, allowed_hosts)
+    req = urllib.request.Request(safe_url, headers={"User-Agent": USER_AGENT})
+    opener = _build_safe_https_opener(allowed_hosts=allowed_hosts)
+    with opener.open(req, timeout=timeout) as resp:
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = resp.read(min(65536, max_bytes + 1 - total))
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError(f"Response exceeded {max_bytes} byte cap for {safe_url}")
+            chunks.append(chunk)
+        return b"".join(chunks).decode("utf-8", errors="replace")
 
 
 def fetch_celestrak() -> tuple[list[tuple[int, str, str, str]], dict[str, dict[str, str]], str, str]:
-    satcat_text = _http_get_text(SATCAT_URL, timeout=45)
-    tle_text = _http_get_text(ACTIVE_TLE_URL, timeout=45)
+    satcat_text = _http_get_text(SATCAT_URL, timeout=45, max_bytes=MAX_SATCAT_TLE_BYTES)
+    tle_text = _http_get_text(ACTIVE_TLE_URL, timeout=45, max_bytes=MAX_SATCAT_TLE_BYTES)
     return (
         parse_tle_text(tle_text),
         parse_satcat_csv(satcat_text),
@@ -490,9 +582,9 @@ def fetch_fallback_tle_api() -> tuple[list[tuple[int, str, str, str]], dict[str,
             q = urllib.parse.urlencode({"search": term, "page-size": page_size, "page": page})
             url = f"{TLE_API_BASE}?{q}"
             try:
-                raw = _http_get_text(url, timeout=15)
+                raw = _http_get_text(url, timeout=15, max_bytes=MAX_FALLBACK_JSON_BYTES)
                 payload = json.loads(raw)
-            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
                 print(f"warn: fallback query {term!r} failed: {exc}", file=sys.stderr)
                 break
             members = payload.get("member") or []
@@ -526,11 +618,34 @@ def fetch_fallback_tle_api() -> tuple[list[tuple[int, str, str, str]], dict[str,
 
 def write_utf8_lf(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    path.write_bytes(normalized.encode("utf-8"))
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(normalized)
+            handle.flush()
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
 
 
-def check_outputs(json_path: Path, tle_dir: Path) -> None:
+def check_outputs(
+    json_path: Path,
+    tle_dir: Path,
+    atlas_config_path: Path = DEFAULT_ATLAS_CONFIG,
+) -> None:
     if not json_path.is_file():
         raise AssertionError(f"Missing {json_path}")
     raw = json_path.read_bytes()
@@ -545,7 +660,20 @@ def check_outputs(json_path: Path, tle_dir: Path) -> None:
     rows = doc.get("spacecraft")
     if not isinstance(rows, list) or not rows:
         raise AssertionError(f"{json_path} spacecraft list must be non-empty")
+
+    if not atlas_config_path.is_file():
+        raise AssertionError(f"Missing atlas config for program_id integrity check: {atlas_config_path}")
+    atlas_cfg = json.loads(atlas_config_path.read_text(encoding="utf-8"))
+    atlas_sat_ids = {
+        str(s["id"])
+        for s in (atlas_cfg.get("satellites") or [])
+        if isinstance(s, dict) and s.get("id")
+    }
+    if not atlas_sat_ids:
+        raise AssertionError(f"No satellites[].id found in {atlas_config_path}")
+
     seen: set[int] = set()
+    used_program_ids: set[str] = set()
     for row in rows:
         if not isinstance(row, list) or len(row) != len(FIELDS):
             raise AssertionError("Malformed spacecraft tuple")
@@ -553,10 +681,23 @@ def check_outputs(json_path: Path, tle_dir: Path) -> None:
         if not isinstance(nid, int) or nid in seen:
             raise AssertionError(f"Invalid or duplicate NORAD ID: {nid!r}")
         seen.add(nid)
+        pid = str(row[3] or "")
+        if pid not in atlas_sat_ids:
+            raise AssertionError(f"Orphan program_id {pid!r} for NORAD {nid} missing from {atlas_config_path}")
+        used_program_ids.add(pid)
         if not verify_tle_checksum(str(row[12])) or not verify_tle_checksum(str(row[13])):
             raise AssertionError(f"Bad TLE checksum for NORAD {nid}")
     if doc.get("counts", {}).get("total") != len(rows):
         raise AssertionError("counts.total does not match spacecraft length")
+    doc_programs = doc.get("programs") or {}
+    if not isinstance(doc_programs, dict):
+        raise AssertionError("programs must be a JSON object")
+    orphan_prog_keys = sorted(set(doc_programs.keys()) - atlas_sat_ids)
+    if orphan_prog_keys:
+        raise AssertionError(f"Orphan programs keys missing from {atlas_config_path}: {orphan_prog_keys}")
+    missing_prog_keys = sorted(used_program_ids - set(doc_programs.keys()))
+    if missing_prog_keys:
+        raise AssertionError(f"programs object missing used IDs: {missing_prog_keys}")
 
     for bid, fname, _label in BUNDLE_FILENAMES:
         bpath = tle_dir / fname
@@ -585,7 +726,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.check:
-        check_outputs(args.json_out, args.tle_dir)
+        check_outputs(args.json_out, args.tle_dir, args.atlas_config)
         return 0
 
     atlas_cfg = None

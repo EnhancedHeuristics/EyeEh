@@ -180,7 +180,7 @@
 
   function isBlockedHost(hostname) {
     var h = String(hostname || "").toLowerCase();
-    if (!h || h === "localhost" || h.endsWith(".local") || h.endsWith(".")) return true;
+    if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".")) return true;
     if (h.indexOf(":") !== -1 || h.indexOf("[") !== -1) return true;
     if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h)) return true;
     var parts = h.split(".");
@@ -224,7 +224,8 @@
         if (v === null || v === undefined || v === false) return;
         if (FORBIDDEN_ATTR_RE.test(k)) throw new Error("Disallowed attribute: " + k);
         if (k === "href") {
-          var sv = String(v);
+          var sv = String(v).trim();
+          if (/[\u0000-\u001f\u007f\\]/.test(sv)) throw new Error("Unsafe href: " + sv);
           if (sv.startsWith("#") || (sv.startsWith("/") && !sv.startsWith("//"))) {
             node.setAttribute("href", sv);
             return;
@@ -457,8 +458,23 @@
     return map;
   }
 
+  function createTimeoutSignal(ms) {
+    return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(ms)
+      : undefined;
+  }
+
+  function makeFetchOptions(timeoutMs) {
+    var opts = { credentials: "omit" };
+    var signal = createTimeoutSignal(timeoutMs);
+    if (signal) opts.signal = signal;
+    return opts;
+  }
+
   globalThis.__EYEEH_ATLAS_PURE__ = {
     safeHttpsUrl: safeHttpsUrl,
+    createTimeoutSignal: createTimeoutSignal,
+    makeFetchOptions: makeFetchOptions,
     resolveAtlasDataUrl: resolveAtlasDataUrl,
     resolveSatellitesTleUrl: resolveSatellitesTleUrl,
     expandSpacecraftRow: expandSpacecraftRow,
@@ -534,12 +550,39 @@
     }
   }
 
+  function extLink(url, label, className) {
+    var attrs = { href: url, target: "_blank", rel: "noopener noreferrer" };
+    if (className) attrs.class = className;
+    return el("a", attrs, [
+      label,
+      el("span", { class: "visually-hidden" }, t(" (opens in new tab)", " (s'ouvre dans un nouvel onglet)"))
+    ]);
+  }
+
+  function showDetailDialog(dialog) {
+    var closeBtn = document.getElementById("atlas-dialog-close");
+    if (closeBtn && typeof closeBtn.setAttribute === "function") {
+      closeBtn.setAttribute("autofocus", "");
+    }
+    if (typeof dialog.showModal === "function") {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute("open", "");
+    }
+    if (closeBtn && typeof closeBtn.focus === "function") {
+      closeBtn.focus();
+    }
+  }
+
   function downloadFile(filename, content, mime) {
     var blob = new Blob([content], { type: mime });
     var url = URL.createObjectURL(blob);
-    var a = el("a", { href: url, download: filename });
-    // allow blob URL for synthetic download
-    a.setAttribute("href", url);
+    if (typeof url !== "string" || !url.startsWith("blob:")) {
+      if (typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
+      throw new Error("Refused non-blob download URL");
+    }
+    var a = el("a", { download: filename });
+    a.href = url;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -644,7 +687,7 @@
     if (state.tleData || state.tleLoading) return;
     state.tleLoading = true;
     state.tleError = false;
-    fetch(resolveSatellitesTleUrl(), { credentials: "omit" })
+    fetch(resolveSatellitesTleUrl(), makeFetchOptions(15000))
       .then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
         return res.json();
@@ -684,18 +727,13 @@
     bodyEl.appendChild(dl);
     var safe = safeHttpsUrl(extUrl);
     if (safe) {
-      bodyEl.appendChild(el("p", null, el("a", {
-        href: safe,
-        target: "_blank",
-        rel: "noopener noreferrer",
-        class: "btn btn-small btn-primary"
-      }, extLabel || t("Visit official source", "Ouvrir la source officielle"))));
+      bodyEl.appendChild(el("p", null, extLink(
+        safe,
+        extLabel || t("Visit official source", "Ouvrir la source officielle"),
+        "btn btn-small btn-primary"
+      )));
     }
-    if (typeof dialog.showModal === "function") {
-      dialog.showModal();
-    } else {
-      dialog.setAttribute("open", "");
-    }
+    showDetailDialog(dialog);
   }
 
   function renderCartogram() {
@@ -927,7 +965,7 @@
         var safeUrl = safeHttpsUrl(f.official_url);
         var foot = el("div", { class: "atlas-card-foot" }, [
           detBtn,
-          safeUrl ? el("a", { href: safeUrl, target: "_blank", rel: "noopener noreferrer", class: "btn-link" }, t("Operator", "Opérateur")) : null
+          safeUrl ? extLink(safeUrl, t("Operator", "Opérateur"), "btn-link") : null
         ]);
         grid.appendChild(el("article", { class: "atlas-card" }, [
           el("div", { class: "atlas-card-head" }, [
@@ -966,7 +1004,7 @@
         ]),
         el("td", { "data-label": t("IXPs", "IXP") }, (f.ixps || []).join(", ") || "—"),
         el("td", { "data-label": t("Status", "Statut") }, el("span", { class: "atlas-pill atlas-pill--" + f.status }, labelPair(STATUS_LABELS, f.status))),
-        el("td", { "data-label": t("Source", "Source") }, safeUrl ? el("a", { href: safeUrl, target: "_blank", rel: "noopener noreferrer" }, t("Official", "Officiel")) : "—")
+        el("td", { "data-label": t("Source", "Source") }, safeUrl ? extLink(safeUrl, t("Official", "Officiel")) : "—")
       ]));
     });
 
@@ -1126,7 +1164,7 @@
         ]),
         el("td", { "data-label": t("Scale", "Échelle") }, n.capacity_or_scale),
         el("td", { "data-label": t("Status", "Statut") }, el("span", { class: "atlas-pill atlas-pill--" + n.status }, labelPair(STATUS_LABELS, n.status))),
-        el("td", { "data-label": t("Source", "Source") }, safeUrl ? el("a", { href: safeUrl, target: "_blank", rel: "noopener noreferrer" }, t("Official", "Officiel")) : "—")
+        el("td", { "data-label": t("Source", "Source") }, safeUrl ? extLink(safeUrl, t("Official", "Officiel")) : "—")
       ]));
     });
 
@@ -1169,7 +1207,7 @@
         el("p", { class: "atlas-card-body" }, [el("strong", null, t("Generation: ", "Production : ")), isFr() ? g.generation_mix_fr : g.generation_mix_en]),
         el("p", { class: "atlas-card-body" }, [el("strong", null, t("Cooling: ", "Refroidissement : ")), isFr() ? g.cooling_advantage_fr : g.cooling_advantage_en]),
         el("p", { class: "atlas-card-meta" }, [el("strong", null, t("Policy & Queue: ", "Politique et file : ")), isFr() ? g.policy_notes_fr : g.policy_notes_en]),
-        safeUrl ? el("div", { class: "atlas-card-foot" }, el("a", { href: safeUrl, target: "_blank", rel: "noopener noreferrer", class: "btn btn-small btn-secondary" }, g.grid_operator)) : null
+        safeUrl ? el("div", { class: "atlas-card-foot" }, extLink(safeUrl, g.grid_operator, "btn btn-small btn-secondary")) : null
       ]));
     });
     inner.appendChild(gridEl);
@@ -1211,7 +1249,7 @@
         } else {
           var safe = safeHttpsUrl(lk.url);
           if (safe) {
-            linkNodes.push(el("a", { href: safe, target: "_blank", rel: "noopener noreferrer", class: "btn btn-small btn-secondary" }, isFr() ? lk.label_fr : lk.label_en));
+            linkNodes.push(extLink(safe, isFr() ? lk.label_fr : lk.label_en, "btn btn-small btn-secondary"));
           }
         }
       });
@@ -1291,7 +1329,7 @@
         ]),
         el("p", { class: "atlas-card-meta" }, r.organization + " · " + labelPair(RES_CATEGORY_LABELS, r.category)),
         el("p", { class: "atlas-card-body" }, isFr() ? r.description_fr : r.description_en),
-        safe ? el("div", { class: "atlas-card-foot" }, el("a", { href: safe, target: "_blank", rel: "noopener noreferrer", class: "btn btn-small btn-secondary" }, t("Open Resource", "Ouvrir la ressource"))) : null
+        safe ? el("div", { class: "atlas-card-foot" }, extLink(safe, t("Open Resource", "Ouvrir la ressource"), "btn btn-small btn-secondary")) : null
       ]));
     });
     host.appendChild(grid);
@@ -1366,7 +1404,7 @@
     var celestrakUrl = safeHttpsUrl("https://celestrak.org/NORAD/elements/gp.php?CATNR=" + encodeURIComponent(String(sat.norad_id)) + "&FORMAT=tle");
     var actions = [copyBtn, dlBtn];
     if (celestrakUrl) {
-      actions.push(el("a", { href: celestrakUrl, target: "_blank", rel: "noopener noreferrer", class: "btn btn-small btn-secondary" }, t("CelesTrak Live GP", "CelesTrak GP en direct")));
+      actions.push(extLink(celestrakUrl, t("CelesTrak Live GP", "CelesTrak GP en direct"), "btn btn-small btn-secondary"));
     }
     var progList = (state.data && state.data.satellites) || [];
     for (var i = 0; i < progList.length; i += 1) {
@@ -1381,11 +1419,7 @@
     }
     bodyEl.appendChild(el("div", { class: "atlas-actions" }, actions));
 
-    if (typeof dialog.showModal === "function") {
-      dialog.showModal();
-    } else {
-      dialog.setAttribute("open", "");
-    }
+    showDetailDialog(dialog);
   }
 
   function renderSatellites() {
@@ -1597,7 +1631,7 @@
           el("ul", { class: "atlas-badges" }, badges),
           el("div", { class: "atlas-card-foot" }, [
             detBtn,
-            safe ? el("a", { href: safe, target: "_blank", rel: "noopener noreferrer", class: "btn-link" }, t("Official", "Officiel")) : null
+            safe ? extLink(safe, t("Official", "Officiel"), "btn-link") : null
           ])
         ]));
       });
@@ -1630,7 +1664,7 @@
         ]),
         el("td", { "data-label": t("Arctic", "Arctique") }, s.arctic_capable ? el("span", { class: "atlas-pill atlas-pill--arctic" }, t("65°N+ Yes", "65°N+ Oui")) : "—"),
         el("td", { "data-label": t("Status", "Statut") }, el("span", { class: "atlas-pill atlas-pill--" + s.status }, labelPair(STATUS_LABELS, s.status))),
-        el("td", { "data-label": t("Source", "Source") }, safe ? el("a", { href: safe, target: "_blank", rel: "noopener noreferrer" }, t("Official", "Officiel")) : "—")
+        el("td", { "data-label": t("Source", "Source") }, safe ? extLink(safe, t("Official", "Officiel")) : "—")
       ]));
     });
 
@@ -2024,7 +2058,7 @@
     selectTab(state.tab, { updateHash: false });
     wireControls();
 
-    fetch(resolveAtlasDataUrl(), { credentials: "omit" })
+    fetch(resolveAtlasDataUrl(), makeFetchOptions(15000))
       .then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
         return res.json();
@@ -2040,6 +2074,15 @@
         if (errEl) errEl.hidden = false;
       });
   }
+
+  globalThis.__EYEEH_ATLAS_APP__ = {
+    downloadFile: downloadFile,
+    openDetailDialog: openDetailDialog,
+    openSpacecraft: openSpacecraft,
+    ensureTleLoaded: ensureTleLoaded,
+    init: init,
+    setLang: function (lang) { state.lang = lang === "fr" ? "fr" : "en"; }
+  };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);

@@ -6,6 +6,8 @@ import vm from "node:vm";
 
 type AtlasPure = {
   safeHttpsUrl: (raw: unknown) => string | null;
+  createTimeoutSignal: (ms: number) => unknown;
+  makeFetchOptions: (ms: number) => Record<string, unknown>;
   resolveAtlasDataUrl: (candidate?: string) => string;
   resolveSatellitesTleUrl: (candidate?: string) => string;
   expandSpacecraftRow: (row: unknown[]) => Record<string, unknown> | null;
@@ -97,6 +99,8 @@ describe("EyeEh /atlas/ frontend", () => {
     assert.equal(api.safeHttpsUrl("http://example.com/"), null);
     assert.equal(api.safeHttpsUrl("https://127.0.0.1/"), null);
     assert.equal(api.safeHttpsUrl("https://localhost/"), null);
+    assert.equal(api.safeHttpsUrl("https://sub.localhost/"), null);
+    assert.equal(api.safeHttpsUrl("blob:https://eyeeh.ca/1234"), null);
     assert.equal(api.csvCell("=CMD|' /C calc'!A0"), "\"'=CMD|' /C calc'!A0\"");
     assert.equal(api.csvCell("+123"), "\"'+123\"");
     assert.equal(api.csvCell("@evil"), "\"'@evil\"");
@@ -104,6 +108,9 @@ describe("EyeEh /atlas/ frontend", () => {
     assert.throws(() => api.el("div", { onclick: "alert(1)" }));
     assert.throws(() => api.el("div", { style: "color:red" }));
     assert.throws(() => api.el("a", { href: "javascript:alert(1)" }, "bad"));
+    assert.throws(() => api.el("a", { href: "blob:https://eyeeh.ca/1234" }, "bad"));
+    assert.throws(() => api.el("a", { href: "/bad\npath" }, "bad"));
+    assert.throws(() => api.el("a", { href: "/bad\\path" }, "bad"));
   });
 
   it("roundtrips hashes safely and scrubs hostile parameters", () => {
@@ -227,5 +234,237 @@ describe("EyeEh /atlas/ frontend", () => {
     const progHash = api.buildHash({ tab: "satellites", mode: "programs" });
     assert.equal(api.parseHash(progHash).mode, "programs");
     assert.equal(api.parseHash("#tab=satellites").mode, "spacecraft");
+  });
+
+  it("handles CSV/JSON/TLE blob downloads safely, attaches AbortSignal.timeout(15000), and focuses dialog close + adds sr-only new-tab spans", () => {
+    const code = readFileSync(JS_PATH, "utf8");
+    const css = readFileSync(join(REPO_ROOT, "site", "assets", "css", "atlas.css"), "utf8");
+
+    type StubNode = {
+      tagName: string;
+      attrs: Record<string, string>;
+      children: StubNode[];
+      textContent: string;
+      href?: string;
+      clicked: boolean;
+      focused: boolean;
+      modalShown: boolean;
+      firstChild: StubNode | null;
+      setAttribute: (k: string, v: string) => void;
+      getAttribute: (k: string) => string | null;
+      removeAttribute: (k: string) => void;
+      appendChild: (c: StubNode) => StubNode;
+      removeChild: (c: StubNode) => StubNode;
+      addEventListener: () => void;
+      click: () => void;
+      focus: () => void;
+      showModal: () => void;
+    };
+
+    const makeNode = (tag: string): StubNode => {
+      const node: StubNode = {
+        tagName: tag.toUpperCase(),
+        attrs: {},
+        children: [],
+        textContent: "",
+        clicked: false,
+        focused: false,
+        modalShown: false,
+        get firstChild() {
+          return this.children.length > 0 ? this.children[0] : null;
+        },
+        setAttribute(k: string, v: string) {
+          this.attrs[k] = v;
+        },
+        getAttribute(k: string) {
+          return Object.hasOwn(this.attrs, k) ? this.attrs[k] : null;
+        },
+        removeAttribute(k: string) {
+          delete this.attrs[k];
+        },
+        appendChild(c: StubNode) {
+          this.children.push(c);
+          return c;
+        },
+        removeChild(c: StubNode) {
+          const i = this.children.indexOf(c);
+          if (i !== -1) this.children.splice(i, 1);
+          return c;
+        },
+        addEventListener() {},
+        click() {
+          this.clicked = true;
+        },
+        focus() {
+          this.focused = true;
+        },
+        showModal() {
+          this.modalShown = true;
+        },
+      };
+      return node;
+    };
+
+    const dialog = makeNode("dialog");
+    const titleEl = makeNode("h2");
+    const bodyEl = makeNode("div");
+    const closeBtn = makeNode("button");
+    const bodyRoot = makeNode("body");
+    const byId: Record<string, StubNode> = {
+      "atlas-detail-dialog": dialog,
+      "atlas-dialog-title": titleEl,
+      "atlas-dialog-body": bodyEl,
+      "atlas-dialog-close": closeBtn,
+    };
+
+    const createdBlobs: Array<{ parts: unknown[]; opts: unknown }> = [];
+    const revokedUrls: string[] = [];
+    const clickedAnchors: StubNode[] = [];
+    const fetchCalls: Array<{ url: string; opts: Record<string, unknown> }> = [];
+    const timeoutCalls: number[] = [];
+
+    class FakeBlob {
+      parts: unknown[];
+      opts: unknown;
+      constructor(parts: unknown[], opts: unknown) {
+        this.parts = parts;
+        this.opts = opts;
+        createdBlobs.push({ parts, opts });
+      }
+    }
+
+    const fakeURL = Object.assign(
+      function FakeURL(u: string) {
+        return new URL(u);
+      },
+      {
+        createObjectURL: () => `blob:https://eyeeh.ca/test-${createdBlobs.length}`,
+        revokeObjectURL: (u: string) => {
+          revokedUrls.push(u);
+        },
+      },
+    );
+
+    const origBodyAppend = bodyRoot.appendChild.bind(bodyRoot);
+    bodyRoot.appendChild = (c: StubNode) => {
+      if (c.tagName === "A") clickedAnchors.push(c);
+      return origBodyAppend(c);
+    };
+
+    const doc = {
+      readyState: "loading",
+      body: bodyRoot,
+      documentElement: makeNode("html"),
+      addEventListener() {},
+      getElementById(id: string) {
+        return byId[id] || null;
+      },
+      querySelectorAll() {
+        return [];
+      },
+      createElement(tag: string) {
+        return makeNode(tag);
+      },
+      createTextNode(text: string) {
+        const n = makeNode("#text");
+        n.textContent = text;
+        return n;
+      },
+    };
+
+    const sandbox: Record<string, unknown> = {
+      URL: fakeURL,
+      URLSearchParams,
+      Blob: FakeBlob,
+      AbortSignal: {
+        timeout: (ms: number) => {
+          timeoutCalls.push(ms);
+          return { kind: "timeout-signal", ms };
+        },
+      },
+      fetch: (url: string, opts: Record<string, unknown>) => {
+        fetchCalls.push({ url, opts });
+        return new Promise(() => {});
+      },
+      setTimeout: (fn: () => void) => {
+        fn();
+        return 1;
+      },
+      Date,
+      Number,
+      Math,
+      String,
+      Array,
+      Object,
+      Boolean,
+      RegExp,
+      Error,
+      JSON,
+      Promise,
+      encodeURIComponent,
+      navigator: {},
+      localStorage: { getItem: () => null, setItem: () => {} },
+      window: {
+        location: { hash: "" },
+        history: { replaceState: () => {} },
+        addEventListener: () => {},
+      },
+      document: doc,
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(code, sandbox, { filename: "atlas.js" });
+
+    const app = sandbox.__EYEEH_ATLAS_APP__ as {
+      downloadFile: (f: string, c: string, m: string) => void;
+      openDetailDialog: (title: string, rows: Array<[string, string]>, extUrl?: string, extLabel?: string) => void;
+      openSpacecraft: (sat: Record<string, unknown>) => void;
+      ensureTleLoaded: () => void;
+      init: () => void;
+      setLang: (l: string) => void;
+    };
+    assert.ok(app, "Expected __EYEEH_ATLAS_APP__");
+
+    // 1. CSV, JSON, and TLE downloads all succeed without throwing
+    app.downloadFile("eyeeh-ca-facilities.csv", "a,b\n1,2\n", "text/csv;charset=utf-8");
+    app.downloadFile("eyeeh-ca-facilities.json", "[]\n", "application/json;charset=utf-8");
+    app.downloadFile("norad-28378.tle", "ANIK F2\n1 ...\n2 ...\n", "text/plain;charset=utf-8");
+    assert.equal(clickedAnchors.length, 3);
+    assert.equal(revokedUrls.length, 3);
+    for (const a of clickedAnchors) {
+      assert.equal(a.clicked, true);
+      assert.equal(a.href?.startsWith("blob:"), true);
+    }
+
+    // 2. init() and ensureTleLoaded() both attach AbortSignal.timeout(15000)
+    app.init();
+    app.ensureTleLoaded();
+    assert.equal(fetchCalls.length, 2);
+    assert.deepEqual(timeoutCalls, [15000, 15000]);
+    for (const call of fetchCalls) {
+      assert.deepEqual(call.opts.signal, { kind: "timeout-signal", ms: 15000 });
+    }
+
+    // 3. openDetailDialog focuses #atlas-dialog-close, sets autofocus, and appends sr-only new-tab span (EN & FR)
+    const collectText = (n: StubNode): string =>
+      (n.textContent || "") + n.children.map(collectText).join("");
+
+    app.openDetailDialog("Test Facility", [["Province", "ON"]], "https://example.ca/dc", "Operator Page");
+    assert.equal(dialog.modalShown, true);
+    assert.equal(closeBtn.attrs.autofocus, "");
+    assert.equal(closeBtn.focused, true);
+    assert.equal(collectText(bodyEl).includes("Operator Page (opens in new tab)"), true);
+
+    closeBtn.focused = false;
+    app.setLang("fr");
+    app.openDetailDialog("Test Facility", [["Province", "ON"]], "https://example.ca/dc", "Page officielle");
+    assert.equal(closeBtn.focused, true);
+    assert.equal(collectText(bodyEl).includes("Page officielle (s'ouvre dans un nouvel onglet)"), true);
+
+    // 4. Every target="_blank" in atlas.js goes through extLink (only 1 literal occurrence inside extLink)
+    const blankMatches = code.match(/target:\s*"_blank"/g) || [];
+    assert.equal(blankMatches.length, 1, "All target='_blank' anchors in atlas.js must use extLink()");
+
+    // 5. atlas.css includes :focus-visible styling for dialog buttons/links
+    assert.match(css, /\.atlas-dialog \.btn/);
   });
 });
