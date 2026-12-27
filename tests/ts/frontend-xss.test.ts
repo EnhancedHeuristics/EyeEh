@@ -283,6 +283,9 @@ describe("EyeEh pure-static frontend security & invariants", () => {
 
     const notFoundHtml = readFileSync(NOT_FOUND_PATH, "utf8");
     assert.equal(/<script\b/i.test(notFoundHtml), false, "404.html must contain zero script tags");
+    const privacyHtml = readFileSync(join(SITE_DIR, "privacy", "index.html"), "utf8");
+    assert.equal(/<script\b/i.test(privacyHtml), false, "privacy/index.html must contain zero script tags");
+    assert.ok(privacyHtml.includes('<meta name="color-scheme" content="light dark">'));
     const regionUnavailableHtml = readFileSync(join(SITE_DIR, "region-unavailable", "index.html"), "utf8");
     assert.equal(/<script\b/i.test(regionUnavailableHtml), false, "region-unavailable/index.html must contain zero script tags");
 
@@ -317,6 +320,7 @@ describe("EyeEh pure-static frontend security & invariants", () => {
       "https://eyeeh.ca/knowledge/education-research/",
       "https://eyeeh.ca/intelligence/",
       "https://eyeeh.ca/builder/",
+      "https://eyeeh.ca/privacy/",
     ]);
     const locPaths = new Set(
       locMatches.map((loc) => {

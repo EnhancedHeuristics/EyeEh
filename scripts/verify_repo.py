@@ -95,6 +95,7 @@ REQUIRED_SITE_FILES = {
     "network/index.html",
     "atlas/index.html",
     "builder/index.html",
+    "privacy/index.html",
     *SECTOR_HTML_REL_PATHS,
     *KNOWLEDGE_HTML_REL_PATHS,
     "intelligence/index.html",

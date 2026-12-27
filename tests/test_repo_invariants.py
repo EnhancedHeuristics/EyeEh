@@ -73,7 +73,7 @@ def _populate_valid_site(root: Path, config: dict) -> None:
                 '<!DOCTYPE html><html lang="en"><head></head><body><h1>Intelligence</h1>'
                 '<script src="/assets/js/intelligence.js?v=1" defer></script></body></html>\n',
             )
-        elif rel in ("404.html", "region-unavailable/index.html"):
+        elif rel in ("404.html", "privacy/index.html", "region-unavailable/index.html"):
             _write_utf8_lf(
                 target, "<!DOCTYPE html><html><body>Static Notice</body></html>\n"
             )

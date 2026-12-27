@@ -579,10 +579,11 @@ class TestPrimaryNavShell(unittest.TestCase):
 
         sitemap = (REPO_ROOT / "site" / "sitemap.xml").read_text(encoding="utf-8")
         locs = re.findall(r"<loc>([^<]+)</loc>", sitemap)
-        self.assertEqual(len(locs), 28)
+        self.assertEqual(len(locs), 29)
         self.assertNotIn("https://eyeeh.ca/sectors/custom/", locs)
         self.assertNotIn("https://eyeeh.ca/region-unavailable/", locs)
         self.assertIn("https://eyeeh.ca/atlas/", locs)
+        self.assertIn("https://eyeeh.ca/privacy/", locs)
         self.assertIn("https://eyeeh.ca/sectors/", locs)
         self.assertIn("https://eyeeh.ca/breaches/report/", locs)
         self.assertIn("https://eyeeh.ca/knowledge/", locs)

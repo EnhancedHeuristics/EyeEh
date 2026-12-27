@@ -639,6 +639,8 @@ def render_footer(updated_at: str = "2026-12-22") -> str:
           <span aria-hidden="true">&middot;</span>
           <a href="https://github.com/TitanHold/EyeEh" rel="noopener noreferrer">GitHub Repository</a>
           <span aria-hidden="true">&middot;</span>
+          <a href="/privacy/">Privacy Policy</a>
+          <span aria-hidden="true">&middot;</span>
           <a href="https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">Security Policy</a>
           <span aria-hidden="true">&middot;</span>
           <span>Apache-2.0 License &copy; 2026 Andrew Paolucci</span>

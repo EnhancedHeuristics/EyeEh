@@ -130,6 +130,13 @@ def build_probe_matrix(
             expected="HTTP 200 HTML Custom Monitoring Edition Builder with security headers and builder.js",
         ),
         ProbeSpec(
+            name="privacy_page",
+            method="GET",
+            url=f"{site}/privacy/",
+            user_agent=DEFAULT_UA,
+            expected="HTTP 200 HTML pure-static bilingual privacy policy covering website and Android app (com.aistudio.eyeeh.krmxqv)",
+        ),
+        ProbeSpec(
             name="knowledge_hub_page",
             method="GET",
             url=f"{site}/knowledge/",
@@ -515,6 +522,17 @@ def _evaluate_probe(
         and is_non_ca
     ):
         return _check_region_notice_response(status, hdrs, raw)
+    if spec.name == "privacy_page":
+        if is_non_ca and b"data-eyeeh-region-unavailable" in raw:
+            return _check_region_notice_response(status, hdrs, raw)
+        if status != 200:
+            errs.append(f"expected HTTP 200, got {status}")
+        errs.extend(_check_html_security_headers(hdrs))
+        if b"<script" in raw.lower():
+            errs.append("privacy page must contain zero <script> tags")
+        if b"EyeEh" not in raw or b"com.aistudio.eyeeh.krmxqv" not in raw:
+            errs.append("privacy page missing EyeEh or Android app ID marker")
+        return errs
     if spec.name == "region_notice_page":
         return _check_region_notice_response(status, hdrs, raw)
     if spec.name == "region_notice_css":

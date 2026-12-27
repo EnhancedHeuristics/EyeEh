@@ -643,6 +643,8 @@ def render_page(cfg: dict, data_rev: str = "", tle_rev: str = "1") -> str:
           <span aria-hidden="true">&middot;</span>
           <a href="https://github.com/TitanHold/EyeEh" rel="noopener noreferrer">GitHub Repository</a>
           <span aria-hidden="true">&middot;</span>
+          <a href="/privacy/">Privacy Policy</a>
+          <span aria-hidden="true">&middot;</span>
           <a href="https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">Security Policy</a>
           <span aria-hidden="true">&middot;</span>
           <span>Apache-2.0 License &copy; 2026 Andrew Paolucci</span>

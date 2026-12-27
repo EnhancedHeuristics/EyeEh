@@ -52,7 +52,7 @@ See [`docs/screenshots.md`](docs/screenshots.md) for the full visual gallery acr
 | [`config/knowledgebase/`](config/knowledgebase/) | 7 regulated-industry playbooks plus `registries.json` and `funding.json` source bundles |
 | [`workers/breach-intake/`](workers/breach-intake/) | Isolated Public Breach Tip Intake Worker (`eyeeh-breach-intake`, `intake.eyeeh.ca`, D1 migrations `0001`–`0003`, stateless MCP) |
 | [`src/`](src/) | Route-less Cloudflare Worker poller, `src/accuracy/*` & `src/geo-ca.ts` accuracy/geo engine, quarantined fetch/XML parser, D1 ledger, and JSON/Atom/RSS/SVG publishers |
-| [`site/`](site/) | Pure-static WCAG 2.2 AA Zero-XSS dashboard (`/`), `/sectors/*`, `/knowledge/*`, `/intelligence/`, `/atlas/` (+ `satellites-tle.json` & `tle/*.tle` bundles), `/builder/`, `/network/`, `/breaches/`, `/breaches/report/`, `/region-unavailable/`, and `404.html` |
+| [`site/`](site/) | Pure-static WCAG 2.2 AA Zero-XSS dashboard (`/`), `/sectors/*`, `/knowledge/*`, `/intelligence/`, `/atlas/` (+ `satellites-tle.json` & `tle/*.tle` bundles), `/builder/`, `/network/`, `/breaches/`, `/breaches/report/`, `/privacy/` (bilingual website & Android app privacy policy), `/region-unavailable/`, and `404.html` |
 | [`migrations/d1/`](migrations/d1/) | D1 SQLite schema migrations for `eyeeh-db` (`0001`–`0012`) |
 | [`migrations/entities/`](migrations/entities/) | D1 SQLite schema migrations for `eyeeh-entities` (`0001`–`0002`: `0001_init.sql`, `0002_entity_identifiers_index.sql`) |
 | [`config/intelligence-sources.json`](config/intelligence-sources.json) | `13` entity registry/enrichment endpoints, `17` legal intelligence sources (`16` RSS feeds + `1` LEGISinfo JSON), and optional CanLII API v1 metadata config |
@@ -85,5 +85,7 @@ npm run generate:edition -- --sector financial-services --include-sector-byos-pr
 
 ## Contact & Security
 
+- **Privacy Policy:** [https://eyeeh.ca/privacy/](https://eyeeh.ca/privacy/) (bilingual EN/FR, covers `eyeeh.ca`, `data.eyeeh.ca`, `intake.eyeeh.ca`, and the companion Android app)
+- **Android App:** [adpaolucci/EyeEh-Android](https://github.com/adpaolucci/EyeEh-Android) (`com.aistudio.eyeeh.krmxqv`)
 - **Security Advisories:** [GitHub Private Vulnerability Reporting](https://github.com/TitanHold/EyeEh/security/advisories/new) or `security@titanhold.ca` (see [SECURITY.md](SECURITY.md))
 - **Direct Messaging:** `+1 (437) 332-1211` via Telegram ([`TitanHoldCA`](https://t.me/TitanHoldCA)) or Signal
