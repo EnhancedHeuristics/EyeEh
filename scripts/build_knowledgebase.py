@@ -16,10 +16,13 @@ import argparse
 import html
 import ipaddress
 import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
+import xml.etree.ElementTree as ET
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -55,6 +58,8 @@ def esc(text: str) -> str:
 
 
 def _check_https_url(url: str, ctx: str) -> None:
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() or ch == "\\" for ch in url):
+        raise ValueError(f"Control/whitespace/backslash char in URL at {ctx}: {url!r}")
     parsed = urlparse(url)
     if (
         parsed.scheme != "https"
@@ -65,7 +70,13 @@ def _check_https_url(url: str, ctx: str) -> None:
     ):
         raise ValueError(f"Unsafe URL in {ctx}: {url!r}")
     host = (parsed.hostname or "").lower()
-    if not host or host == "localhost" or host.endswith(".local"):
+    if (
+        not host
+        or host == "localhost"
+        or host.endswith(".localhost")
+        or host.endswith(".local")
+        or host.endswith(".internal")
+    ):
         raise ValueError(f"Blocked host in {ctx}: {url!r}")
     try:
         ipaddress.ip_address(host)
@@ -73,6 +84,38 @@ def _check_https_url(url: str, ctx: str) -> None:
         pass
     else:
         raise ValueError(f"IP literal not allowed in {ctx}: {url!r}")
+
+
+def _read_clean_json_bytes(path: Path) -> tuple[bytes, dict]:
+    if not path.is_file():
+        raise ValueError(f"Missing JSON config file {path}")
+    raw_bytes = path.read_bytes()
+    if raw_bytes.startswith(b"\xef\xbb\xbf"):
+        raise ValueError(f"UTF-8 BOM not allowed in {path} (E11)")
+    if b"\r" in raw_bytes:
+        raise ValueError(f"CR/CRLF line endings not allowed in {path} (E11)")
+    raw_text = raw_bytes.decode("utf-8")
+    return raw_bytes, json.loads(raw_text)
+
+
+def _atomic_write_bytes(path: Path, content: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+        dir=str(path.parent),
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(content)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def _walk_urls(obj: object, ctx: str) -> None:
@@ -150,9 +193,184 @@ def _validate_funding_bundle(bundle: dict) -> None:
         raise ValueError("funding.json must define readiness_checklist.items")
 
 
+def _is_nonneg_int(val: object) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool) and val >= 0
+
+
+def _validate_guide_bundle(bundle: dict, slug: str) -> None:
+    ctx = f"knowledgebase/{slug}.json"
+    if bundle.get("sector_slug") not in CANONICAL_SECTOR_SLUGS:
+        raise ValueError(f"{ctx} invalid sector_slug: {bundle.get('sector_slug')!r}")
+    for str_key in (
+        "updated_at",
+        "edition_label",
+        "title_en",
+        "title_fr",
+        "subtitle_en",
+        "subtitle_fr",
+    ):
+        val = bundle.get(str_key)
+        if not isinstance(val, str) or not val.strip():
+            raise ValueError(f"{ctx} missing non-empty {str_key}")
+
+    notes = bundle.get("attribution_notes")
+    if (
+        not isinstance(notes, list)
+        or not notes
+        or not all(isinstance(n, str) and n.strip() for n in notes)
+    ):
+        raise ValueError(f"{ctx} must define non-empty attribution_notes list")
+
+    brief = bundle.get("executive_brief")
+    if (
+        not isinstance(brief, dict)
+        or not isinstance(brief.get("lead"), str)
+        or not brief["lead"].strip()
+        or not isinstance(brief.get("highlights"), list)
+        or not brief["highlights"]
+    ):
+        raise ValueError(f"{ctx} must define executive_brief.lead and highlights")
+
+    modules = bundle.get("core_modules")
+    if not isinstance(modules, list) or len(modules) < 8:
+        raise ValueError(f"{ctx} must define >= 8 core_modules")
+    for idx, mod in enumerate(modules):
+        if not isinstance(mod, dict):
+            raise ValueError(f"{ctx}.core_modules[{idx}] must be an object")
+        if not isinstance(mod.get("number"), int) or isinstance(mod.get("number"), bool) or mod["number"] <= 0:
+            raise ValueError(f"{ctx}.core_modules[{idx}].number must be positive integer")
+        for mkey in ("id", "title", "authority", "summary"):
+            if not isinstance(mod.get(mkey), str) or not mod[mkey].strip():
+                raise ValueError(f"{ctx}.core_modules[{idx}] missing {mkey}")
+        pts = mod.get("points")
+        if (
+            not isinstance(pts, list)
+            or not pts
+            or not all(isinstance(p, str) and p.strip() for p in pts)
+        ):
+            raise ValueError(f"{ctx}.core_modules[{idx}].points must be non-empty string list")
+
+    for list_key in ("translator", "templates", "legal_matrix", "decisions"):
+        lval = bundle.get(list_key)
+        if not isinstance(lval, list) or not lval or not all(isinstance(x, dict) for x in lval):
+            raise ValueError(f"{ctx}.{list_key} must be a non-empty list of objects")
+
+    sa = bundle.get("self_assessment")
+    if (
+        not isinstance(sa, dict)
+        or not isinstance(sa.get("questions"), list)
+        or len(sa["questions"]) < 6
+        or not all(
+            isinstance(q, dict) and isinstance(q.get("id"), str) and q["id"].strip()
+            for q in sa["questions"]
+        )
+    ):
+        raise ValueError(f"{ctx}.self_assessment.questions must define >= 6 questions")
+
+    va = bundle.get("vendor_audit")
+    if (
+        not isinstance(va, dict)
+        or not isinstance(va.get("infrastructure_items"), list)
+        or not va["infrastructure_items"]
+        or not isinstance(va.get("roles"), list)
+        or not va["roles"]
+    ):
+        raise ValueError(f"{ctx}.vendor_audit must define infrastructure_items and roles")
+
+    bp = bundle.get("breach_playbook")
+    if not isinstance(bp, dict) or not isinstance(bp.get("steps"), list) or not bp["steps"]:
+        raise ValueError(f"{ctx}.breach_playbook.steps must be non-empty list")
+
+    sources = bundle.get("sources")
+    if not isinstance(sources, list) or len(sources) < 10:
+        raise ValueError(f"{ctx}.sources must define >= 10 authoritative sources")
+    for sidx, src in enumerate(sources):
+        if not isinstance(src, dict):
+            raise ValueError(f"{ctx}.sources[{sidx}] must be an object")
+        for skey in ("title", "authority", "url"):
+            if not isinstance(src.get(skey), str) or not src[skey].strip():
+                raise ValueError(f"{ctx}.sources[{sidx}] missing {skey}")
+
+    funding = bundle.get("funding")
+    if not isinstance(funding, dict):
+        raise ValueError(f"{ctx} missing funding object")
+    fsum = funding.get("summary")
+    if not isinstance(fsum, dict):
+        raise ValueError(f"{ctx}.funding missing summary object")
+    for flist_key in ("programs", "policies", "opportunities"):
+        if not isinstance(funding.get(flist_key), list):
+            raise ValueError(f"{ctx}.funding.{flist_key} must be a list")
+
+    is_programs_mode = (
+        funding.get("mode") == "programs"
+        or not isinstance(funding.get("awards"), list)
+        or len(funding.get("awards", [])) == 0
+    )
+    if is_programs_mode:
+        for req_int in (
+            "programs_total",
+            "policies_count",
+            "opportunities_count",
+            "sources_count",
+        ):
+            if not _is_nonneg_int(fsum.get(req_int)):
+                raise ValueError(f"{ctx}.funding.summary.{req_int} must be non-negative int")
+        if not funding["programs"]:
+            raise ValueError(f"{ctx}.funding.programs must be non-empty")
+        if fsum["programs_total"] != len(funding["programs"]):
+            raise ValueError(f"{ctx}.funding.summary.programs_total mismatch")
+        if fsum["policies_count"] != len(funding["policies"]):
+            raise ValueError(f"{ctx}.funding.summary.policies_count mismatch")
+        if fsum["opportunities_count"] != len(funding["opportunities"]):
+            raise ValueError(f"{ctx}.funding.summary.opportunities_count mismatch")
+        if fsum["sources_count"] != len(sources):
+            raise ValueError(f"{ctx}.funding.summary.sources_count mismatch")
+    else:
+        awards = funding.get("awards")
+        if not isinstance(awards, list) or not awards:
+            raise ValueError(f"{ctx}.funding.awards must be non-empty in awards mode")
+        for req_int in (
+            "verified_awards",
+            "verified_cad_total",
+            "unique_verified_recipients",
+            "unresolved_records",
+            "excluded_records",
+        ):
+            if not _is_nonneg_int(fsum.get(req_int)):
+                raise ValueError(f"{ctx}.funding.summary.{req_int} must be non-negative int")
+        if fsum["verified_awards"] != len(awards):
+            raise ValueError(f"{ctx}.funding.summary.verified_awards mismatch")
+
+
+def _validate_sector_url(sector_url: object, sector_slug: object, slug: str) -> None:
+    if not isinstance(sector_slug, str) or (
+        sector_slug != "all" and sector_slug not in CANONICAL_SECTOR_SLUGS
+    ):
+        raise ValueError(f"Invalid sector_slug for {slug}: {sector_slug!r}")
+    if sector_url is None:
+        return
+    if not isinstance(sector_url, str) or any(
+        ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() or ch == "\\"
+        for ch in sector_url
+    ):
+        raise ValueError(f"Invalid sector_url for {slug}: {sector_url!r}")
+    allowed_sector_urls = {"/sectors/"} | {
+        f"/sectors/{sec}/" for sec in CANONICAL_SECTOR_SLUGS
+    }
+    if sector_url not in allowed_sector_urls:
+        raise ValueError(
+            f"Unexpected sector_url for {slug}: {sector_url!r} (expected /sectors/ or /sectors/<slug>/)"
+        )
+    if sector_slug != "all" and sector_url != f"/sectors/{sector_slug}/":
+        raise ValueError(
+            f"sector_url {sector_url!r} does not match sector_slug {sector_slug!r} for {slug}"
+        )
+
+
 def validate_configs(kb_cfg: dict, repo_root: Path) -> dict[str, dict]:
     if kb_cfg.get("schema_version") != 1:
         raise ValueError("config/knowledgebase.json must have schema_version == 1")
+    _walk_urls(kb_cfg, "config/knowledgebase.json")
     blueprint = kb_cfg.get("module_blueprint")
     if not isinstance(blueprint, list) or len(blueprint) < 6:
         raise ValueError("config/knowledgebase.json must define module_blueprint")
@@ -160,9 +378,19 @@ def validate_configs(kb_cfg: dict, repo_root: Path) -> dict[str, dict]:
     if not isinstance(industries, list) or not industries:
         raise ValueError("config/knowledgebase.json must define non-empty industries list")
 
+    cfg_path = repo_root / "config" / "knowledgebase.json"
+    if cfg_path.is_file():
+        cfg_raw = cfg_path.read_bytes()
+        if cfg_raw.startswith(b"\xef\xbb\xbf"):
+            raise ValueError(f"UTF-8 BOM in {cfg_path} (E11)")
+        if b"\r" in cfg_raw:
+            raise ValueError(f"CR/CRLF line endings not allowed in {cfg_path} (E11)")
+
     seen: set[str] = set()
     active_bundles: dict[str, dict] = {}
     for entry in industries:
+        if not isinstance(entry, dict):
+            raise ValueError("industries entry must be an object")
         slug = entry.get("slug", "")
         code = entry.get("code", "")
         status = entry.get("status", "")
@@ -172,23 +400,19 @@ def validate_configs(kb_cfg: dict, repo_root: Path) -> dict[str, dict]:
             raise ValueError(f"Invalid industry code for {slug}: {code!r}")
         if status not in ("active", "planned"):
             raise ValueError(f"Invalid status for {slug}: {status!r}")
+        _validate_sector_url(entry.get("sector_url"), entry.get("sector_slug"), slug)
         seen.add(slug)
         if status == "active":
             data_file = entry.get("data_file")
             if not isinstance(data_file, str) or "/" in data_file or "\\" in data_file:
                 raise ValueError(f"Invalid data_file for active industry {slug}: {data_file!r}")
             bundle_path = repo_root / "config" / "knowledgebase" / f"{slug}.json"
-            if not bundle_path.is_file():
-                raise ValueError(f"Missing bundle {bundle_path}")
-            raw_bytes = bundle_path.read_bytes()
-            if raw_bytes.startswith(b"\xef\xbb\xbf"):
-                raise ValueError(f"UTF-8 BOM in {bundle_path}")
+            raw_bytes, bundle = _read_clean_json_bytes(bundle_path)
             raw_text = raw_bytes.decode("utf-8")
             if FORBIDDEN_TITLE_RE.search(raw_text):
                 raise ValueError(f"Forbidden title match in {bundle_path}")
             if UUID_RE.search(raw_text) or HEX32_RE.search(raw_text):
                 raise ValueError(f"Unexpected UUID/32-hex ID in {bundle_path}")
-            bundle = json.loads(raw_text)
             if bundle.get("schema_version") != 1 or bundle.get("slug") != slug:
                 raise ValueError(f"Bundle schema/slug mismatch in {bundle_path}")
             _walk_urls(bundle, f"knowledgebase/{slug}.json")
@@ -196,6 +420,8 @@ def validate_configs(kb_cfg: dict, repo_root: Path) -> dict[str, dict]:
                 _validate_registries_bundle(bundle)
             elif slug == "funding":
                 _validate_funding_bundle(bundle)
+            else:
+                _validate_guide_bundle(bundle, slug)
             active_bundles[slug] = bundle
 
     cfg_text = json.dumps(kb_cfg, ensure_ascii=False)
@@ -203,6 +429,27 @@ def validate_configs(kb_cfg: dict, repo_root: Path) -> dict[str, dict]:
         raise ValueError("Forbidden title match in config/knowledgebase.json")
     if UUID_RE.search(cfg_text) or HEX32_RE.search(cfg_text):
         raise ValueError("Unexpected UUID/32-hex ID in config/knowledgebase.json")
+
+    sitemap_path = repo_root / "site" / "sitemap.xml"
+    if sitemap_path.is_file():
+        try:
+            sm_root = ET.fromstring(sitemap_path.read_text(encoding="utf-8"))
+        except ET.ParseError as exc:
+            raise ValueError(f"Invalid XML in {sitemap_path}: {exc}") from exc
+        locs = {
+            (elem.text or "").strip()
+            for elem in sm_root.iter()
+            if elem.tag.endswith("loc")
+        }
+        expected_kb_locs = {"https://eyeeh.ca/knowledge/"} | {
+            f"https://eyeeh.ca/knowledge/{slug}/" for slug in active_bundles
+        }
+        missing_locs = sorted(expected_kb_locs - locs)
+        if missing_locs:
+            raise ValueError(
+                f"Active knowledgebase route(s) missing from site/sitemap.xml: {missing_locs}"
+            )
+
     return active_bundles
 
 
@@ -238,7 +485,8 @@ def render_head(title: str, description: str, canonical_url: str) -> str:
 </head>"""
 
 
-def render_header() -> str:
+def render_header(is_hub: bool = True) -> str:
+    nav_current = 'aria-current="page"' if is_hub else 'aria-current="true"'
     return f"""  <header class="site-header">
     <div class="container header-inner">
       <div class="brand">
@@ -259,7 +507,7 @@ def render_header() -> str:
           <li><a id="nav-network" href="/network/" class="nav-link" data-i18n="nav_network">Network (CA)</a></li>
           <li><a id="nav-atlas" href="/atlas/" class="nav-link" data-i18n="nav_atlas">Atlas</a></li>
           <li><a id="nav-breaches" href="/breaches/" class="nav-link" data-i18n="nav_breaches">Breaches</a></li>
-          <li><a id="nav-knowledge" href="/knowledge/" class="nav-link" data-i18n="nav_knowledge" aria-current="page">Knowledge</a></li>
+          <li><a id="nav-knowledge" href="/knowledge/" class="nav-link" data-i18n="nav_knowledge" {nav_current}>Knowledge</a></li>
           <li><a id="nav-intelligence" href="/intelligence/" class="nav-link" data-i18n="nav_intelligence">Intelligence</a></li>
           <li><a id="nav-builder" href="/builder/" class="nav-link" data-i18n="nav_builder">Custom Builder</a></li>
         </ul>
@@ -381,6 +629,8 @@ def render_footer(updated_at: str = "2026-12-22") -> str:
           <span aria-hidden="true">&middot;</span>
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
           <span aria-hidden="true">&middot;</span>
+          <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>
           <a href="mailto:security@titanhold.ca">security@titanhold.ca</a>
@@ -401,7 +651,7 @@ def render_footer(updated_at: str = "2026-12-22") -> str:
 def render_kb_bar(industries: list[dict], current_slug: str | None) -> str:
     chips = [
         '          <li><a class="edition-chip" href="/knowledge/"'
-        + (' aria-current="page"' if current_slug is None else "")
+        + (' aria-current="true"' if current_slug is None else "")
         + ' data-i18n="kb_all_industries">All Industries</a></li>'
     ]
     for ind in industries:
@@ -409,7 +659,7 @@ def render_kb_bar(industries: list[dict], current_slug: str | None) -> str:
         code = ind["code"]
         title_en = ind["title_en"]
         if ind["status"] == "active":
-            cur = ' aria-current="page"' if slug == current_slug else ""
+            cur = ' aria-current="true"' if slug == current_slug else ""
             chips.append(
                 f'          <li><a class="edition-chip" href="/knowledge/{esc(slug)}/"{cur}>'
                 f'<span class="edition-chip-code" aria-hidden="true">{esc(code)}</span>'
@@ -437,12 +687,12 @@ def render_hub_page(kb_cfg: dict) -> str:
     head = render_head(
         title="EyeEh — Regulated-Industry IT Knowledgebase",
         description=(
-            "Modular Canadian regulated-industry IT playbooks starting with Medical IT & Ontario PHIPA, "
-            "with planned editions for financial services, public sector, legal/accounting, energy, telecom, and education."
+            "Published Canadian regulated-industry IT playbooks, business registries, and public funding directories "
+            "covering healthcare (PHIPA), financial services, public sector, legal/accounting, energy/OT, telecom/MSP, and education/research."
         ),
         canonical_url="https://eyeeh.ca/knowledge/",
     )
-    header = render_header()
+    header = render_header(is_hub=True)
     kb_bar = render_kb_bar(industries, None)
     footer = render_footer(str(kb_cfg.get("updated_at", "2026-12-22")))
 
@@ -550,7 +800,7 @@ def render_guide_page(kb_cfg: dict, entry: dict, bundle: dict) -> str:
         description=description,
         canonical_url=f"https://eyeeh.ca/knowledge/{slug}/",
     )
-    header = render_header()
+    header = render_header(is_hub=False)
     kb_bar = render_kb_bar(industries, slug)
     footer = render_footer(str(bundle.get("updated_at", kb_cfg.get("updated_at", "2026-12-22"))))
 
@@ -690,7 +940,7 @@ def render_registries_page(kb_cfg: dict, bundle: dict) -> str:
         ),
         canonical_url="https://eyeeh.ca/knowledge/registries/",
     )
-    header = render_header()
+    header = render_header(is_hub=False)
     kb_bar = render_kb_bar(industries, "registries")
     footer = render_footer(str(bundle.get("updated_at", kb_cfg.get("updated_at", "2026-12-23"))))
 
@@ -797,7 +1047,7 @@ def render_funding_page(kb_cfg: dict, bundle: dict) -> str:
         ),
         canonical_url="https://eyeeh.ca/knowledge/funding/",
     )
-    header = render_header()
+    header = render_header(is_hub=False)
     kb_bar = render_kb_bar(industries, "funding")
     footer = render_footer(str(bundle.get("updated_at", kb_cfg.get("updated_at", "2026-12-23"))))
 
@@ -893,18 +1143,19 @@ def render_funding_page(kb_cfg: dict, bundle: dict) -> str:
 
 def build_outputs(repo_root: Path) -> dict[Path, bytes]:
     cfg_path = repo_root / "config" / "knowledgebase.json"
-    kb_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg_bytes, kb_cfg = _read_clean_json_bytes(cfg_path)
     bundles = validate_configs(kb_cfg, repo_root)
     entries_by_slug = {e["slug"]: e for e in kb_cfg["industries"]}
 
     outputs: dict[Path, bytes] = {}
-    outputs[repo_root / "site" / "assets" / "data" / "knowledgebase.json"] = cfg_path.read_bytes().replace(b"\r\n", b"\n")
+    outputs[repo_root / "site" / "assets" / "data" / "knowledgebase.json"] = cfg_bytes
     outputs[repo_root / "site" / "knowledge" / "index.html"] = render_hub_page(kb_cfg).encode("utf-8")
 
     for slug, bundle in bundles.items():
         entry = entries_by_slug[slug]
         src_bundle = repo_root / "config" / "knowledgebase" / f"{slug}.json"
-        outputs[repo_root / "site" / "assets" / "data" / entry["data_file"]] = src_bundle.read_bytes().replace(b"\r\n", b"\n")
+        bundle_bytes, _ = _read_clean_json_bytes(src_bundle)
+        outputs[repo_root / "site" / "assets" / "data" / entry["data_file"]] = bundle_bytes
         if slug == "registries":
             page_html = render_registries_page(kb_cfg, bundle)
         elif slug == "funding":
@@ -937,8 +1188,7 @@ def main() -> int:
         return 0
 
     for path, content in sorted(outputs.items()):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
+        _atomic_write_bytes(path, content)
     print(f"Generated {len(outputs)} knowledgebase file(s).")
     return 0
 

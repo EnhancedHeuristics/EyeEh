@@ -6,8 +6,11 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+
+from scripts import build_knowledgebase
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -179,6 +182,94 @@ class TestKnowledgebaseGenerator(unittest.TestCase):
                 if rel not in ("site/knowledge/index.html", "site/knowledge/medical-it/index.html"):
                     self.assertNotIn("0 matching award(s)", text)
                     self.assertNotIn("btn_live_sector", text)
+
+    def test_cycle9_validation_aria_current_footer_and_atomic_writes(self) -> None:
+        # 1. Hub meta description no longer claims published playbooks are "planned editions", and footer includes /intelligence/.
+        hub_html = (REPO_ROOT / "site" / "knowledge" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("planned editions", hub_html.lower())
+        self.assertIn('id="nav-knowledge" href="/knowledge/" class="nav-link" data-i18n="nav_knowledge" aria-current="page"', hub_html)
+        self.assertIn('<a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>', hub_html)
+
+        # 2. All 9 child pages have exactly ONE aria-current="page" (on #bc-kb-current), aria-current="true" on #nav-knowledge and #kb-bar chip, and /intelligence/ in footer.
+        for slug in ACTIVE_SLUGS:
+            with self.subTest(child=slug):
+                child_html = (REPO_ROOT / "site" / "knowledge" / slug / "index.html").read_text(encoding="utf-8")
+                self.assertEqual(child_html.count('aria-current="page"'), 1)
+                self.assertIn('id="bc-kb-current"', child_html)
+                self.assertIn(f'href="/knowledge/{slug}/" aria-current="page"', child_html)
+                self.assertIn(
+                    'id="nav-knowledge" href="/knowledge/" class="nav-link" data-i18n="nav_knowledge" aria-current="true"',
+                    child_html,
+                )
+                self.assertIn(f'class="edition-chip" href="/knowledge/{slug}/" aria-current="true"', child_html)
+                self.assertIn('<a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>', child_html)
+
+        # 3. _validate_guide_bundle rejects malformed playbook bundles (missing core_modules, bad funding.summary counts).
+        med = json.loads((REPO_ROOT / "config" / "knowledgebase" / "medical-it.json").read_text(encoding="utf-8"))
+        build_knowledgebase._validate_guide_bundle(med, "medical-it")
+        bad_mods = json.loads(json.dumps(med))
+        bad_mods["core_modules"] = bad_mods["core_modules"][:3]
+        with self.assertRaises(ValueError) as ctx_mod:
+            build_knowledgebase._validate_guide_bundle(bad_mods, "medical-it")
+        self.assertIn("core_modules", str(ctx_mod.exception))
+
+        fin = json.loads(
+            (REPO_ROOT / "config" / "knowledgebase" / "financial-services.json").read_text(encoding="utf-8")
+        )
+        build_knowledgebase._validate_guide_bundle(fin, "financial-services")
+        bad_sum = json.loads(json.dumps(fin))
+        bad_sum["funding"]["summary"]["programs_total"] = 999
+        with self.assertRaises(ValueError) as ctx_sum:
+            build_knowledgebase._validate_guide_bundle(bad_sum, "financial-services")
+        self.assertIn("programs_total", str(ctx_sum.exception))
+
+        # 4. kb_cfg URL & sector_url validation rejects http:// / IP URLs and mismatched sector_url.
+        kb_cfg = json.loads((REPO_ROOT / "config" / "knowledgebase.json").read_text(encoding="utf-8"))
+        bad_url_cfg = json.loads(json.dumps(kb_cfg))
+        bad_url_cfg["url"] = "http://insecure.example/kb"
+        with self.assertRaises(ValueError) as ctx_url:
+            build_knowledgebase.validate_configs(bad_url_cfg, REPO_ROOT)
+        self.assertIn("Unsafe URL", str(ctx_url.exception))
+
+        bad_sec_cfg = json.loads(json.dumps(kb_cfg))
+        bad_sec_cfg["industries"][2]["sector_url"] = "/sectors/financial-services/"
+        with self.assertRaises(ValueError) as ctx_sec:
+            build_knowledgebase.validate_configs(bad_sec_cfg, REPO_ROOT)
+        self.assertIn("sector_url", str(ctx_sec.exception))
+
+        # 5. CRLF rejection in source JSON configs (E11) and sitemap.xml active route verification.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            crlf_path = root / "config" / "knowledgebase.json"
+            crlf_path.parent.mkdir(parents=True, exist_ok=True)
+            crlf_path.write_bytes(b'{\r\n  "schema_version": 1\r\n}\r\n')
+            with self.assertRaises(ValueError) as ctx_crlf:
+                build_knowledgebase.build_outputs(root)
+            self.assertIn("CRLF", str(ctx_crlf.exception))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config" / "knowledgebase").mkdir(parents=True, exist_ok=True)
+            (root / "config" / "knowledgebase.json").write_bytes(
+                (REPO_ROOT / "config" / "knowledgebase.json").read_bytes()
+            )
+            for bfile in (REPO_ROOT / "config" / "knowledgebase").glob("*.json"):
+                (root / "config" / "knowledgebase" / bfile.name).write_bytes(bfile.read_bytes())
+            sm_text = (REPO_ROOT / "site" / "sitemap.xml").read_text(encoding="utf-8")
+            missing_fin_sm = sm_text.replace("https://eyeeh.ca/knowledge/financial-services/", "https://eyeeh.ca/other/")
+            build_knowledgebase._atomic_write_bytes(
+                root / "site" / "sitemap.xml", missing_fin_sm.encode("utf-8")
+            )
+            with self.assertRaises(ValueError) as ctx_sm:
+                build_knowledgebase.validate_configs(kb_cfg, root)
+            self.assertIn("sitemap.xml", str(ctx_sm.exception))
+
+            # Atomic write leaves zero leftover .tmp files in parent directory.
+            target_out = root / "site" / "knowledge" / "index.html"
+            build_knowledgebase._atomic_write_bytes(target_out, b"<!DOCTYPE html>\n")
+            self.assertEqual(target_out.read_bytes(), b"<!DOCTYPE html>\n")
+            leftovers = list(target_out.parent.glob("*.tmp"))
+            self.assertEqual(leftovers, [])
 
 
 if __name__ == "__main__":

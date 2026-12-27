@@ -39,6 +39,13 @@
   margin: 0.65rem 0 0;
 }
 
+#kb-bar .edition-chip[aria-current="true"] {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+  border-width: 2px;
+  color: var(--fg);
+}
+
 .kb-chip--planned {
   opacity: 0.86;
 }
@@ -250,6 +257,19 @@
 .kb-tab:hover {
   color: var(--text);
   background-color: var(--surface-subtle);
+}
+
+.kb-tab:focus-visible,
+.kb-ans-btn:focus-visible,
+.kb-table-wrap:focus-visible,
+.kb-pagination .btn:focus-visible,
+.kb-section-block > h2[tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.kb-tab:focus-visible {
+  outline-offset: -2px;
 }
 
 .kb-tab[aria-selected="true"] {

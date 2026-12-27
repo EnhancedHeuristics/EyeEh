@@ -230,4 +230,278 @@ describe("EyeEh regulated-industry knowledgebase frontend", () => {
     const vitalAwards = api.filterAwards(medical.funding.awards, { pt: "ON", program: "all", cls: "all", healthItOnly: true, query: "vital" });
     assert.ok(vitalAwards.length >= 2);
   });
+
+  it("enforces Cycle 9 safeHref control/backslash rejection, AbortSignal.timeout, FR langListeners across Guide/Registries/Funding, and awards pagination focus restoration", async () => {
+    const api = loadKbPure();
+    assert.equal(api.safeHref("#tab\nfoo"), null);
+    assert.equal(api.safeHref("#tab\rfoo"), null);
+    assert.equal(api.safeHref("#tab\\foo"), null);
+    assert.equal(api.safeHref("/knowledge\\medical-it/"), null);
+    assert.equal(api.safeHref("/knowledge/\x00test"), null);
+    assert.equal(api.safeHref("/\\evil.example/"), null);
+    assert.equal(api.safeHref(" #tab=funding "), "#tab=funding");
+
+    type DomEl = {
+      tagName: string;
+      attrs: Record<string, string>;
+      children: DomEl[];
+      textContent: string;
+      value: string;
+      checked: boolean;
+      disabled: boolean;
+      hidden: boolean;
+      selected: boolean;
+      firstChild: DomEl | null;
+      listeners: Record<string, Array<(ev?: unknown) => void>>;
+      setAttribute: (k: string, v: string) => void;
+      getAttribute: (k: string) => string | null;
+      removeAttribute: (k: string) => void;
+      addEventListener: (ev: string, fn: (ev?: unknown) => void) => void;
+      removeChild: (c: DomEl) => void;
+      appendChild: (c: DomEl) => DomEl;
+      focus: () => void;
+    };
+
+    const createKbSandbox = (mode: string, fetchImpl: (url: string, init: Record<string, unknown>) => Promise<unknown>) => {
+      const code = readFileSync(JS_PATH, "utf8");
+      const elementsById = new Map<string, DomEl>();
+      let focusedEl: DomEl | null = null;
+      const makeEl = (tag: string, id?: string): DomEl => {
+        const node: DomEl = {
+          tagName: tag.toUpperCase(),
+          attrs: id ? { id } : {},
+          children: [],
+          textContent: "",
+          value: "",
+          checked: false,
+          disabled: false,
+          hidden: false,
+          selected: false,
+          get firstChild() {
+            return this.children[0] ?? null;
+          },
+          listeners: {},
+          setAttribute(k: string, v: string) {
+            this.attrs[k] = v;
+            if (k === "id" && v) elementsById.set(v, this);
+          },
+          getAttribute(k: string) {
+            return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null;
+          },
+          removeAttribute(k: string) {
+            delete this.attrs[k];
+          },
+          addEventListener(ev: string, fn: (ev?: unknown) => void) {
+            this.listeners[ev] = this.listeners[ev] || [];
+            this.listeners[ev].push(fn);
+          },
+          removeChild(c: DomEl) {
+            const i = this.children.indexOf(c);
+            if (i !== -1) this.children.splice(i, 1);
+          },
+          appendChild(c: DomEl) {
+            this.children.push(c);
+            return c;
+          },
+          focus() {
+            focusedEl = this;
+          },
+        };
+        if (id) elementsById.set(id, node);
+        return node;
+      };
+
+      const collectAll = (root: DomEl): DomEl[] => {
+        const out: DomEl[] = [root];
+        for (const ch of root.children) out.push(...collectAll(ch));
+        return out;
+      };
+      const allText = (root: DomEl): string => collectAll(root).map((n) => n.textContent || "").join(" ");
+
+      const mainEl = makeEl("main", "main-content");
+      mainEl.setAttribute("data-kb-mode", mode);
+      mainEl.setAttribute("data-kb-data", "/assets/data/kb-medical-it.json");
+      const rootEl = makeEl("html");
+      const titleEl = makeEl("h1", "page-title");
+      const taglineEl = makeEl("p");
+      taglineEl.setAttribute("class", "sector-tagline");
+      const containerIds = [
+        "kb-updated",
+        "bc-kb-current",
+        "kb-tablist",
+        "kb-error",
+        "announcer",
+        "panel-overview",
+        "panel-assessment",
+        "panel-vendor",
+        "panel-breach",
+        "panel-funding",
+        "panel-legal",
+        "panel-sectors",
+        "panel-operators",
+        "panel-checklist",
+        "panel-programs",
+        "panel-tax",
+        "panel-readiness",
+      ];
+      for (const cid of containerIds) makeEl("div", cid);
+
+      const defaultTabs =
+        mode === "registries"
+          ? ["overview", "sectors", "operators", "checklist"]
+          : mode === "funding"
+            ? ["programs", "tax", "readiness"]
+            : ["overview", "assessment", "vendor", "breach", "funding", "legal"];
+      const tabButtons: DomEl[] = defaultTabs.map((t) => {
+        const b = makeEl("button");
+        b.setAttribute("class", "kb-tab");
+        b.setAttribute("data-tab", t);
+        return b;
+      });
+
+      const doc = {
+        readyState: "loading",
+        documentElement: rootEl,
+        createElement: (tag: string) => makeEl(tag),
+        createTextNode: (txt: string) => ({
+          tagName: "#TEXT",
+          attrs: {},
+          children: [],
+          textContent: txt,
+          value: "",
+          checked: false,
+          disabled: false,
+          hidden: false,
+          selected: false,
+          firstChild: null,
+          listeners: {},
+          setAttribute() {},
+          getAttribute() { return null; },
+          removeAttribute() {},
+          addEventListener() {},
+          removeChild() {},
+          appendChild(c: DomEl) { return c; },
+          focus() {},
+        }),
+        getElementById: (id: string) => elementsById.get(id) ?? null,
+        querySelector: (sel: string) => (sel === ".sector-tagline" ? taglineEl : null),
+        querySelectorAll: (sel: string) => {
+          if (sel === ".kb-tab") return tabButtons;
+          return [];
+        },
+        addEventListener: () => {},
+      };
+
+      const sandbox: Record<string, unknown> = {
+        URL,
+        URLSearchParams,
+        AbortSignal,
+        Date,
+        Number,
+        Math,
+        String,
+        Array,
+        Object,
+        Boolean,
+        RegExp,
+        Error,
+        Promise,
+        JSON,
+        setTimeout,
+        clearTimeout,
+        fetch: fetchImpl,
+        localStorage: { getItem: () => null, setItem: () => {} },
+        window: {
+          location: { hash: "" },
+          history: { replaceState: () => {} },
+          addEventListener: () => {},
+          setTimeout,
+        },
+        document: doc,
+        navigator: {},
+      };
+      sandbox.globalThis = sandbox;
+      vm.runInNewContext(code, sandbox, { filename: "knowledge.js" });
+      return {
+        app: sandbox.__EYEEH_KB_APP__ as {
+          applyLang: (lang: string) => void;
+          initGuide: (data: unknown) => void;
+          initRegistries: (data: unknown) => void;
+          initFunding: (data: unknown) => void;
+          boot: () => void;
+        },
+        elementsById,
+        tabButtons,
+        titleEl,
+        taglineEl,
+        collectAll,
+        allText,
+        getFocused: () => focusedEl,
+      };
+    };
+
+    // 1. boot() passes AbortSignal.timeout(10000) and initGuide re-renders EN <-> FR + restores pagination focus
+    const medical = JSON.parse(readFileSync(MEDICAL_IT_PATH, "utf8")) as Record<string, unknown>;
+    const fetchCalls: Array<{ url: string; hasSignal: boolean }> = [];
+    const guideEnv = createKbSandbox("guide", async (url, init) => {
+      fetchCalls.push({ url, hasSignal: init?.signal instanceof AbortSignal });
+      return { ok: true, json: async () => medical };
+    });
+    guideEnv.app.boot();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(fetchCalls.length, 1);
+    assert.equal(fetchCalls[0].url, "/assets/data/kb-medical-it.json");
+    assert.equal(fetchCalls[0].hasSignal, true);
+    assert.equal(guideEnv.tabButtons[0].textContent, "Overview & 8 Modules");
+
+    // Click "Next" in awards pagination -> focus moves to newly rendered Next/Prev button
+    const fundingPanel = guideEnv.elementsById.get("panel-funding")!;
+    const findAwBtn = (dir: "prev" | "next") =>
+      guideEnv.collectAll(fundingPanel).find((n) => n.attrs["data-aw-dir"] === dir);
+    const nextBtn1 = findAwBtn("next");
+    assert.ok(nextBtn1 && !nextBtn1.disabled);
+    for (const fn of nextBtn1.listeners.click || []) fn();
+    const focusedAfterNext = guideEnv.getFocused();
+    assert.ok(focusedAfterNext && focusedAfterNext !== nextBtn1 && focusedAfterNext.attrs["data-aw-dir"] === "next");
+    assert.ok(guideEnv.allText(fundingPanel).includes("Page 2 of"));
+
+    // Switch language to FR -> hero, tabs, assessment chrome, vendor Part D, breach playbook, and funding panels/pager switch cleanly
+    guideEnv.app.applyLang("fr");
+    assert.equal(guideEnv.tabButtons[0].textContent, "Aper\u00e7u et 8 modules");
+    assert.equal(guideEnv.titleEl.textContent, String(medical.title_fr));
+    assert.equal(guideEnv.taglineEl.textContent, String(medical.subtitle_fr));
+    assert.ok(guideEnv.allText(guideEnv.elementsById.get("panel-assessment")!).includes("Oui (V\u00e9rifi\u00e9)"));
+    assert.ok(guideEnv.allText(guideEnv.elementsById.get("panel-vendor")!).includes("Partie D : Aper\u00e7u des DME certifi\u00e9s"));
+    assert.ok(guideEnv.allText(guideEnv.elementsById.get("panel-breach")!).includes("\u00c9tape 1 :"));
+    assert.ok(guideEnv.allText(fundingPanel).includes("Source officielle \u2197"));
+    assert.ok(guideEnv.allText(fundingPanel).includes("Agences provinciales et territoriales sant\u00e9 / IA"));
+    assert.ok(guideEnv.allText(fundingPanel).includes("Pr\u00e9c\u00e9dent"));
+    assert.ok(guideEnv.allText(fundingPanel).includes("Page 2 sur"));
+
+    // 2. initRegistries EN -> FR re-render (including hero & tabs)
+    const regJson = JSON.parse(readFileSync(join(REPO_ROOT, "site", "assets", "data", "kb-registries.json"), "utf8"));
+    const regEnv = createKbSandbox("registries", async () => ({ ok: true, json: async () => regJson }));
+    regEnv.app.initRegistries(regJson);
+    assert.ok(regEnv.allText(regEnv.elementsById.get("panel-overview")!).includes("Two-Layer Canadian Entity Verification"));
+    regEnv.app.applyLang("fr");
+    assert.equal(regEnv.titleEl.textContent, String(regJson.title_fr));
+    assert.equal(regEnv.taglineEl.textContent, String(regJson.subtitle_fr));
+    assert.equal(regEnv.tabButtons[0].textContent, "Registres corporatifs (CA + 13)");
+    assert.equal(regEnv.tabButtons[3].textContent, "Liste de v\u00e9rification");
+    assert.ok(regEnv.allText(regEnv.elementsById.get("panel-overview")!).includes("V\u00e9rification canadienne en deux volets"));
+    assert.ok(regEnv.allText(regEnv.elementsById.get("panel-checklist")!).includes("\u00c9tape 1."));
+
+    // 3. initFunding EN -> FR re-render (including hero & tabs)
+    const fundJson = JSON.parse(readFileSync(join(REPO_ROOT, "site", "assets", "data", "kb-funding.json"), "utf8"));
+    const fundEnv = createKbSandbox("funding", async () => ({ ok: true, json: async () => fundJson }));
+    fundEnv.app.initFunding(fundJson);
+    assert.ok(fundEnv.allText(fundEnv.elementsById.get("panel-programs")!).includes("Federal & Provincial Funding Landscape"));
+    fundEnv.app.applyLang("fr");
+    assert.equal(fundEnv.titleEl.textContent, String(fundJson.title_fr));
+    assert.equal(fundEnv.taglineEl.textContent, String(fundJson.subtitle_fr));
+    assert.equal(fundEnv.tabButtons[0].textContent, "Explorateur de programmes (CA + 13)");
+    assert.equal(fundEnv.tabButtons[1].textContent, "Matrice des cr\u00e9dits d'imp\u00f4t R-D");
+    assert.ok(fundEnv.allText(fundEnv.elementsById.get("panel-programs")!).includes("Paysage du financement f\u00e9d\u00e9ral et provincial"));
+    assert.ok(fundEnv.allText(fundEnv.elementsById.get("panel-tax")!).includes("Remboursabilit\u00e9"));
+  });
 });
