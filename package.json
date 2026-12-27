@@ -26,6 +26,8 @@
     "build:knowledge": "python3 scripts/build_knowledgebase.py",
     "build:atlas": "python3 scripts/build_atlas.py",
     "sync:tle": "python3 scripts/sync_satellites_tle.py",
+    "build:intelligence": "python3 scripts/build_intelligence.py",
+    "sync:intelligence": "python3 scripts/sync_intelligence.py",
     "generate:edition": "python3 scripts/generate_edition.py"
   }
 }

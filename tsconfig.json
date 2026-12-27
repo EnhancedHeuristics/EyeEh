@@ -14,6 +14,7 @@
     "src/**/*.ts",
     "workers/breach-intake/src/**/*.ts",
     "tests/ts/**/*.ts",
-    "cloudflare.config.ts"
+    "cloudflare.config.ts",
+    "workers/breach-intake/cloudflare.config.ts"
   ]
 }

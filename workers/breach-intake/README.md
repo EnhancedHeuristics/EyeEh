@@ -6,13 +6,16 @@ Standalone Cloudflare Worker + Stateless Streamable HTTP MCP server providing a 
 
 - **Isolated from `eyeeh-poller` & `eyeeh.ca` Pages:** `site/` remains 100% pure static with zero `_worker.js`/`functions/`, and `eyeeh-poller` stays route-less with 1 cron trigger.
 - **Zero Cron Triggers:** `eyeeh-breach-intake` consumes `0` cron triggers, `0` Durable Objects, `0` R2 buckets, and `0` Workers AI calls.
-- **Private Staging Only:** Submissions never auto-publish to `data.eyeeh.ca`. Public receipt lookups (`GET /v1/tips/{id}`) return only non-sensitive status metadata (`id`, `status`, `channel`, `corroborations`, `created_at`, `updated_at`).
+- **Private Staging & Anti-Enumeration Receipts (`0003_receipt_privacy.sql`):** Submissions never auto-publish to `data.eyeeh.ca`. Every accepted submission (including corroborations) receives a unique per-submission `receipt_id` (`201` uniform receipt), and public receipt lookups (`GET /v1/tips/{id}`) return only minimal status metadata (`id`, `status`, `created_at`, `updated_at`) — **never** `channel`, `corroborations`, or cross-submitter tip IDs.
+- **Daily D1 Write Circuit Breaker (`0002_quota_ledger.sql`):** Enforces an authoritative daily `intake_quota_ledger` circuit breaker (`submissions <= 250/day`, `d1_writes <= 2,500/day`) protecting shared-account Cloudflare Free-tier limits:
+  - Performs read-only nonce-replay (`409 challenge_replayed`) and quota-availability (`503 intake_daily_cap_reached`) prechecks before any D1 write.
+  - Executes single-use PoW nonce consumption and daily quota reservation atomically in a single `db.batch(...)`, reconciles actual `meta.rows_written`, and caps expired-nonce cleanup to `<= 50` rows per batch.
 - **Deterministic Anti-Spam & Privacy Screening:**
   1. `32 KB` body cap enforced before JSON parsing.
   2. Strict schema validation (`sector_slug`, `jurisdiction`, `incident_category`, `https://` evidence links without IP literals or credentials).
   3. Hard rejection (`422 pii_or_secret_detected`) of Luhn-valid Canadian SINs, Ontario OHIP patterns, Luhn-valid payment cards, PEM private keys, API/JWT secret tokens, and bulk credential lines.
   4. HMAC-SHA256 Hashcash Proof-of-Work (`GET /v1/challenge`, `18` leading zero bits default) with single-use nonce consumption in D1 (`409 challenge_replayed`).
-  5. Deduplication & corroboration keyed by normalized entity + category + 30-day bucket.
+  5. Deduplication & corroboration keyed by normalized entity + category + 30-day bucket (visible only to authenticated maintainer triage).
   6. Automatic sensitivity routing (`private_sensitive` for vulnerability disclosures, whistleblowers, active exploits, or critical healthcare/financial/energy exposure).
 
 ## Provisioning & Deployment (One-Time Setup)
@@ -23,10 +26,10 @@ Standalone Cloudflare Worker + Stateless Streamable HTTP MCP server providing a 
    npx wrangler d1 create eyeeh-breach-intake
    ```
 
-2. Apply schema migrations:
+2. Apply schema migrations (`0001_init.sql`, `0002_quota_ledger.sql`, `0003_receipt_privacy.sql`):
 
    ```bash
-   npx wrangler d1 migrations apply eyeeh-breach-intake --config workers/breach-intake/wrangler.jsonc --remote
+   CI=true npx cf d1 migrations apply "${BREACH_INTAKE_D1_DATABASE_ID}" --dir workers/breach-intake/migrations
    ```
 
 3. Set the required Worker secrets (`POW_SECRET` >= 16 chars, `ADMIN_TOKEN` >= 24 chars):
@@ -36,10 +39,16 @@ Standalone Cloudflare Worker + Stateless Streamable HTTP MCP server providing a 
    npx wrangler secret put ADMIN_TOKEN --config workers/breach-intake/wrangler.jsonc
    ```
 
-4. Deploy using `cf` or `wrangler` with `BREACH_INTAKE_D1_DATABASE_ID` set in the deploy environment:
+4. Deploy from a staged working directory containing `cloudflare.config.ts` (matching `.github/workflows/deploy.yml`, since `cf deploy` resolves `cloudflare.config.ts` from the current working directory rather than a `--config` flag):
 
    ```bash
-   BREACH_INTAKE_D1_DATABASE_ID=<your-id> npx cf deploy --config workers/breach-intake/cloudflare.config.ts
+   stage="$(mktemp -d)"
+   trap 'rm -rf "$stage"' EXIT
+   cp workers/breach-intake/cloudflare.config.ts "$stage/"
+   cp -r workers/breach-intake/src "$stage/"
+   cp package.json "$stage/"
+   ln -s "$PWD/node_modules" "$stage/node_modules"
+   (cd "$stage" && BREACH_INTAKE_D1_DATABASE_ID="<your-id>" "$PWD/node_modules/.bin/cf" deploy --no-provision --force)
    ```
 
 ## Maintainer Triage CLI
@@ -48,6 +57,7 @@ Standalone Cloudflare Worker + Stateless Streamable HTTP MCP server providing a 
 export EYEEH_INTAKE_ADMIN_TOKEN="..."
 python3 scripts/triage_breach_tips.py stats
 python3 scripts/triage_breach_tips.py list --status staged --channel private_sensitive
+python3 scripts/triage_breach_tips.py show <tip-id>
 python3 scripts/triage_breach_tips.py update <tip-id> --status reviewing
 ```
 

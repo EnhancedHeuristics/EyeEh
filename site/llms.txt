@@ -28,12 +28,18 @@
 - Canadian Network & BGP Health: https://eyeeh.ca/network/
 - Canadian Physical Digital Infrastructure Atlas: https://eyeeh.ca/atlas/
 - Static Physical Infrastructure Atlas JSON (Pages): https://eyeeh.ca/assets/data/atlas.json
+- Static NORAD GP/TLE Spacecraft Catalog JSON (Pages): https://eyeeh.ca/assets/data/satellites-tle.json
+- TLE Bundle — All Canadian-Relevant Operators (Pages): https://eyeeh.ca/assets/data/tle/all-canadian-ops.tle
+- TLE Bundle — Canadian Business Core (Pages): https://eyeeh.ca/assets/data/tle/canadian-business-core.tle
+- TLE Bundle — Canadian Sovereign Fleet (Pages): https://eyeeh.ca/assets/data/tle/canadian-sovereign.tle
+- TLE Bundle — Starlink Active LEO (Pages): https://eyeeh.ca/assets/data/tle/starlink.tle
 - Breaches & Cyber Advisories Page: https://eyeeh.ca/breaches/
 - Report a Potential Breach (Public Intake UI): https://eyeeh.ca/breaches/report/
 - Entity Impact & Legal Litigation Intelligence Hub: https://eyeeh.ca/intelligence/
 - Static Entity Impact Index JSON (Pages): https://eyeeh.ca/assets/data/entities-index.json
 - Static Legal & Litigation Metadata Feed JSON (Pages): https://eyeeh.ca/assets/data/litigation-feed.json
 - Public Breach Intake API & Stateless MCP: https://intake.eyeeh.ca/
+- Static Service Catalog Fallback JSON (Pages): https://eyeeh.ca/assets/data/catalog-fallback.json
 - Static Sectors Catalog (Pages): https://eyeeh.ca/assets/data/sectors.json
 - Static Canadian Regions Catalog (Pages): https://eyeeh.ca/assets/data/regions-ca.json
 - Static Knowledgebase Registry (Pages): https://eyeeh.ca/assets/data/knowledgebase.json

@@ -1,8 +1,14 @@
 # Security Policy
 
-## Reporting a Vulnerability
+## Scope
 
-We take the security of **EyeEh** (`https://eyeeh.ca`) and its data plane (`https://data.eyeeh.ca`) seriously.
+We take the security of **EyeEh** and all in-scope public endpoints seriously:
+
+- `https://eyeeh.ca` — pure-static Cloudflare Pages dashboard, sector editions, knowledgebase, intelligence hub, infrastructure atlas, and custom builder
+- `https://data.eyeeh.ca` — R2 snapshot & feed data plane (`eyeeh-snapshots`)
+- `https://intake.eyeeh.ca` — isolated Public Breach Tip Intake Worker & stateless Streamable HTTP MCP endpoint (`eyeeh-breach-intake`)
+
+## Reporting a Vulnerability
 
 - **Primary (Preferred):** [GitHub Private Vulnerability Reporting](https://github.com/TitanHold/EyeEh/security/advisories/new)
 - **Secondary:** `security@titanhold.ca` — please include the 64-character SHA-256 commit hash or release tag, impact assessment, minimal reproduction steps, and any suggested fix.

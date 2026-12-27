@@ -1,6 +1,6 @@
 # EyeEh Screenshots
 
-Desktop (`1440×900`) screenshots of the live [EyeEh](https://eyeeh.ca/) platform across its pure-static Cloudflare Pages views.
+Desktop (`1440×900`) screenshots of the live [EyeEh](https://eyeeh.ca/) platform across its pure-static Cloudflare Pages views (covering `/`, `/sectors/`, `/network/`, `/breaches/`, `/builder/`, and `/knowledge/`, alongside companion pure-static views for the Canadian Physical Digital Infrastructure Atlas at `/atlas/`, Canadian Entity Impact & Legal Litigation Intelligence at `/intelligence/`, and Public Breach Tip Intake at `/breaches/report/`).
 
 ## Service Status Dashboard (`/`)
 
@@ -46,7 +46,7 @@ Filterable directory of 40 tracked Canadian ISP, carrier, and backbone ASNs (`AS
 
 ## Canadian Breaches & Cyber Advisories (`/breaches/`)
 
-Aggregated Canadian entity breaches, leak claims, ransomware claims, and cyber advisories from 10 structured feeds with cross-source corroboration, source health metrics, and CSV/JSON/RSS exports.
+Aggregated Canadian entity breaches, leak claims, ransomware claims, and cyber advisories from 14 structured feeds with cross-source corroboration, source health metrics, CSV/JSON/RSS exports, and direct access to Public Breach Tip Intake (`/breaches/report/`).
 
 ![EyeEh Canadian Breaches & Cyber Advisories](screenshots/eyeeh-breaches-advisories.png)
 
@@ -58,6 +58,6 @@ Three-step browser studio for assembling tailored Canadian sector or Bring-Your-
 
 ## Regulated-Industry IT Knowledgebase (`/knowledge/`)
 
-Plain-English Canadian accountability playbooks, business registries, federal/provincial public funding explorer, and sector-specific IT & AI compliance toolkits.
+Plain-English Canadian accountability playbooks, business registries, federal/provincial public funding explorer, and sector-specific IT & AI compliance toolkits — complemented by the Canadian Physical Digital Infrastructure Atlas (`/atlas/`) and Canadian Entity Impact & Legal Litigation Intelligence (`/intelligence/`).
 
 ![EyeEh Regulated-Industry IT Knowledgebase](screenshots/eyeeh-knowledgebase.png)

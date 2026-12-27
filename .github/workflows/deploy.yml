@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-eyeeh-${{ github.ref }}
+  group: pages-deploy-eyeeh-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -114,6 +114,9 @@ jobs:
         run: |
           python3 scripts/sync_satellites_tle.py --best-effort
           python3 scripts/build_atlas.py
+          python3 scripts/sync_satellites_tle.py --check
+          python3 scripts/build_atlas.py --check
+          python3 scripts/verify_repo.py
 
       - name: Deploy Pages (eyeeh)
         env:
