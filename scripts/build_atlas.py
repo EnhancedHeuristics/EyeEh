@@ -108,8 +108,8 @@ HEX32_RE = re.compile(r"\b[0-9a-f]{32}\b", re.IGNORECASE)
 EYEEH_CSS_HREF = "/assets/css/eyeeh.css?v=14"
 EDITIONS_CSS_HREF = "/assets/css/editions.css?v=3"
 KNOWLEDGE_CSS_HREF = "/assets/css/knowledge.css?v=3"
-ATLAS_CSS_HREF = "/assets/css/atlas.css?v=2"
-ATLAS_JS_SRC = "/assets/js/atlas.js?v=3"
+ATLAS_CSS_HREF = "/assets/css/atlas.css?v=3"
+ATLAS_JS_SRC = "/assets/js/atlas.js?v=4"
 
 BRAND_SVG = """          <svg class="brand-mark" width="44" height="28" viewBox="0 0 44 28" aria-hidden="true" focusable="false">
             <path class="brand-eye-sclera" d="M2 14C8.2 2.6 35.8 2.6 42 14C35.8 25.4 8.2 25.4 2 14Z"/>
@@ -376,10 +376,11 @@ def validate_atlas_config(cfg: dict, raw_text: str) -> None:
         raise ValueError(f"atlas.json summary mismatch: got {cfg.get('summary')!r}, expected {expected_summary!r}")
 
 
-def render_page(cfg: dict, data_rev: str = "") -> str:
+def render_page(cfg: dict, data_rev: str = "", tle_rev: str = "1") -> str:
     summary = cfg["summary"]
     snap_date = str(cfg["snapshot_date"])
     data_attr = f"/assets/data/atlas.json?v={esc(data_rev)}" if data_rev else "/assets/data/atlas.json"
+    tle_attr = f"/assets/data/satellites-tle.json?v={esc(tle_rev)}" if tle_rev else "/assets/data/satellites-tle.json"
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -451,7 +452,7 @@ def render_page(cfg: dict, data_rev: str = "") -> str:
     </div>
   </header>
 
-  <main id="main-content" class="container main-content" tabindex="-1" data-atlas-data="{data_attr}">
+  <main id="main-content" class="container main-content" tabindex="-1" data-atlas-data="{data_attr}" data-satellites-tle="{tle_attr}">
     <nav class="breadcrumb" aria-label="Breadcrumb" data-i18n-aria="bc_nav">
       <ol>
         <li><a href="/">EyeEh</a></li>
@@ -560,6 +561,8 @@ def render_page(cfg: dict, data_rev: str = "") -> str:
         <p>Download the machine-readable Canadian Physical Digital Infrastructure Atlas JSON directly or view live BGP health:</p>
         <ul>
           <li><a href="/assets/data/atlas.json">Canadian Physical Digital Infrastructure Atlas JSON</a></li>
+          <li><a href="/assets/data/satellites-tle.json">Individual Spacecraft &amp; NORAD TLE JSON</a></li>
+          <li><a href="/assets/data/tle/canadian-sovereign.tle">Canadian Sovereign Spacecraft TLE Bundle (.tle)</a></li>
           <li><a href="/network/">Canadian Network &amp; BGP Health</a></li>
         </ul>
       </div>
@@ -574,6 +577,10 @@ def render_page(cfg: dict, data_rev: str = "") -> str:
         <p><strong data-i18n="footer_updated">Atlas snapshot:</strong> <time id="atlas-updated">{esc(snap_date)}</time></p>
         <p class="footer-note">
           <a href="/assets/data/atlas.json">atlas.json</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="/assets/data/satellites-tle.json">satellites-tle.json</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="/assets/data/tle/canadian-sovereign.tle">canadian-sovereign.tle</a>
           <span aria-hidden="true">&middot;</span>
           <a href="https://data.eyeeh.ca/v1/network-ca.json" rel="noopener noreferrer">network-ca.json</a>
         </p>
@@ -622,6 +629,7 @@ def main(argv: list[str] | None = None) -> int:
     repo_root = args.repo_root.resolve()
     cfg_path = repo_root / "config" / "atlas.json"
     out_json = repo_root / "site" / "assets" / "data" / "atlas.json"
+    out_tle_json = repo_root / "site" / "assets" / "data" / "satellites-tle.json"
     out_html = repo_root / "site" / "atlas" / "index.html"
 
     if not cfg_path.is_file():
@@ -636,7 +644,12 @@ def main(argv: list[str] | None = None) -> int:
     cfg = json.loads(raw_text)
     validate_atlas_config(cfg, raw_text)
     data_rev = hashlib.sha256(raw_bytes).hexdigest()[:8]
-    rendered_html = render_page(cfg, data_rev=data_rev)
+    tle_rev = (
+        hashlib.sha256(out_tle_json.read_bytes()).hexdigest()[:8]
+        if out_tle_json.is_file()
+        else "1"
+    )
+    rendered_html = render_page(cfg, data_rev=data_rev, tle_rev=tle_rev)
 
     if args.check:
         if not out_json.is_file():

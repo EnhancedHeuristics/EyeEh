@@ -97,6 +97,11 @@
   ! Cache-Control
   Cache-Control: public, max-age=604800, stale-while-revalidate=2592000, stale-if-error=86400
 
+/assets/data/tle/*
+  Content-Type: text/plain; charset=utf-8
+  ! Cache-Control
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400, stale-if-error=86400
+
 /assets/data/*
   ! Cache-Control
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400, stale-if-error=86400

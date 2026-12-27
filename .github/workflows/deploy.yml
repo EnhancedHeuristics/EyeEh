@@ -46,6 +46,7 @@ jobs:
           python3 scripts/build_knowledgebase.py --check
           python3 scripts/build_intelligence.py --check
           python3 scripts/build_atlas.py --check
+          python3 scripts/sync_satellites_tle.py --check
           python3 scripts/verify_repo.py
           test ! -e site/_worker.js
           test ! -d site/functions
@@ -108,6 +109,11 @@ jobs:
           cp package.json "$stage/"
           ln -s "$PWD/node_modules" "$stage/node_modules"
           (cd "$stage" && BREACH_INTAKE_D1_DATABASE_ID="${BREACH_INTAKE_D1_DATABASE_ID}" "$PWD/node_modules/.bin/cf" deploy --no-provision --force)
+
+      - name: Refresh live CelesTrak TLE catalog (best-effort)
+        run: |
+          python3 scripts/sync_satellites_tle.py --best-effort
+          python3 scripts/build_atlas.py
 
       - name: Deploy Pages (eyeeh)
         env:

@@ -5,6 +5,10 @@
   var LANG_STORAGE_KEY = "eyeeh-lang";
   var ATLAS_DATA_URL = "/assets/data/atlas.json?v=2";
   var ATLAS_DATA_URL_RE = /^\/assets\/data\/atlas\.json(?:\?v=[a-z0-9_-]{1,16})?$/i;
+  var SATELLITES_TLE_URL = "/assets/data/satellites-tle.json?v=1";
+  var SATELLITES_TLE_URL_RE = /^\/assets\/data\/satellites-tle\.json(?:\?v=[a-z0-9_-]{1,16})?$/i;
+  var SAFE_TLE_BUNDLE_RE = /^\/assets\/data\/tle\/[a-z0-9-]+\.tle$/;
+  var TLE_PAGE_SIZE = 50;
 
   function resolveAtlasDataUrl(candidate) {
     var raw = typeof candidate === "string" ? candidate.trim() : "";
@@ -15,6 +19,17 @@
       }
     }
     return ATLAS_DATA_URL_RE.test(raw) ? raw : ATLAS_DATA_URL;
+  }
+
+  function resolveSatellitesTleUrl(candidate) {
+    var raw = typeof candidate === "string" ? candidate.trim() : "";
+    if (!raw && typeof document !== "undefined" && document.getElementById) {
+      var main = document.getElementById("main-content");
+      if (main && main.getAttribute) {
+        raw = String(main.getAttribute("data-satellites-tle") || "").trim();
+      }
+    }
+    return SATELLITES_TLE_URL_RE.test(raw) ? raw : SATELLITES_TLE_URL;
   }
   var VALID_TABS = ["facilities", "networks", "satellites", "energy_grid", "corridors", "resources"];
   var VALID_PTS = ["YT", "NT", "NU", "BC", "AB", "SK", "MB", "ON", "QC", "NL", "NB", "PE", "NS"];
@@ -91,7 +106,7 @@
   var ALLOWED_TAGS = {
     a: true, article: true, button: true, code: true, dd: true, div: true, dl: true,
     dt: true, caption: true, h2: true, h3: true, input: true, kbd: true, label: true,
-    li: true, option: true, p: true, section: true, select: true, span: true,
+    li: true, option: true, p: true, pre: true, section: true, select: true, span: true,
     strong: true, table: true, tbody: true, td: true, th: true, thead: true, tr: true,
     ul: true
   };
@@ -255,6 +270,7 @@
     var pt = String(params.get("pt") || "ALL").toUpperCase();
     var view = String(params.get("view") || "table").toLowerCase();
     var orbit = String(params.get("orbit") || "all").toUpperCase();
+    var mode = String(params.get("mode") || "spacecraft").toLowerCase();
     return {
       tab: VALID_TABS.indexOf(tab) !== -1 ? tab : "facilities",
       pt: VALID_PTS.indexOf(pt) !== -1 ? pt : "ALL",
@@ -262,8 +278,9 @@
       status: String(params.get("status") || "all").toLowerCase(),
       caOnly: params.get("ca") === "1",
       own: String(params.get("own") || "all").toLowerCase(),
-      orbit: (orbit === "LEO" || orbit === "MEO" || orbit === "GEO") ? orbit : "all",
+      orbit: (orbit === "LEO" || orbit === "MEO" || orbit === "GEO" || orbit === "HEO") ? orbit : "all",
       arctic: params.get("arctic") === "1",
+      mode: mode === "programs" ? "programs" : "spacecraft",
       view: view === "cards" ? "cards" : "table",
       q: String(params.get("q") || "").slice(0, 120)
     };
@@ -278,8 +295,9 @@
     if (st.status && st.status !== "all") params.set("status", st.status);
     if (st.caOnly) params.set("ca", "1");
     if (st.own && st.own !== "all") params.set("own", st.own);
-    if (st.orbit && (st.orbit === "LEO" || st.orbit === "MEO" || st.orbit === "GEO")) params.set("orbit", st.orbit);
+    if (st.orbit && (st.orbit === "LEO" || st.orbit === "MEO" || st.orbit === "GEO" || st.orbit === "HEO")) params.set("orbit", st.orbit);
     if (st.arctic) params.set("arctic", "1");
+    if (st.mode === "programs") params.set("mode", "programs");
     if (st.view === "cards") params.set("view", "cards");
     if (st.q && String(st.q).trim()) params.set("q", String(st.q).trim().slice(0, 120));
     return "#" + params.toString();
@@ -371,6 +389,53 @@
     });
   }
 
+  function expandSpacecraftRow(row) {
+    if (!Array.isArray(row) || row.length < 14) return null;
+    return {
+      norad_id: Number(row[0]),
+      intl_des: String(row[1] || ""),
+      name: String(row[2] || ""),
+      program_id: String(row[3] || ""),
+      owner: String(row[4] || ""),
+      ownership: String(row[5] || ""),
+      orbit: String(row[6] || ""),
+      epoch: String(row[7] || ""),
+      inc_deg: Number(row[8]),
+      period_min: Number(row[9]),
+      apogee_km: Number(row[10]),
+      perigee_km: Number(row[11]),
+      tle1: String(row[12] || ""),
+      tle2: String(row[13] || "")
+    };
+  }
+
+  function filterSpacecraft(list, opts) {
+    var arr = Array.isArray(list) ? list : [];
+    var o = opts || {};
+    var program = o.program || "all";
+    var own = o.ownership || "all";
+    var orbit = o.orbit || "all";
+    var hideStarlink = Boolean(o.hideStarlink);
+    var q = String(o.q || "").trim().toLowerCase();
+    var programLabels = o.programLabels || {};
+    return arr.filter(function (s) {
+      if (!s) return false;
+      if (hideStarlink && s.program_id === "sat-starlink") return false;
+      if (program !== "all" && s.program_id !== program) return false;
+      if (own !== "all" && s.ownership !== own) return false;
+      if (orbit !== "all" && s.orbit !== orbit) return false;
+      if (!q) return true;
+      var progName = programLabels[s.program_id] || "";
+      var hay = [s.name, String(s.norad_id), s.intl_des, s.program_id, progName, s.owner, s.orbit].join(" ").toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+  }
+
+  function formatTleBlock(sat) {
+    if (!sat) return "";
+    return String(sat.name || "") + "\n" + String(sat.tle1 || "") + "\n" + String(sat.tle2 || "") + "\n";
+  }
+
   function summarizeByProvince(facilities, networks, satellites) {
     var map = {};
     VALID_PTS.forEach(function (pt) {
@@ -395,6 +460,10 @@
   globalThis.__EYEEH_ATLAS_PURE__ = {
     safeHttpsUrl: safeHttpsUrl,
     resolveAtlasDataUrl: resolveAtlasDataUrl,
+    resolveSatellitesTleUrl: resolveSatellitesTleUrl,
+    expandSpacecraftRow: expandSpacecraftRow,
+    filterSpacecraft: filterSpacecraft,
+    formatTleBlock: formatTleBlock,
     csvCell: csvCell,
     el: el,
     parseHash: parseHash,
@@ -430,6 +499,14 @@
     satArctic: false,
     satView: "table",
     satQuery: "",
+    satMode: "spacecraft",
+    tleData: null,
+    tleRows: [],
+    tleLoading: false,
+    tleError: false,
+    tleProgram: "all",
+    tleHideStarlink: false,
+    tlePage: 1,
     resCat: "all",
     resQuery: "",
     data: null
@@ -518,6 +595,7 @@
       own: state.tab === "satellites" ? state.satOwn : "all",
       orbit: state.tab === "satellites" ? state.satOrbit : "all",
       arctic: state.tab === "satellites" && state.satArctic,
+      mode: state.tab === "satellites" ? state.satMode : "spacecraft",
       view: view,
       q: q
     });
@@ -557,6 +635,37 @@
     if (!opts || opts.updateHash !== false) {
       syncHash();
     }
+    if (tabName === "satellites") {
+      ensureTleLoaded();
+    }
+  }
+
+  function ensureTleLoaded() {
+    if (state.tleData || state.tleLoading) return;
+    state.tleLoading = true;
+    state.tleError = false;
+    fetch(resolveSatellitesTleUrl(), { credentials: "omit" })
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (doc) {
+        state.tleData = doc;
+        var expanded = [];
+        var rawRows = doc && Array.isArray(doc.spacecraft) ? doc.spacecraft : [];
+        for (var i = 0; i < rawRows.length; i += 1) {
+          var item = expandSpacecraftRow(rawRows[i]);
+          if (item) expanded.push(item);
+        }
+        state.tleRows = expanded;
+        state.tleLoading = false;
+        if (state.data) renderSatellites();
+      })
+      .catch(function () {
+        state.tleLoading = false;
+        state.tleError = true;
+        if (state.data) renderSatellites();
+      });
   }
 
   function openDetailDialog(title, rows, extUrl, extLabel) {
@@ -1211,10 +1320,106 @@
     ], s.official_url, t("Official Satellite / Operator Source", "Source officielle du satellite / opérateur"));
   }
 
+  function openSpacecraft(sat) {
+    var dialog = document.getElementById("atlas-detail-dialog");
+    var titleEl = document.getElementById("atlas-dialog-title");
+    var bodyEl = document.getElementById("atlas-dialog-body");
+    if (!dialog || !titleEl || !bodyEl) return;
+    titleEl.textContent = sat.name + " (NORAD " + sat.norad_id + ")";
+    clearNode(bodyEl);
+
+    var progLabels = (state.tleData && state.tleData.programs) || {};
+    var dl = el("dl", { class: "atlas-dl" });
+    [
+      [t("NORAD Catalog ID", "ID catalogue NORAD"), String(sat.norad_id)],
+      [t("COSPAR Intl. Designator", "Désignateur intl. COSPAR"), sat.intl_des || "—"],
+      [t("Fleet / Program", "Flotte / Programme"), progLabels[sat.program_id] || sat.program_id],
+      [t("Owner / State", "Propriétaire / État"), sat.owner || "—"],
+      [t("Ownership Class", "Catégorie"), labelPair(SAT_OWNERSHIP_LABELS, sat.ownership)],
+      [t("Orbit Regime", "Régime orbital"), sat.orbit],
+      [t("Inclination", "Inclinaison"), sat.inc_deg.toFixed(2) + "°"],
+      [t("Orbital Period", "Période orbitale"), sat.period_min.toFixed(1) + " min"],
+      [t("Apogee / Perigee", "Apogée / Périgée"), Math.round(sat.apogee_km).toLocaleString() + " km / " + Math.round(sat.perigee_km).toLocaleString() + " km"],
+      [t("TLE Epoch (UTC)", "Époque TLE (UTC)"), sat.epoch]
+    ].forEach(function (pair) {
+      dl.appendChild(el("dt", null, pair[0]));
+      dl.appendChild(el("dd", null, pair[1]));
+    });
+    bodyEl.appendChild(dl);
+
+    var tleText = formatTleBlock(sat);
+    bodyEl.appendChild(el("pre", { class: "atlas-tle-pre" }, el("code", null, tleText)));
+
+    var copyBtn = el("button", { type: "button", class: "btn btn-small btn-primary" }, t("Copy 3-Line TLE", "Copier le TLE (3 lignes)"));
+    copyBtn.addEventListener("click", function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(tleText).then(function () {
+          copyBtn.textContent = t("Copied!", "Copié !");
+          setTimeout(function () { copyBtn.textContent = t("Copy 3-Line TLE", "Copier le TLE (3 lignes)"); }, 1500);
+        }).catch(function () {});
+      }
+    });
+    var dlBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Download .tle", "Télécharger .tle"));
+    dlBtn.addEventListener("click", function () {
+      downloadFile("norad-" + sat.norad_id + ".tle", tleText, "text/plain;charset=utf-8");
+    });
+    var celestrakUrl = safeHttpsUrl("https://celestrak.org/NORAD/elements/gp.php?CATNR=" + encodeURIComponent(String(sat.norad_id)) + "&FORMAT=tle");
+    var actions = [copyBtn, dlBtn];
+    if (celestrakUrl) {
+      actions.push(el("a", { href: celestrakUrl, target: "_blank", rel: "noopener noreferrer", class: "btn btn-small btn-secondary" }, t("CelesTrak Live GP", "CelesTrak GP en direct")));
+    }
+    var progList = (state.data && state.data.satellites) || [];
+    for (var i = 0; i < progList.length; i += 1) {
+      if (progList[i].id === sat.program_id) {
+        var progBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Program Regulatory Info", "Infos réglementaires"));
+        (function (progObj) {
+          progBtn.addEventListener("click", function () { openSatellite(progObj); });
+        })(progList[i]);
+        actions.push(progBtn);
+        break;
+      }
+    }
+    bodyEl.appendChild(el("div", { class: "atlas-actions" }, actions));
+
+    if (typeof dialog.showModal === "function") {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute("open", "");
+    }
+  }
+
   function renderSatellites() {
     var inner = document.getElementById("panel-satellites-inner");
     if (!inner || !state.data) return;
     clearNode(inner);
+
+    var progCount = (state.data.satellites || []).length;
+    var scCount = state.tleRows.length;
+    var scLabel = scCount > 0
+      ? t("Individual Spacecraft & Live TLEs (" + scCount.toLocaleString() + ")", "Satellites individuels et TLE (" + scCount.toLocaleString() + ")")
+      : t("Individual Spacecraft & Live TLEs", "Satellites individuels et TLE");
+    var progLabel = t("Programs & Regulatory Index (" + progCount + ")", "Programmes et registre ISDE (" + progCount + ")");
+
+    var scModeBtn = el("button", { type: "button", class: "view-btn", "aria-pressed": state.satMode === "spacecraft" ? "true" : "false" }, scLabel);
+    var progModeBtn = el("button", { type: "button", class: "view-btn", "aria-pressed": state.satMode === "programs" ? "true" : "false" }, progLabel);
+    scModeBtn.addEventListener("click", function () {
+      state.satMode = "spacecraft";
+      syncHash();
+      ensureTleLoaded();
+      renderSatellites();
+    });
+    progModeBtn.addEventListener("click", function () {
+      state.satMode = "programs";
+      syncHash();
+      renderSatellites();
+    });
+
+    inner.appendChild(el("div", { class: "atlas-sat-mode-bar" }, el("div", { class: "segmented", role: "group", "aria-label": t("Satellites view mode", "Mode de vue satellites") }, [scModeBtn, progModeBtn])));
+
+    if (state.satMode === "spacecraft") {
+      renderSpacecraftView(inner);
+      return;
+    }
 
     var searchId = "atlas-sat-search";
     var searchInput = el("input", {
@@ -1449,6 +1654,237 @@
     ])));
   }
 
+  function renderSpacecraftView(inner) {
+    if (state.tleLoading) {
+      inner.appendChild(el("p", { class: "atlas-empty" }, t("Loading live NORAD TLE orbital elements catalog...", "Chargement du catalogue orbital NORAD TLE...")));
+      return;
+    }
+    if (state.tleError || !state.tleData) {
+      inner.appendChild(el("p", { class: "atlas-empty" }, t("Unable to load satellites-tle.json right now. Try refreshing or switch to Programs & Regulatory Index.", "Impossible de charger satellites-tle.json pour le moment.")));
+      return;
+    }
+
+    var bundles = Array.isArray(state.tleData.bundles) ? state.tleData.bundles : [];
+    var bundleLinks = bundles.map(function (b) {
+      var p = typeof b.path === "string" && SAFE_TLE_BUNDLE_RE.test(b.path) ? b.path : null;
+      if (!p) return null;
+      return el("a", { href: p, download: b.filename || "", class: "btn btn-small btn-secondary" }, b.label + " (" + Number(b.count || 0).toLocaleString() + " .tle)");
+    });
+
+    inner.appendChild(el("section", { class: "atlas-tle-strip", "aria-label": t("Live TLE Downloads", "Téléchargements TLE en direct") }, [
+      el("div", { class: "atlas-card-head" }, [
+        el("h3", { class: "atlas-card-title" }, t("Live NORAD TLE Downloads & Orbital Catalog", "Téléchargements NORAD TLE et catalogue orbital")),
+        el("span", { class: "atlas-pill atlas-pill--operating" }, String(state.tleData.generated_at || ""))
+      ]),
+      el("p", { class: "atlas-card-meta" }, t("Source: ", "Source : ") + String(state.tleData.source || "CelesTrak NORAD GP") + " · " + t("Standard 3-line TLE bundles for SGP4/Skyfield/satellite.js tracking, refreshed automatically twice daily.", "Fichiers TLE standard à 3 lignes pour le suivi SGP4, actualisés deux fois par jour.")),
+      el("div", { class: "atlas-tle-links" }, bundleLinks)
+    ]));
+
+    var progLabels = state.tleData.programs || {};
+    var progKeys = Object.keys(progLabels).sort(function (a, b) {
+      return String(progLabels[a]).localeCompare(String(progLabels[b]));
+    });
+
+    var searchId = "atlas-tle-search";
+    var searchInput = el("input", {
+      id: searchId,
+      type: "search",
+      value: state.satQuery,
+      placeholder: t("ANIK, RCM-1, 44323, GHGSAT, STARLINK...", "ANIK, RCM-1, 44323, GHGSAT, STARLINK...")
+    });
+    searchInput.addEventListener("input", function () {
+      state.satQuery = searchInput.value;
+      state.tlePage = 1;
+      syncHash();
+      renderSpacecraftList(listHost);
+    });
+
+    var progSel = el("select", { id: "atlas-tle-prog" }, [
+      el("option", { value: "all", selected: state.tleProgram === "all" }, t("All fleets & programs", "Toutes les flottes"))
+    ].concat(progKeys.map(function (k) {
+      return el("option", { value: k, selected: state.tleProgram === k }, String(progLabels[k]));
+    })));
+    progSel.addEventListener("change", function () {
+      state.tleProgram = progSel.value;
+      state.tlePage = 1;
+      renderSpacecraftList(listHost);
+    });
+
+    var ownSel = el("select", { id: "atlas-tle-own" }, [
+      el("option", { value: "all", selected: state.satOwn === "all" }, t("All ownership types", "Tous les types"))
+    ].concat(Object.keys(SAT_OWNERSHIP_LABELS).map(function (k) {
+      return el("option", { value: k, selected: state.satOwn === k }, labelPair(SAT_OWNERSHIP_LABELS, k));
+    })));
+    ownSel.addEventListener("change", function () {
+      state.satOwn = ownSel.value;
+      state.tlePage = 1;
+      syncHash();
+      renderSpacecraftList(listHost);
+    });
+
+    var orbitSel = el("select", { id: "atlas-tle-orbit" }, [
+      el("option", { value: "all", selected: state.satOrbit === "all" }, t("All orbits", "Toutes les orbites")),
+      el("option", { value: "LEO", selected: state.satOrbit === "LEO" }, "LEO"),
+      el("option", { value: "MEO", selected: state.satOrbit === "MEO" }, "MEO"),
+      el("option", { value: "GEO", selected: state.satOrbit === "GEO" }, "GEO"),
+      el("option", { value: "HEO", selected: state.satOrbit === "HEO" }, "HEO")
+    ]);
+    orbitSel.addEventListener("change", function () {
+      state.satOrbit = orbitSel.value;
+      state.tlePage = 1;
+      syncHash();
+      renderSpacecraftList(listHost);
+    });
+
+    var hideSlCheck = el("input", { id: "atlas-tle-hide-starlink", type: "checkbox", checked: state.tleHideStarlink });
+    hideSlCheck.addEventListener("change", function () {
+      state.tleHideStarlink = hideSlCheck.checked;
+      state.tlePage = 1;
+      renderSpacecraftList(listHost);
+    });
+
+    inner.appendChild(el("div", { class: "atlas-controls" }, [
+      el("div", { class: "atlas-field atlas-field--search" }, [
+        el("label", { for: searchId }, t("Search spacecraft or NORAD ID", "Rechercher un satellite ou ID NORAD")),
+        searchInput
+      ]),
+      el("div", { class: "atlas-field" }, [
+        el("label", { for: "atlas-tle-prog" }, t("Fleet / Program", "Flotte / Programme")),
+        progSel
+      ]),
+      el("div", { class: "atlas-field" }, [
+        el("label", { for: "atlas-tle-own" }, t("Ownership", "Propriété")),
+        ownSel
+      ]),
+      el("div", { class: "atlas-field" }, [
+        el("label", { for: "atlas-tle-orbit" }, t("Orbit", "Orbite")),
+        orbitSel
+      ]),
+      el("label", { class: "atlas-check", for: "atlas-tle-hide-starlink" }, [
+        hideSlCheck,
+        el("span", null, t("Hide Starlink", "Masquer Starlink"))
+      ])
+    ]));
+
+    var countEl = el("p", { class: "results-count", id: "atlas-tle-count", "aria-live": "polite" });
+    var dlTleBtn = el("button", { type: "button", class: "btn btn-small btn-primary" }, t("Download Filtered .TLE", "Télécharger .TLE filtré"));
+    dlTleBtn.addEventListener("click", function () {
+      var rows = filterSpacecraft(state.tleRows, {
+        q: state.satQuery, program: state.tleProgram, ownership: state.satOwn, orbit: state.satOrbit, hideStarlink: state.tleHideStarlink, programLabels: progLabels
+      });
+      downloadFile("eyeeh-filtered-satellites.tle", rows.map(formatTleBlock).join(""), "text/plain;charset=utf-8");
+    });
+    var csvBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Export CSV", "Exporter CSV"));
+    csvBtn.addEventListener("click", function () {
+      var rows = filterSpacecraft(state.tleRows, {
+        q: state.satQuery, program: state.tleProgram, ownership: state.satOwn, orbit: state.satOrbit, hideStarlink: state.tleHideStarlink, programLabels: progLabels
+      });
+      var hdr = ["norad_id", "intl_des", "name", "program_id", "owner", "ownership", "orbit", "epoch", "inc_deg", "period_min", "apogee_km", "perigee_km", "tle1", "tle2"];
+      var lines = [hdr.map(csvCell).join(",")];
+      rows.forEach(function (s) {
+        lines.push([s.norad_id, s.intl_des, s.name, s.program_id, s.owner, s.ownership, s.orbit, s.epoch, s.inc_deg, s.period_min, s.apogee_km, s.perigee_km, s.tle1, s.tle2].map(csvCell).join(","));
+      });
+      downloadFile("eyeeh-spacecraft-tle.csv", lines.join("\n") + "\n", "text/csv;charset=utf-8");
+    });
+
+    inner.appendChild(el("div", { class: "atlas-results-bar" }, [
+      countEl,
+      el("div", { class: "atlas-actions" }, [dlTleBtn, csvBtn])
+    ]));
+
+    var listHost = el("div", { id: "atlas-tle-list" });
+    inner.appendChild(listHost);
+    renderSpacecraftList(listHost);
+  }
+
+  function renderSpacecraftList(host) {
+    if (!host || !state.tleData) return;
+    clearNode(host);
+    var progLabels = state.tleData.programs || {};
+    var filtered = filterSpacecraft(state.tleRows, {
+      q: state.satQuery, program: state.tleProgram, ownership: state.satOwn, orbit: state.satOrbit, hideStarlink: state.tleHideStarlink, programLabels: progLabels
+    });
+    var totalPages = Math.max(1, Math.ceil(filtered.length / TLE_PAGE_SIZE));
+    if (state.tlePage > totalPages) state.tlePage = totalPages;
+    if (state.tlePage < 1) state.tlePage = 1;
+    var start = (state.tlePage - 1) * TLE_PAGE_SIZE;
+    var pageRows = filtered.slice(start, start + TLE_PAGE_SIZE);
+
+    var countEl = document.getElementById("atlas-tle-count");
+    if (countEl) {
+      countEl.textContent = filtered.length
+        ? t("Showing " + (start + 1) + "–" + (start + pageRows.length) + " of " + filtered.length.toLocaleString() + " spacecraft (" + state.tleRows.length.toLocaleString() + " total)", "Affichage " + (start + 1) + "–" + (start + pageRows.length) + " sur " + filtered.length.toLocaleString() + " satellites")
+        : t("0 of " + state.tleRows.length.toLocaleString() + " spacecraft match", "0 satellite correspondant");
+    }
+    if (!pageRows.length) {
+      host.appendChild(el("p", { class: "atlas-empty" }, t("No spacecraft match the active filters.", "Aucun satellite ne correspond aux filtres actifs.")));
+      return;
+    }
+
+    var tbody = el("tbody");
+    pageRows.forEach(function (s) {
+      var nameBtn = el("button", { type: "button", class: "atlas-row-btn" }, s.name);
+      nameBtn.addEventListener("click", function () { openSpacecraft(s); });
+      var inspBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Inspect", "Détails"));
+      inspBtn.addEventListener("click", function () { openSpacecraft(s); });
+      var dlOneBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, ".tle");
+      dlOneBtn.addEventListener("click", function () {
+        downloadFile("norad-" + s.norad_id + ".tle", formatTleBlock(s), "text/plain;charset=utf-8");
+      });
+      tbody.appendChild(el("tr", null, [
+        el("th", { scope: "row" }, [
+          nameBtn,
+          el("span", { class: "atlas-subtext" }, String(progLabels[s.program_id] || s.program_id))
+        ]),
+        el("td", { "data-label": t("NORAD / COSPAR", "NORAD / COSPAR") }, [
+          el("span", { class: "atlas-mono" }, String(s.norad_id)),
+          el("span", { class: "atlas-subtext atlas-mono" }, s.intl_des || "—")
+        ]),
+        el("td", { "data-label": t("Ownership", "Propriété") }, el("span", { class: ownershipPillClass(s.ownership) }, labelPair(SAT_OWNERSHIP_LABELS, s.ownership))),
+        el("td", { "data-label": t("Orbit & Altitude", "Orbite et altitude") }, [
+          s.orbit + " · " + s.inc_deg.toFixed(1) + "°",
+          el("span", { class: "atlas-subtext" }, Math.round(s.perigee_km).toLocaleString() + "–" + Math.round(s.apogee_km).toLocaleString() + " km")
+        ]),
+        el("td", { "data-label": t("Period & Epoch", "Période et époque") }, [
+          s.period_min.toFixed(1) + " min",
+          el("span", { class: "atlas-subtext atlas-mono" }, s.epoch)
+        ]),
+        el("td", { "data-label": "TLE" }, el("div", { class: "atlas-actions" }, [inspBtn, dlOneBtn]))
+      ]));
+    });
+
+    var captionId = "atlas-tle-caption";
+    host.appendChild(el("div", {
+      class: "atlas-table-wrap",
+      tabindex: "0",
+      role: "region",
+      "aria-labelledby": captionId
+    }, el("table", { class: "atlas-table" }, [
+      el("caption", { id: captionId }, t("Individual Canadian & Business-Utilized Spacecraft with NORAD TLE Orbital Elements", "Satellites individuels avec éléments orbitaux NORAD TLE")),
+      el("thead", null, el("tr", null, [
+        el("th", { scope: "col" }, t("Spacecraft / Program", "Satellite / Programme")),
+        el("th", { scope: "col" }, t("NORAD / COSPAR", "NORAD / COSPAR")),
+        el("th", { scope: "col" }, t("Ownership", "Propriété")),
+        el("th", { scope: "col" }, t("Orbit & Altitude", "Orbite et altitude")),
+        el("th", { scope: "col" }, t("Period & Epoch", "Période et époque")),
+        el("th", { scope: "col" }, "TLE")
+      ])),
+      tbody
+    ])));
+
+    if (totalPages > 1) {
+      var prevBtn = el("button", { type: "button", class: "btn btn-small btn-secondary", disabled: state.tlePage <= 1 }, t("Previous", "Précédent"));
+      var nextBtn = el("button", { type: "button", class: "btn btn-small btn-secondary", disabled: state.tlePage >= totalPages }, t("Next", "Suivant"));
+      prevBtn.addEventListener("click", function () { state.tlePage -= 1; renderSpacecraftList(host); });
+      nextBtn.addEventListener("click", function () { state.tlePage += 1; renderSpacecraftList(host); });
+      host.appendChild(el("div", { class: "atlas-pager" }, [
+        prevBtn,
+        el("span", { class: "results-count" }, t("Page " + state.tlePage + " of " + totalPages, "Page " + state.tlePage + " sur " + totalPages)),
+        nextBtn
+      ]));
+    }
+  }
+
   function renderAll() {
     renderCartogram();
     renderFacilities();
@@ -1539,7 +1975,7 @@
       if (ev.key !== "/" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       var tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : "";
       if (tag === "input" || tag === "textarea" || tag === "select") return;
-      var targetId = state.tab === "facilities" ? "atlas-fac-search" : (state.tab === "networks" ? "atlas-net-search" : (state.tab === "satellites" ? "atlas-sat-search" : (state.tab === "resources" ? "atlas-res-search" : "")));
+      var targetId = state.tab === "facilities" ? "atlas-fac-search" : (state.tab === "networks" ? "atlas-net-search" : (state.tab === "satellites" ? (state.satMode === "spacecraft" ? "atlas-tle-search" : "atlas-sat-search") : (state.tab === "resources" ? "atlas-res-search" : "")));
       if (!targetId) return;
       var inp = document.getElementById(targetId);
       if (inp) {
@@ -1575,6 +2011,7 @@
       state.satOwn = initial.own;
       state.satOrbit = initial.orbit;
       state.satArctic = initial.arctic;
+      state.satMode = initial.mode;
       state.satView = initial.view;
       state.satQuery = initial.q;
     } else if (initial.tab === "resources") {

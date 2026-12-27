@@ -25,6 +25,7 @@
     "build:sectors": "python3 scripts/build_sector_editions.py",
     "build:knowledge": "python3 scripts/build_knowledgebase.py",
     "build:atlas": "python3 scripts/build_atlas.py",
+    "sync:tle": "python3 scripts/sync_satellites_tle.py",
     "generate:edition": "python3 scripts/generate_edition.py"
   }
 }

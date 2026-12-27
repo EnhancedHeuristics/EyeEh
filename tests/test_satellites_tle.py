@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/sync_satellites_tle.py and committed TLE assets."""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+import sync_satellites_tle as tle  # noqa: E402
+
+# Real checksum-valid NORAD TLE fixtures for unit verification
+ANIK_F2_L1 = "1 28378U 04027A   26360.50000000  .00000100  00000-0  00000-0 0  9995"
+ANIK_F2_L2 = "2 28378   0.0450 270.0000 0002000 180.0000 120.0000  1.00271000 82001"
+
+RCM1_L1 = "1 44323U 19033A   26360.50000000  .00001000  00000-0  25000-4 0  9999"
+RCM1_L2 = "2 44323  97.7400  45.0000 0001500  90.0000 270.0000 14.89200000400005"
+
+GPS_L1 = "1 48859U 21054A   26360.50000000 -.00000050  00000-0  00000-0 0  9990"
+GPS_L2 = "2 48859  55.1000 120.0000 0020000  60.0000 300.0000  2.00563000 40000"
+
+
+def _fix_checksum(line68: str) -> str:
+    base = line68[:68].ljust(68)
+    total = sum(int(c) if c.isdigit() else (1 if c == "-" else 0) for c in base)
+    return base + str(total % 10)
+
+
+class TestSatellitesTle(unittest.TestCase):
+    def test_checksum_validation(self) -> None:
+        l1 = _fix_checksum(ANIK_F2_L1)
+        l2 = _fix_checksum(ANIK_F2_L2)
+        self.assertTrue(tle.verify_tle_checksum(l1))
+        self.assertTrue(tle.verify_tle_checksum(l2))
+        bad = l1[:-1] + str((int(l1[-1]) + 1) % 10)
+        self.assertFalse(tle.verify_tle_checksum(bad))
+        self.assertFalse(tle.verify_tle_checksum("1 28378U short"))
+
+    def test_epoch_and_intl_designator(self) -> None:
+        self.assertEqual(tle.parse_tle_epoch(_fix_checksum(ANIK_F2_L1)), "2026-12-26T12:00:00Z")
+        self.assertEqual(tle.parse_intl_designator(_fix_checksum(ANIK_F2_L1)), "2004-027A")
+        old = _fix_checksum("1 25544U 98067A   98324.50000000  .00000000  00000-0  00000-0 0  9990")
+        self.assertTrue(tle.parse_tle_epoch(old).startswith("1998-"))
+        self.assertEqual(tle.parse_intl_designator(old), "1998-067A")
+
+    def test_keplerian_elements_regimes(self) -> None:
+        geo = tle.compute_keplerian_elements(_fix_checksum(ANIK_F2_L2))
+        self.assertEqual(geo["orbit"], "GEO")
+        self.assertGreater(float(geo["apogee_km"]), 35000.0)
+        self.assertAlmostEqual(float(geo["period_min"]), 1436.1, delta=1.0)
+
+        leo = tle.compute_keplerian_elements(_fix_checksum(RCM1_L2))
+        self.assertEqual(leo["orbit"], "LEO")
+        self.assertGreater(float(leo["perigee_km"]), 500.0)
+        self.assertLess(float(leo["apogee_km"]), 700.0)
+
+        meo = tle.compute_keplerian_elements(_fix_checksum(GPS_L2))
+        self.assertEqual(meo["orbit"], "MEO")
+        self.assertGreater(float(meo["perigee_km"]), 19000.0)
+
+    def test_classify_spacecraft_and_debris_filter(self) -> None:
+        anik = tle.classify_spacecraft("ANIK F2", 28378, {"OWNER": "CA", "OPS_STATUS_CODE": "+", "OBJECT_TYPE": "PAY"})
+        assert anik is not None
+        self.assertEqual(anik["program_id"], "sat-telesat-anik-f2")
+        self.assertEqual(anik["ownership"], "canadian_sovereign")
+
+        ca_misc = tle.classify_spacecraft("EXP-CA-1", 99999, {"OWNER": "CA", "OPS_STATUS_CODE": "+", "OBJECT_TYPE": "PAY"})
+        assert ca_misc is not None
+        self.assertEqual(ca_misc["program_id"], "sat-ca-other")
+
+        starlink = tle.classify_spacecraft("STARLINK-1234", 50000, None)
+        assert starlink is not None
+        self.assertEqual(starlink["ownership"], "foreign_ised_approved")
+        self.assertEqual(starlink["program_id"], "sat-starlink")
+
+        gps = tle.classify_spacecraft("GPS BIII-5 (PRN 11)", 48859, None)
+        assert gps is not None
+        self.assertEqual(gps["ownership"], "shared_public_utility")
+
+        self.assertIsNone(tle.classify_spacecraft("ANIK F2 DEB", 90001, None))
+        self.assertIsNone(tle.classify_spacecraft("FALCON 9 R/B", 90002, None))
+        self.assertIsNone(tle.classify_spacecraft("ANIK F1", 26624, {"OWNER": "CA", "OPS_STATUS_CODE": "D", "OBJECT_TYPE": "PAY"}))
+
+    def test_build_catalog_and_bundles_lf_only(self) -> None:
+        recs = [
+            (28378, "ANIK F2", _fix_checksum(ANIK_F2_L1), _fix_checksum(ANIK_F2_L2)),
+            (44323, "RCM-1", _fix_checksum(RCM1_L1), _fix_checksum(RCM1_L2)),
+            (48859, "GPS BIII-5", _fix_checksum(GPS_L1), _fix_checksum(GPS_L2)),
+            (50001, "STARLINK-1001", _fix_checksum(RCM1_L1.replace("44323", "50001")), _fix_checksum(RCM1_L2.replace("44323", "50001"))),
+        ]
+        cat, bundles = tle.build_tle_catalog(recs, {}, None, "2026-12-26T23:00:00Z", "Test", "https://celestrak.org/")
+        self.assertEqual(cat["counts"]["total"], 4)
+        self.assertEqual(cat["counts"]["canadian_sovereign"], 2)
+        self.assertEqual(cat["counts"]["shared_public_utility"], 1)
+        self.assertEqual(cat["counts"]["starlink"], 1)
+        # Sovereign spacecraft sorted first
+        self.assertEqual(cat["spacecraft"][0][5], "canadian_sovereign")
+        for fname, text in bundles.items():
+            self.assertNotIn("\r", text, f"CRLF in {fname}")
+        self.assertEqual(len(tle.parse_tle_text(bundles["canadian-sovereign.tle"])), 2)
+        self.assertEqual(len(tle.parse_tle_text(bundles["canadian-business-core.tle"])), 3)
+        self.assertEqual(len(tle.parse_tle_text(bundles["starlink.tle"])), 1)
+        self.assertEqual(len(tle.parse_tle_text(bundles["all-canadian-ops.tle"])), 4)
+
+    def test_committed_tle_assets_valid(self) -> None:
+        json_path = REPO_ROOT / "site" / "assets" / "data" / "satellites-tle.json"
+        tle_dir = REPO_ROOT / "site" / "assets" / "data" / "tle"
+        tle.check_outputs(json_path, tle_dir)
+        doc = json.loads(json_path.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(doc["counts"]["total"], 100)
+        self.assertGreaterEqual(doc["counts"]["canadian_sovereign"], 15)
+
+
+if __name__ == "__main__":
+    unittest.main()

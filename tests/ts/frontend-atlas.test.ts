@@ -7,6 +7,10 @@ import vm from "node:vm";
 type AtlasPure = {
   safeHttpsUrl: (raw: unknown) => string | null;
   resolveAtlasDataUrl: (candidate?: string) => string;
+  resolveSatellitesTleUrl: (candidate?: string) => string;
+  expandSpacecraftRow: (row: unknown[]) => Record<string, unknown> | null;
+  filterSpacecraft: (list: Array<Record<string, unknown>>, opts?: Record<string, unknown>) => Array<Record<string, unknown>>;
+  formatTleBlock: (sat: Record<string, unknown>) => string;
   csvCell: (raw: unknown) => string;
   el: (tag: string, attrs?: Record<string, unknown> | null, children?: unknown) => {
     tagName: string;
@@ -21,6 +25,7 @@ type AtlasPure = {
     own: string;
     orbit: string;
     arctic: boolean;
+    mode: string;
     view: string;
     q: string;
   };
@@ -191,5 +196,36 @@ describe("EyeEh /atlas/ frontend", () => {
     assert.equal(api.resolveAtlasDataUrl("/assets/data/atlas.json?v=abcd1234"), "/assets/data/atlas.json?v=abcd1234");
     assert.equal(api.resolveAtlasDataUrl("https://evil.example/atlas.json"), "/assets/data/atlas.json?v=2");
     assert.equal(api.resolveAtlasDataUrl("/assets/data/other.json?v=1"), "/assets/data/atlas.json?v=2");
+    assert.match(html, /data-satellites-tle="\/assets\/data\/satellites-tle\.json\?v=[0-9a-f]{8}"/);
+    assert.equal(api.resolveSatellitesTleUrl("/assets/data/satellites-tle.json?v=deadbeef"), "/assets/data/satellites-tle.json?v=deadbeef");
+    assert.equal(api.resolveSatellitesTleUrl("https://evil.example/satellites-tle.json"), "/assets/data/satellites-tle.json?v=1");
+  });
+
+  it("expands, filters, and formats individual spacecraft NORAD TLE records and mode hash", () => {
+    const api = loadPure();
+    const r1 = api.expandSpacecraftRow([
+      28378, "2004-027A", "ANIK F2", "sat-telesat-anik-f2", "CA", "canadian_sovereign", "GEO",
+      "2026-12-26T12:00:00Z", 0.05, 1436.1, 35790, 35780,
+      "1 28378U 04027A   26360.50000000  .00000100  00000-0  00000-0 0  9995",
+      "2 28378   0.0450 270.0000 0002000 180.0000 120.0000  1.00271000 82001",
+    ])!;
+    const r2 = api.expandSpacecraftRow([
+      50001, "2022-001A", "STARLINK-1001", "sat-starlink", "US", "foreign_ised_approved", "LEO",
+      "2026-12-26T12:00:00Z", 53.2, 95.6, 550, 545,
+      "1 50001U 22001A   26360.50000000  .00001000  00000-0  25000-4 0  9990",
+      "2 50001  53.2000  45.0000 0001500  90.0000 270.0000 15.06000000400000",
+    ])!;
+    assert.equal(r1.norad_id, 28378);
+    assert.equal(api.filterSpacecraft([r1, r2], { q: "28378" }).length, 1);
+    assert.equal(api.filterSpacecraft([r1, r2], { hideStarlink: true }).length, 1);
+    assert.equal(api.filterSpacecraft([r1, r2], { orbit: "GEO", ownership: "canadian_sovereign" }).length, 1);
+    assert.equal(api.filterSpacecraft([r1, r2], { program: "sat-starlink" }).length, 1);
+    const block = api.formatTleBlock(r1);
+    assert.equal(block.trim().split("\n").length, 3);
+    assert.equal(block.startsWith("ANIK F2\n1 28378U"), true);
+
+    const progHash = api.buildHash({ tab: "satellites", mode: "programs" });
+    assert.equal(api.parseHash(progHash).mode, "programs");
+    assert.equal(api.parseHash("#tab=satellites").mode, "spacecraft");
   });
 });
