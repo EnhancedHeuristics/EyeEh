@@ -12,9 +12,9 @@
  *  8. xposedornot_ca   - api.xposedornot.com/v1/breaches (6h, JSON breach disclosures, Canada)
  *  9. databreaches     - databreaches.net RSS (60m, breach disclosures)
  * 10. therecord        - therecord.media RSS (60m, breach/cyberattack news)
- * 11. globalnews_ca    - globalnews.ca/canada/feed/ RSS (60m, Canadian breach reporting)
- * 12. ctvnews_ca       - ctvnews.ca Canada RSS (60m, Canadian breach reporting)
- * 13. mobilesyrup      - mobilesyrup.com/feed/ RSS (60m, Canadian telecom & tech breach reporting)
+ * 11. globalnews_ca    - globalnews.ca/canada/feed/ RSS (30m, Canadian breach reporting)
+ * 12. ctvnews_ca       - ctvnews.ca Canada RSS (30m, Canadian breach reporting)
+ * 13. mobilesyrup      - mobilesyrup.com/feed/ RSS (30m, Canadian telecom & tech breach reporting)
  * 14. cisa_kev         - cisa.gov KEV JSON (6h, top 15 newest actively exploited CVEs)
  */
 
@@ -150,7 +150,7 @@ export const BREACH_SOURCES = [
     url: "https://globalnews.ca/canada/feed/",
     homepage: "https://globalnews.ca/canada/",
     license: "Canadian news reporting (headline & link attribution)",
-    cadence_ms: 60 * 60_000,
+    cadence_ms: 30 * 60_000,
     allowed_hosts: ["globalnews.ca", "www.globalnews.ca"],
   },
   {
@@ -160,7 +160,7 @@ export const BREACH_SOURCES = [
     url: "https://www.ctvnews.ca/arc/outboundfeeds/rss/category/canada/",
     homepage: "https://www.ctvnews.ca/canada/",
     license: "Canadian news reporting (headline & link attribution)",
-    cadence_ms: 60 * 60_000,
+    cadence_ms: 30 * 60_000,
     allowed_hosts: ["www.ctvnews.ca", "ctvnews.ca"],
   },
   {
@@ -170,7 +170,7 @@ export const BREACH_SOURCES = [
     url: "https://mobilesyrup.com/feed/",
     homepage: "https://mobilesyrup.com/",
     license: "Canadian telecom & tech reporting (headline & link attribution)",
-    cadence_ms: 60 * 60_000,
+    cadence_ms: 30 * 60_000,
     allowed_hosts: ["mobilesyrup.com", "www.mobilesyrup.com"],
   },
   {

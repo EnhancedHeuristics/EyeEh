@@ -462,7 +462,10 @@ export async function runPollTick(
     const hasBreachDigests =
       existingDigests.has(computeR2Key("/v1/breaches.json")) &&
       existingDigests.has(computeR2Key("/breaches.xml"));
-    const needBreaches = minuteOfHour <= 9 || !hasBreachDigests;
+    const needBreaches =
+      minuteOfHour <= 9 ||
+      (minuteOfHour >= 30 && minuteOfHour <= 39) ||
+      !hasBreachDigests;
     const isNetworkWindow = !needBreaches && minuteOfHour >= 12 && !isQuarterHour;
 
     const shardServices = getShardServices(shard);
@@ -487,7 +490,7 @@ export async function runPollTick(
       0,
     );
     const iodaFallback = dueServices.some((svc) => svc.probe_type === "bgp_as_overview") ? 1 : 0;
-    const breachSubrequests = needBreaches ? (minuteOfHour === 0 ? 10 : 12) : 0;
+    const breachSubrequests = needBreaches ? (minuteOfHour % 30 === 0 ? 10 : 12) : 0;
     const networkSubrequests = isNetworkWindow ? 8 : 0;
     const { reserved: reservedSubrequests } = computeExtraSubrequestBudget({
       probeTargets,
@@ -699,13 +702,13 @@ export async function runPollTick(
       }
     }
 
-    // Scheduled Canadian & global breach / cyber advisory sync (<=3 feeds/tick at :00-:09 or cold start).
+    // Scheduled Canadian & global breach / cyber advisory sync (<=3 feeds/tick at :00-:09 & :30-:39 or cold start).
     let needBreachPublish = !hasBreachDigests;
     let breachRows = [] as Awaited<ReturnType<typeof loadRecentBreaches>>["rows"];
     let feedSyncRows: FeedSyncStateRow[] = [...syncMap.values()];
     if (needBreaches) {
       // Keep worst-case external subrequests strictly <= 40/50 via hoisted SubrequestBudget.
-      const maxBreachBatch = minuteOfHour === 0 ? 2 : 3;
+      const maxBreachBatch = minuteOfHour % 30 === 0 ? 2 : 3;
       const prevRl = syncMap.get("ransomlook_leaks");
       let enrichedRlIds: Set<string> | undefined;
       if (!prevRl || nowMs - prevRl.last_synced_at_ms >= 60 * 60_000) {
