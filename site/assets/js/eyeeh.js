@@ -5185,8 +5185,13 @@
         var activeWait = getActivePollWaitMs();
         if (state.consecutiveErrors > 0 && state.nextAllowedPollAtMs > Date.now()) {
           scheduleNextPoll(state.nextAllowedPollAtMs - Date.now());
-        } else if (ageSinceFetch >= activeWait || (staleInfo.stale && state.consecutiveErrors === 0) || (state.fallbackActive && state.consecutiveErrors === 0)) {
+        } else if (
+          ageSinceFetch >= activeWait ||
+          (ageSinceFetch >= 60 * 1000 && state.consecutiveErrors === 0 && (staleInfo.stale || state.fallbackActive))
+        ) {
           fetchSnapshot(false);
+        } else if (state.consecutiveErrors === 0 && (staleInfo.stale || state.fallbackActive)) {
+          scheduleNextPoll(Math.max(0, 60 * 1000 - ageSinceFetch));
         } else {
           scheduleNextPoll(activeWait - ageSinceFetch);
         }
@@ -5203,8 +5208,8 @@
     var data = state.networkPulseData;
     if (!data || typeof data !== "object" || !data.summary) {
       summaryEl.textContent = t(
-        "26 Canadian ISP & backbone ASNs \u00B7 .ca DNS/DNSSEC \u00B7 RIPE Atlas \u00B7 IODA \u00B7 Cloudflare Radar",
-        "26 ASN FAI et dorsales canadiens \u00B7 DNS/DNSSEC .ca \u00B7 RIPE Atlas \u00B7 IODA \u00B7 Cloudflare Radar"
+        "40 Canadian ISP & backbone ASNs \u00B7 .ca DNS/DNSSEC \u00B7 RIPE Atlas \u00B7 IODA \u00B7 Cloudflare Radar",
+        "40 ASN FAI et dorsales canadiens \u00B7 DNS/DNSSEC .ca \u00B7 RIPE Atlas \u00B7 IODA \u00B7 Cloudflare Radar"
       );
       return;
     }

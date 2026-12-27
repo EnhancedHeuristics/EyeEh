@@ -353,6 +353,9 @@ describe("Network & Breaches pure helpers plus mobile/wallboard HTML & CSS contr
     assert.equal(eyeehJs.includes("Math.max(60 * 1000, wbSec * 1000)"), true);
     assert.equal(eyeehJs.includes("createPollTimeoutSignal(10000)"), true);
     assert.equal(eyeehJs.includes("state.consecutiveErrors > 0 && state.nextAllowedPollAtMs > Date.now()"), true);
+    assert.equal(eyeehJs.includes("ageSinceFetch >= 60 * 1000 && state.consecutiveErrors === 0 && (staleInfo.stale || state.fallbackActive)"), true);
+    assert.equal(eyeehJs.includes("40 Canadian ISP & backbone ASNs"), true);
+    assert.equal(eyeehJs.includes("26 Canadian ISP & backbone ASNs"), false);
     assert.equal(eyeehJs.includes('tabindex: idx === total - 1 ? "0" : "-1"'), true);
     assert.equal(eyeehJs.includes("function buildServiceCard(svc, headingTag)"), true);
     assert.equal(eyeehJs.includes("function buildMicroTile(svc, headingTag)"), true);

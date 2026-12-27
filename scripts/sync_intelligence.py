@@ -1841,17 +1841,25 @@ def ingest_eyeeh_breaches(
     except Exception:
         incident_status = 0
 
-    if breach_status != 200 and incident_status != 200:
+    if breach_status != 200 or incident_status != 200:
         d1_fallback = _fetch_eyeeh_live_from_d1()
+        breach_ok = breach_status == 200
+        incident_ok = incident_status == 200
         if d1_fallback is not None:
             d1_breaches, d1_incidents = d1_fallback
-            breach_items = d1_breaches
-            count += _ingest_breach_items(idx, d1_breaches, synced_at)
-            count += _ingest_incident_items(idx, d1_incidents, synced_at)
-            return count, 200 if (d1_breaches or d1_incidents) else breach_status, breach_items
-        restored = _restore_prior_breach_impacts(idx, prior_entities_doc, synced_at)
-        count += restored
-        return count, breach_status, breach_items
+            if breach_status != 200:
+                breach_items = d1_breaches
+                count += _ingest_breach_items(idx, d1_breaches, synced_at)
+                breach_ok = bool(d1_breaches)
+            if incident_status != 200:
+                count += _ingest_incident_items(idx, d1_incidents, synced_at)
+                incident_ok = bool(d1_incidents)
+            if breach_status != 200 and not d1_breaches:
+                count += _restore_prior_breach_impacts(idx, prior_entities_doc, synced_at)
+            return count, 200 if (breach_ok or incident_ok) else breach_status, breach_items
+        if breach_status != 200:
+            count += _restore_prior_breach_impacts(idx, prior_entities_doc, synced_at)
+        return count, 200 if incident_ok else breach_status, breach_items
 
     return count, 200, breach_items
 

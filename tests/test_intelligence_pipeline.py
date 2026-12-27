@@ -851,6 +851,73 @@ class TestIntelligencePipeline(unittest.TestCase):
             self.assertIn('id="footer-non-affiliation"', text)
             self.assertIn("https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md", text)
 
+    def test_ingest_eyeeh_breaches_restores_prior_impacts_on_partial_403(self) -> None:
+        idx = si.EntityIndex()
+        eid = idx.upsert(
+            {
+                "entity_id": "ent_partial_111111111111",
+                "canonical_name": "Acme Canada Corp",
+                "legal_name": "Acme Canada Corp",
+                "aliases": [],
+                "entity_type": "monitored_vendor",
+                "sector_slug": "saas-digital-commerce",
+                "jurisdiction": "CA",
+                "jurisdictions": ["CA"],
+                "primary_domain": "acme.ca",
+                "asns": [],
+                "registry_source": "eyeeh_services",
+                "registry_id": "acme",
+                "standing": "active",
+                "verification_url": "https://acme.ca/",
+                "first_seen_at": "2026-01-01T00:00:00Z",
+                "updated_at": "2026-01-01T00:00:00Z",
+            }
+        )
+        prior_doc = {
+            "entities": [
+                {
+                    "entity_id": eid,
+                    "impacts": [
+                        {
+                            "impact_id": "imp_prior_breach_1",
+                            "type": "breach",
+                            "source": "hibp",
+                            "title": "Prior Acme Breach",
+                            "severity": "high",
+                            "verification": "confirmed",
+                            "occurred_at": "2026-05-01",
+                            "url": "https://haveibeenpwned.com/",
+                        }
+                    ],
+                }
+            ]
+        }
+
+        def fake_get(url: str, **_kw: object) -> tuple[int, bytes]:
+            if "breaches.json" in url:
+                return 403, b"Forbidden"
+            if "incidents.json" in url:
+                return 200, json.dumps({"incidents": []}).encode("utf-8")
+            return 404, b""
+
+        with (
+            mock.patch.object(si, "http_get_bytes", side_effect=fake_get),
+            mock.patch.object(si, "_fetch_eyeeh_live_from_d1", return_value=None),
+        ):
+            count, status, breach_items = si.ingest_eyeeh_breaches(
+                idx,
+                "https://data.eyeeh.ca/v1/breaches.json",
+                "https://data.eyeeh.ca/v1/incidents.json",
+                "2026-12-27T08:00:00Z",
+                prior_entities_doc=prior_doc,
+            )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(count, 1)
+        self.assertEqual(breach_items, [])
+        self.assertEqual(len(idx.impacts), 1)
+        self.assertEqual(next(iter(idx.impacts.values()))["title"], "Prior Acme Breach")
+
 
 if __name__ == "__main__":
     unittest.main()
