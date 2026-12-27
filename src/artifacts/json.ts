@@ -48,9 +48,14 @@ export const CACHE_CONTROL_SLOW =
   "public, max-age=300, stale-while-revalidate=900, stale-if-error=86400";
 
 const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 const HOURS_24 = 24;
 const MAX_INCIDENTS_ARTIFACT = 200;
+const MAX_VALID_DATE_MS = 8_640_000_000_000_000;
+const RANSOMWARE_DEDUP_WINDOW_MS = 7 * DAY_MS;
+const UNENRICHED_DOMAIN_MERGE_MAX_AGE_MS = 2 * 365 * DAY_MS;
 const STABLE_EMPTY_ISO = "2026-01-01T00:00:00.000Z";
+const STABLE_EMPTY_MS = Date.parse(STABLE_EMPTY_ISO);
 const STABLE_CATALOG_ISO = "2026-12-19T00:00:00.000Z";
 
 export interface PublicIncident {
@@ -172,18 +177,33 @@ function computeUptimePct(
   return Math.round((healthy / checksTotal) * 10_000) / 100;
 }
 
-function toIsoOrNull(epochMs: number): string | null {
-  if (!Number.isFinite(epochMs) || epochMs <= 0) {
-    return null;
-  }
-  return new Date(epochMs).toISOString();
+export function isPlausibleEpochMs(epochMs: number): boolean {
+  return Number.isFinite(epochMs) && epochMs > 0 && epochMs <= MAX_VALID_DATE_MS;
 }
 
-function toIsoStrict(epochMs: number, fallbackIso = STABLE_EMPTY_ISO): string {
-  if (!Number.isFinite(epochMs) || epochMs <= 0 || epochMs > 8_640_000_000_000_000) {
+export function toIsoOrNull(epochMs: number): string | null {
+  if (!isPlausibleEpochMs(epochMs)) {
+    return null;
+  }
+  return new Date(Math.trunc(epochMs)).toISOString();
+}
+
+export function toIsoStrict(epochMs: number, fallbackIso = STABLE_EMPTY_ISO): string {
+  if (!isPlausibleEpochMs(epochMs)) {
     return fallbackIso;
   }
-  return new Date(epochMs).toISOString();
+  return new Date(Math.trunc(epochMs)).toISOString();
+}
+
+function safeSortMs(epochMs: number): number {
+  return Number.isFinite(epochMs) ? Math.trunc(epochMs) : -1;
+}
+
+function compareIdsAsc(a: string, b: string): number {
+  if (a === b) return 0;
+  const cmp = a.localeCompare(b);
+  if (cmp !== 0) return cmp;
+  return a < b ? -1 : 1;
 }
 
 function parseAiAnalysis(raw: string | null | undefined): AiOutageAnalysis | null {
@@ -273,9 +293,10 @@ function buildBars24h(
   for (let i = HOURS_24 - 1; i >= 0; i -= 1) {
     const bucketMs = endBucketMs - i * HOUR_MS;
     const row = byHour?.get(bucketMs);
+    const hourIso = toIsoStrict(bucketMs);
     if (isLinkOnly) {
       bars.push({
-        hour: new Date(bucketMs).toISOString(),
+        hour: hourIso,
         status: "link_only",
         checks_total: 0,
         checks_operational: 0,
@@ -292,7 +313,7 @@ function buildBars24h(
     }
     if (!row || row.checks_total <= 0) {
       bars.push({
-        hour: new Date(bucketMs).toISOString(),
+        hour: hourIso,
         status: "no_data",
         checks_total: 0,
         checks_operational: 0,
@@ -319,7 +340,7 @@ function buildBars24h(
           ? Math.round(row.latency_sum_ms / row.latency_count)
           : null;
     bars.push({
-      hour: new Date(bucketMs).toISOString(),
+      hour: hourIso,
       status: row.worst_status,
       checks_total: row.checks_total,
       checks_operational: row.checks_operational,
@@ -379,8 +400,11 @@ export function buildStatusJson(input: StatusJsonInput): Record<string, unknown>
   const serviceMap = new Map<string, ServiceConfig>(
     catalog.services.map((svc) => [svc.slug, svc]),
   );
+  const safeGeneratedMs = isPlausibleEpochMs(generatedAtMs)
+    ? Math.trunc(generatedAtMs)
+    : STABLE_EMPTY_MS;
   const hourlyIndex = indexHourlyBySlug(hourly24h);
-  const endBucketMs = toHourBucketMs(generatedAtMs);
+  const endBucketMs = toHourBucketMs(safeGeneratedMs);
 
   const activeBySlug = new Map<string, PublicIncident[]>();
   const activeAdvisoriesBySlug = new Map<string, AdvisorySignalItem[]>();
@@ -430,7 +454,7 @@ export function buildStatusJson(input: StatusJsonInput): Record<string, unknown>
   );
 
   const accuracySnap = buildAccuracySnapshot({
-    nowMs: generatedAtMs,
+    nowMs: safeGeneratedMs,
     services: catalog.services.map((svc) => ({
       slug: svc.slug,
       display_name: svc.display_name,
@@ -537,7 +561,7 @@ export function buildStatusJson(input: StatusJsonInput): Record<string, unknown>
   return {
     schema_version: 4,
     accuracy_model: accuracySnap.accuracy_model,
-    generated_at: new Date(generatedAtMs).toISOString(),
+    generated_at: toIsoStrict(generatedAtMs),
     global_status: globalStatus,
     ca_impacted_count: caImpactedSlugs.size,
     summary,
@@ -550,8 +574,11 @@ export function buildStatusJson(input: StatusJsonInput): Record<string, unknown>
 /** Builds rolling 24-hour per-service hourly rollup snapshot (/v1/history-24h.json). */
 export function buildHistory24hJson(input: History24hJsonInput): Record<string, unknown> {
   const { catalog, hourly24h, generatedAtMs } = input;
+  const safeGeneratedMs = isPlausibleEpochMs(generatedAtMs)
+    ? Math.trunc(generatedAtMs)
+    : STABLE_EMPTY_MS;
   const hourlyIndex = indexHourlyBySlug(hourly24h);
-  const endBucketMs = toHourBucketMs(generatedAtMs);
+  const endBucketMs = toHourBucketMs(safeGeneratedMs);
   const services: Record<string, { uptime_24h_pct: number | null; bars_24h: HourlyBar[] }> = {};
 
   for (const svc of catalog.services) {
@@ -569,7 +596,7 @@ export function buildHistory24hJson(input: History24hJsonInput): Record<string, 
 
   return {
     schema_version: 4,
-    generated_at: new Date(generatedAtMs).toISOString(),
+    generated_at: toIsoStrict(generatedAtMs),
     window_hours: HOURS_24,
     services,
   };
@@ -655,7 +682,7 @@ export function buildHistory90dJson(input: History90dJsonInput): Record<string, 
 
   return {
     schema_version: 4,
-    generated_at: new Date(generatedAtMs).toISOString(),
+    generated_at: toIsoStrict(generatedAtMs),
     window_days: 90,
     services,
   };
@@ -674,22 +701,27 @@ export function buildIncidentsJson(input: IncidentsJsonInput): Record<string, un
 
   const sorted = [...incidents]
     .sort((a, b) => {
-      if (b.updated_at_ms !== a.updated_at_ms) {
-        return b.updated_at_ms - a.updated_at_ms;
+      const ta = safeSortMs(a.updated_at_ms);
+      const tb = safeSortMs(b.updated_at_ms);
+      if (tb !== ta) {
+        return tb - ta;
       }
-      return a.incident_id.localeCompare(b.incident_id);
+      return compareIdsAsc(a.incident_id, b.incident_id);
     })
     .slice(0, MAX_INCIDENTS_ARTIFACT);
 
   const maxUpdatedMs = sorted.reduce(
-    (max, inc) => (inc.updated_at_ms > max ? inc.updated_at_ms : max),
+    (max, inc) =>
+      isPlausibleEpochMs(inc.updated_at_ms) && inc.updated_at_ms > max
+        ? inc.updated_at_ms
+        : max,
     0,
   );
   const generatedAt =
     generatedAtMs !== undefined
-      ? new Date(generatedAtMs).toISOString()
+      ? toIsoStrict(generatedAtMs)
       : maxUpdatedMs > 0
-        ? new Date(maxUpdatedMs).toISOString()
+        ? toIsoStrict(maxUpdatedMs)
         : STABLE_EMPTY_ISO;
 
   return {
@@ -708,19 +740,60 @@ const BREACH_DEDUP_PRIORITY: Readonly<Record<string, number>> = {
   ransomware_live: 1,
 };
 
+const CORP_SUFFIX_RE =
+  /\s+(?:inc|ltd|ltee|corp|corporation|llc|llp|sencrl|senc|enr|enrg|group|co|company)$/i;
+
 function normalizeEntityKey(raw: string): string {
-  return raw
+  let cleaned = raw
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/\([^)]*\)/g, " ")
+    // Collapse dotted legal initialisms ("s.e.n.c.", "s.e.n.c.r.l.", "l.l.c.") into contiguous tokens before punctuation stripping.
+    .replace(/\b(?:[a-z]\.){2,}[a-z]?\.?/g, (m) => m.replace(/\./g, ""))
     .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .replace(/\s+(inc|ltd|corp|corporation|llc|llp|group|co|company)$/i, "")
-    .replace(/\s+/g, "");
+    .trim();
+  while (CORP_SUFFIX_RE.test(cleaned)) {
+    const next = cleaned.replace(CORP_SUFFIX_RE, "").trim();
+    if (!next) break;
+    cleaned = next;
+  }
+  return cleaned.replace(/\s+/g, "");
 }
 
 function normalizeDomainKey(raw: string | null | undefined): string {
   if (!raw) return "";
   return raw.trim().toLowerCase().replace(/^www\./, "").replace(/\/.*$/, "");
+}
+
+function resolveBreachDayMs(b: BreachRow): number | null {
+  if (typeof b.breach_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.breach_date)) {
+    const parsed = Date.parse(`${b.breach_date}T00:00:00.000Z`);
+    if (isPlausibleEpochMs(parsed)) {
+      return parsed;
+    }
+  }
+  if (isPlausibleEpochMs(b.reported_at_ms)) {
+    const isoDay = toIsoStrict(b.reported_at_ms).slice(0, 10);
+    const parsed = Date.parse(`${isoDay}T00:00:00.000Z`);
+    if (isPlausibleEpochMs(parsed)) {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+function resolveBreachEventTimeMs(b: BreachRow): number | null {
+  if (typeof b.breach_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.breach_date)) {
+    const parsed = Date.parse(`${b.breach_date}T00:00:00.000Z`);
+    if (isPlausibleEpochMs(parsed)) {
+      return parsed;
+    }
+  }
+  const rep = isPlausibleEpochMs(b.reported_at_ms) ? Math.trunc(b.reported_at_ms) : 0;
+  const upd = isPlausibleEpochMs(b.updated_at_ms) ? Math.trunc(b.updated_at_ms) : 0;
+  const best = Math.max(rep, upd);
+  return best > 0 ? best : null;
 }
 
 export interface DeduplicatedBreach {
@@ -739,16 +812,32 @@ export function deduplicateBreaches(breaches: readonly BreachRow[]): Deduplicate
   }
   const mergedList: MergedBreach[] = [];
   const keyToMerged = new Map<string, MergedBreach>();
-  const domainOnlyToMerged = new Map<string, MergedBreach>();
+  const domainCandidates = new Map<string, MergedBreach[]>();
+  const ransomClaimsByEntity = new Map<
+    string,
+    Array<{ merged: MergedBreach; dayMs: number | null }>
+  >();
 
   const isBreachOrLeakSource = (s: string): boolean =>
     s === "hibp" || s === "xposedornot" || s === "ransomlook_leaks";
+
+  const mergeIntoExisting = (existing: MergedBreach, incoming: BreachRow): void => {
+    if (existing.row.source !== incoming.source) {
+      existing.corroboratedBy.add(incoming.source);
+    }
+    if (!existing.row.ai_summary && incoming.ai_summary) {
+      existing.row = { ...existing.row, ai_summary: incoming.ai_summary };
+    }
+  };
 
   const sortOrder = [...breaches].sort((a, b) => {
     const pa = BREACH_DEDUP_PRIORITY[a.source] ?? 0;
     const pb = BREACH_DEDUP_PRIORITY[b.source] ?? 0;
     if (pb !== pa) return pb - pa;
-    return b.reported_at_ms - a.reported_at_ms;
+    const ta = safeSortMs(a.reported_at_ms);
+    const tb = safeSortMs(b.reported_at_ms);
+    if (tb !== ta) return tb - ta;
+    return compareIdsAsc(a.breach_id, b.breach_id);
   });
 
   for (const b of sortOrder) {
@@ -759,20 +848,60 @@ export function deduplicateBreaches(breaches: readonly BreachRow[]): Deduplicate
 
     if (b.verification === "ransomware_claim") {
       const entityKey = normalizeEntityKey(b.entity_name);
+      const claimDayMs = resolveBreachDayMs(b);
       if (entityKey) {
-        dedupKey = `rc:${entityKey}:${dateStr.slice(0, 7)}`;
+        const candidates = ransomClaimsByEntity.get(entityKey);
+        if (candidates) {
+          let bestMatch: MergedBreach | null = null;
+          let bestDiff = Number.POSITIVE_INFINITY;
+          for (const cand of candidates) {
+            if (claimDayMs !== null && cand.dayMs !== null) {
+              const diff = Math.abs(claimDayMs - cand.dayMs);
+              if (diff <= RANSOMWARE_DEDUP_WINDOW_MS && diff < bestDiff) {
+                bestDiff = diff;
+                bestMatch = cand.merged;
+              }
+            } else if (claimDayMs === null && cand.dayMs === null) {
+              bestMatch = cand.merged;
+              break;
+            }
+          }
+          if (bestMatch) {
+            mergeIntoExisting(bestMatch, b);
+            continue;
+          }
+        }
+        const entry: MergedBreach = { row: b, corroboratedBy: new Set<string>() };
+        mergedList.push(entry);
+        const list = candidates ?? [];
+        list.push({ merged: entry, dayMs: claimDayMs });
+        if (!candidates) {
+          ransomClaimsByEntity.set(entityKey, list);
+        }
+        continue;
       }
     } else if (isBreachOrLeakSource(b.source) && domKey) {
       if (b.source === "ransomlook_leaks" && b.breach_date === null) {
-        const existingByDomain = domainOnlyToMerged.get(domKey);
-        if (existingByDomain) {
-          if (existingByDomain.row.source !== b.source) {
-            existingByDomain.corroboratedBy.add(b.source);
+        const leakRefMs = resolveBreachEventTimeMs(b);
+        const sameDomainList = domainCandidates.get(domKey);
+        if (sameDomainList) {
+          let recentDomainMatch: MergedBreach | null = null;
+          for (const cand of sameDomainList) {
+            const candTimeMs = resolveBreachEventTimeMs(cand.row);
+            if (
+              leakRefMs !== null &&
+              candTimeMs !== null &&
+              Math.abs(leakRefMs - candTimeMs) > UNENRICHED_DOMAIN_MERGE_MAX_AGE_MS
+            ) {
+              continue;
+            }
+            recentDomainMatch = cand;
+            break;
           }
-          if (!existingByDomain.row.ai_summary && b.ai_summary) {
-            existingByDomain.row = { ...existingByDomain.row, ai_summary: b.ai_summary };
+          if (recentDomainMatch) {
+            mergeIntoExisting(recentDomainMatch, b);
+            continue;
           }
-          continue;
         }
       } else {
         dedupKey = `bd:${domKey}:${dateStr.slice(0, 4)}`;
@@ -780,13 +909,7 @@ export function deduplicateBreaches(breaches: readonly BreachRow[]): Deduplicate
     }
 
     if (dedupKey && keyToMerged.has(dedupKey)) {
-      const existing = keyToMerged.get(dedupKey)!;
-      if (existing.row.source !== b.source) {
-        existing.corroboratedBy.add(b.source);
-      }
-      if (!existing.row.ai_summary && b.ai_summary) {
-        existing.row = { ...existing.row, ai_summary: b.ai_summary };
-      }
+      mergeIntoExisting(keyToMerged.get(dedupKey)!, b);
       continue;
     }
 
@@ -795,12 +918,22 @@ export function deduplicateBreaches(breaches: readonly BreachRow[]): Deduplicate
     if (dedupKey) {
       keyToMerged.set(dedupKey, entry);
     }
-    if (isBreachOrLeakSource(b.source) && domKey && !domainOnlyToMerged.has(domKey)) {
-      domainOnlyToMerged.set(domKey, entry);
+    if (isBreachOrLeakSource(b.source) && domKey) {
+      const list = domainCandidates.get(domKey);
+      if (list) {
+        list.push(entry);
+      } else {
+        domainCandidates.set(domKey, [entry]);
+      }
     }
   }
 
-  mergedList.sort((a, b) => b.row.reported_at_ms - a.row.reported_at_ms);
+  mergedList.sort((a, b) => {
+    const ta = safeSortMs(a.row.reported_at_ms);
+    const tb = safeSortMs(b.row.reported_at_ms);
+    if (tb !== ta) return tb - ta;
+    return compareIdsAsc(a.row.breach_id, b.row.breach_id);
+  });
   return mergedList.map((entry) => ({
     row: entry.row,
     corroboratedBy: [...entry.corroboratedBy].sort(),
@@ -819,13 +952,18 @@ const BREACH_SOURCE_KEYS: ReadonlySet<string> = new Set<string>(
 export function buildBreachesJson(input: BreachesJsonInput): Record<string, unknown> {
   const { breaches, generatedAtMs, feedSyncStates } = input;
   const maxReportedMs = breaches.reduce(
-    (max, b) => (b.reported_at_ms > max ? b.reported_at_ms : max),
+    (max, b) =>
+      isPlausibleEpochMs(b.reported_at_ms) && b.reported_at_ms > max
+        ? b.reported_at_ms
+        : max,
     0,
   );
   // Consider breach-feed sync times only (ignore adv:* / net_*) so quiet hours stay fresh without spurious R2 PUTs.
   const maxSyncMs = (feedSyncStates ?? []).reduce((max, s) => {
     if (!BREACH_SOURCE_KEYS.has(s.feed_key)) return max;
-    return s.last_synced_at_ms > max ? s.last_synced_at_ms : max;
+    return isPlausibleEpochMs(s.last_synced_at_ms) && s.last_synced_at_ms > max
+      ? s.last_synced_at_ms
+      : max;
   }, 0);
   const maxUpdatedMs = Math.max(maxReportedMs, maxSyncMs);
   const generatedAt =
@@ -932,7 +1070,7 @@ export function buildCatalogJson(input: CatalogJsonInput): Record<string, unknow
     schema_version: catalog.schema_version,
     generated_at:
       generatedAtMs !== undefined
-        ? new Date(generatedAtMs).toISOString()
+        ? toIsoStrict(generatedAtMs, STABLE_CATALOG_ISO)
         : STABLE_CATALOG_ISO,
     published_artifacts: [...catalog.published_artifacts],
     link_only_policy: catalog.link_only_policy,
@@ -985,16 +1123,21 @@ export function buildNetworkCaJson(input: NetworkCaJsonInput): Record<string, un
   const metaByKey = new Map<string, NetworkMetaRow>(meta.map((r) => [r.meta_key, r]));
 
   let maxTs = 0;
-  for (const r of isps) if (r.updated_at_ms > maxTs) maxTs = r.updated_at_ms;
-  for (const d of dns) if (d.checked_at_ms > maxTs) maxTs = d.checked_at_ms;
-  for (const e of events) if (e.updated_at_ms > maxTs) maxTs = e.updated_at_ms;
-  for (const m of meta) if (m.updated_at_ms > maxTs) maxTs = m.updated_at_ms;
+  const considerTs = (ts: number | null | undefined): void => {
+    if (typeof ts === "number" && isPlausibleEpochMs(ts) && ts > maxTs) {
+      maxTs = ts;
+    }
+  };
+  for (const r of isps) considerTs(r.updated_at_ms);
+  for (const d of dns) considerTs(d.checked_at_ms);
+  for (const e of events) considerTs(e.updated_at_ms);
+  for (const m of meta) considerTs(m.updated_at_ms);
 
   const generatedAt =
     generatedAtMs !== undefined
-      ? new Date(generatedAtMs).toISOString()
+      ? toIsoStrict(generatedAtMs)
       : maxTs > 0
-        ? new Date(maxTs).toISOString()
+        ? toIsoStrict(maxTs)
         : STABLE_EMPTY_ISO;
 
   const networksOut = CANADIAN_NETWORKS.map((entry) => {
@@ -1063,11 +1206,12 @@ export function buildNetworkCaJson(input: NetworkCaJsonInput): Record<string, un
   });
 
   const eventsOut = [...events]
-    .sort((a, b) =>
-      b.started_at_ms !== a.started_at_ms
-        ? b.started_at_ms - a.started_at_ms
-        : a.event_id.localeCompare(b.event_id),
-    )
+    .sort((a, b) => {
+      const ta = safeSortMs(a.started_at_ms);
+      const tb = safeSortMs(b.started_at_ms);
+      if (tb !== ta) return tb - ta;
+      return compareIdsAsc(a.event_id, b.event_id);
+    })
     .slice(0, 50)
     .map((e) => ({
       event_id: e.event_id,

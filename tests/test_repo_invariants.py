@@ -841,6 +841,109 @@ class TestRepoInvariants(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_d1_migration_0012_drops_duplicate_ai_triggers(self) -> None:
+        import sqlite3
+
+        conn = sqlite3.connect(":memory:")
+        try:
+            d1_dir = REPO_ROOT / "migrations" / "d1"
+            for mig in sorted(d1_dir.glob("*.sql")):
+                conn.executescript(mig.read_text(encoding="utf-8"))
+            # Verify 0012 is idempotent on re-execution.
+            conn.executescript(
+                (d1_dir / "0012_drop_duplicate_ai_triggers.sql").read_text(
+                    encoding="utf-8"
+                )
+            )
+            triggers = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type = 'trigger' AND tbl_name = 'quota_ledger'"
+                ).fetchall()
+            }
+            self.assertNotIn("trg_quota_ledger_ai_cap_insert", triggers)
+            self.assertNotIn("trg_quota_ledger_ai_cap_update", triggers)
+            self.assertIn("trg_quota_ledger_ai_calls_insert", triggers)
+            self.assertIn("trg_quota_ledger_ai_calls_update", triggers)
+
+            conn.execute(
+                "INSERT INTO quota_ledger (utc_day, d1_reads, d1_writes, r2_class_a, cron_runs, updated_at_ms, ai_calls) "
+                "VALUES ('2026-12-25', 0, 0, 0, 0, 0, 25)"
+            )
+            for bad_val in (26, -1):
+                with self.subTest(op="update", ai_calls=bad_val):
+                    with self.assertRaises(sqlite3.IntegrityError) as ctx:
+                        conn.execute(
+                            "UPDATE quota_ledger SET ai_calls = ? WHERE utc_day = '2026-12-25'",
+                            (bad_val,),
+                        )
+                    self.assertIn(
+                        "quota_ledger.ai_calls must be between 0 and 25",
+                        str(ctx.exception),
+                    )
+                with self.subTest(op="insert", ai_calls=bad_val):
+                    with self.assertRaises(sqlite3.IntegrityError) as ctx:
+                        conn.execute(
+                            "INSERT INTO quota_ledger (utc_day, d1_reads, d1_writes, r2_class_a, cron_runs, updated_at_ms, ai_calls) "
+                            "VALUES (?, 0, 0, 0, 0, 0, ?)",
+                            (f"2026-12-{26 if bad_val == 26 else 27}", bad_val),
+                        )
+                    self.assertIn(
+                        "quota_ledger.ai_calls must be between 0 and 25",
+                        str(ctx.exception),
+                    )
+        finally:
+            conn.close()
+
+    def test_entities_migrations_and_identifiers_index(self) -> None:
+        import sqlite3
+
+        conn = sqlite3.connect(":memory:")
+        try:
+            conn.execute("PRAGMA foreign_keys = ON")
+            entities_dir = REPO_ROOT / "migrations" / "entities"
+            for mig in sorted(entities_dir.glob("*.sql")):
+                conn.executescript(mig.read_text(encoding="utf-8"))
+            # Verify 0002 is idempotent on re-execution.
+            conn.executescript(
+                (entities_dir / "0002_entity_identifiers_index.sql").read_text(
+                    encoding="utf-8"
+                )
+            )
+            indexes = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type = 'index' AND tbl_name = 'entity_identifiers'"
+                ).fetchall()
+            }
+            self.assertIn("idx_entity_identifiers_entity", indexes)
+            indexed_cols = [
+                row[2]
+                for row in conn.execute(
+                    "PRAGMA index_info('idx_entity_identifiers_entity')"
+                ).fetchall()
+            ]
+            self.assertEqual(indexed_cols, ["entity_id"])
+
+            conn.execute(
+                "INSERT INTO entities (entity_id, canonical_name, entity_type, sector_slug, jurisdiction, "
+                "registry_source, first_seen_at, updated_at) "
+                "VALUES ('ent-1', 'Example Corp', 'corporation', 'telecom', 'CA', 'test', '2026-12-27T00:00:00Z', '2026-12-27T00:00:00Z')"
+            )
+            conn.execute(
+                "INSERT INTO entity_identifiers (entity_id, id_type, id_value) "
+                "VALUES ('ent-1', 'domain', 'example.ca')"
+            )
+            conn.execute("DELETE FROM entities WHERE entity_id = 'ent-1'")
+            remaining = conn.execute(
+                "SELECT COUNT(*) FROM entity_identifiers WHERE entity_id = 'ent-1'"
+            ).fetchone()[0]
+            self.assertEqual(remaining, 0)
+        finally:
+            conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

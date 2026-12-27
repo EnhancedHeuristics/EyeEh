@@ -11,11 +11,15 @@ import type { CanonicalStatus, ServiceConfig } from "../types.ts";
 const LABEL_BG = "#1e293b";
 const LABEL_FG = "#f8fafc";
 const HEIGHT = 20;
+const XML10_DISALLOWED_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+
+function escapeXml10(text: string): string {
+  return escapeXml(text.replace(XML10_DISALLOWED_RE, ""));
+}
 
 function estimateTextWidth(text: string): number {
   let width = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
+  for (const ch of text) {
     if (ch === "i" || ch === "l" || ch === "I" || ch === " " || ch === "." || ch === "-") {
       width += 3.8;
     } else if (ch === "m" || ch === "w" || ch === "M" || ch === "W") {
@@ -35,8 +39,12 @@ function estimateTextWidth(text: string): number {
  */
 export function buildBadgeSvg(service: ServiceConfig, status: CanonicalStatus): string {
   const safeStatus: CanonicalStatus =
-    service.adapter === "official_link_only" ? "link_only" : status;
-  const leftText = service.display_name;
+    service.adapter === "official_link_only"
+      ? "link_only"
+      : Object.prototype.hasOwnProperty.call(STATUS_LABELS, status)
+        ? status
+        : "unknown";
+  const leftText = service.display_name.replace(XML10_DISALLOWED_RE, "");
   const rightText = STATUS_LABELS[safeStatus];
   const rightColors = STATUS_COLORS[safeStatus];
 
@@ -48,9 +56,9 @@ export function buildBadgeSvg(service: ServiceConfig, status: CanonicalStatus): 
   const rightCenterX = (leftWidth + rightWidth / 2).toFixed(1);
   const accessibleText = `${leftText}: ${rightText}`;
 
-  const escapedLeft = escapeXml(leftText);
-  const escapedRight = escapeXml(rightText);
-  const escapedAria = escapeXml(accessibleText);
+  const escapedLeft = escapeXml10(leftText);
+  const escapedRight = escapeXml10(rightText);
+  const escapedAria = escapeXml10(accessibleText);
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth}" height="${HEIGHT}" role="img" aria-label="${escapedAria}" viewBox="0 0 ${totalWidth} ${HEIGHT}">`,

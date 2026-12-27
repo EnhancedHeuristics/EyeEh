@@ -4,7 +4,7 @@
  * HTTPS-only links, RFC 822 UTC dates, and deterministic RFC 4151 tag GUIDs.
  */
 
-import { deduplicateBreaches } from "./json.ts";
+import { deduplicateBreaches, isPlausibleEpochMs, toIsoStrict } from "./json.ts";
 import {
   MAX_SUMMARY_LEN,
   MAX_TITLE_LEN,
@@ -26,6 +26,15 @@ const MAX_RSS_ITEMS = 50;
 const DEFAULT_DATA_ORIGIN = "https://data.eyeeh.ca";
 const DEFAULT_SITE_ORIGIN = "https://eyeeh.ca";
 const STABLE_EMPTY_MS = Date.parse("2026-01-01T00:00:00.000Z");
+const XML10_DISALLOWED_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+
+function escapeXml10(text: string): string {
+  return escapeXml(text.replace(XML10_DISALLOWED_RE, ""));
+}
+
+function safeSortMs(epochMs: number): number {
+  return Number.isFinite(epochMs) ? Math.trunc(epochMs) : -1;
+}
 
 export interface RssItemSpec {
   guid: string;
@@ -45,11 +54,7 @@ function trimTrailingSlashes(value: string): string {
 }
 
 function toRfc822Utc(epochMs: number): string {
-  const safe =
-    Number.isFinite(epochMs) && epochMs > 0 && epochMs <= 8_640_000_000_000_000
-      ? Math.trunc(epochMs)
-      : STABLE_EMPTY_MS;
-  return new Date(safe).toUTCString();
+  return new Date(toIsoStrict(epochMs)).toUTCString();
 }
 
 function renderRssChannel(opts: {
@@ -66,23 +71,23 @@ function renderRssChannel(opts: {
     '<?xml version="1.0" encoding="utf-8"?>',
     '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
     "  <channel>",
-    `    <title>${escapeXml(opts.title)}</title>`,
-    `    <link>${escapeXml(opts.link)}</link>`,
-    `    <description>${escapeXml(opts.description)}</description>`,
-    `    <language>${escapeXml(opts.language ?? "en-ca")}</language>`,
+    `    <title>${escapeXml10(opts.title)}</title>`,
+    `    <link>${escapeXml10(opts.link)}</link>`,
+    `    <description>${escapeXml10(opts.description)}</description>`,
+    `    <language>${escapeXml10(opts.language ?? "en-ca")}</language>`,
     `    <ttl>${Math.max(1, Math.trunc(opts.ttlMinutes))}</ttl>`,
-    `    <lastBuildDate>${escapeXml(toRfc822Utc(opts.lastBuildMs))}</lastBuildDate>`,
-    `    <atom:link href="${escapeXml(opts.selfUrl)}" rel="self" type="application/rss+xml"/>`,
+    `    <lastBuildDate>${escapeXml10(toRfc822Utc(opts.lastBuildMs))}</lastBuildDate>`,
+    `    <atom:link href="${escapeXml10(opts.selfUrl)}" rel="self" type="application/rss+xml"/>`,
   ];
 
   for (const item of opts.items.slice(0, MAX_RSS_ITEMS)) {
     lines.push("    <item>");
-    lines.push(`      <title>${escapeXml(stripHtmlAndControl(item.title, MAX_TITLE_LEN))}</title>`);
-    lines.push(`      <link>${escapeXml(item.link)}</link>`);
-    lines.push(`      <guid isPermaLink="false">${escapeXml(item.guid)}</guid>`);
-    lines.push(`      <pubDate>${escapeXml(toRfc822Utc(item.pubDateMs))}</pubDate>`);
-    lines.push(`      <category>${escapeXml(stripHtmlAndControl(item.category, 64))}</category>`);
-    lines.push(`      <description>${escapeXml(stripHtmlAndControl(item.description, MAX_SUMMARY_LEN))}</description>`);
+    lines.push(`      <title>${escapeXml10(stripHtmlAndControl(item.title, MAX_TITLE_LEN))}</title>`);
+    lines.push(`      <link>${escapeXml10(item.link)}</link>`);
+    lines.push(`      <guid isPermaLink="false">${escapeXml10(item.guid)}</guid>`);
+    lines.push(`      <pubDate>${escapeXml10(toRfc822Utc(item.pubDateMs))}</pubDate>`);
+    lines.push(`      <category>${escapeXml10(stripHtmlAndControl(item.category, 64))}</category>`);
+    lines.push(`      <description>${escapeXml10(stripHtmlAndControl(item.description, MAX_SUMMARY_LEN))}</description>`);
     lines.push("    </item>");
   }
 
@@ -106,14 +111,17 @@ export function buildStatusRssXml(input: {
   );
 
   const sorted = [...input.incidents]
-    .sort((a, b) =>
-      b.updated_at_ms !== a.updated_at_ms
-        ? b.updated_at_ms - a.updated_at_ms
-        : a.incident_id.localeCompare(b.incident_id),
-    )
+    .sort((a, b) => {
+      const ta = safeSortMs(a.updated_at_ms);
+      const tb = safeSortMs(b.updated_at_ms);
+      return tb !== ta ? tb - ta : a.incident_id.localeCompare(b.incident_id);
+    })
     .slice(0, MAX_RSS_ITEMS);
 
-  const maxUpdated = sorted.reduce((max, i) => (i.updated_at_ms > max ? i.updated_at_ms : max), 0);
+  const maxUpdated = sorted.reduce(
+    (max, i) => (isPlausibleEpochMs(i.updated_at_ms) && i.updated_at_ms > max ? i.updated_at_ms : max),
+    0,
+  );
   const lastBuildMs = input.generatedAtMs ?? (maxUpdated > 0 ? maxUpdated : STABLE_EMPTY_MS);
 
   const items: RssItemSpec[] = sorted.map((inc) => {
@@ -156,14 +164,17 @@ export function buildBreachesRssXml(input: {
 
   const sorted = deduplicateBreaches(input.breaches)
     .map((entry) => entry.row)
-    .sort((a, b) =>
-      b.reported_at_ms !== a.reported_at_ms
-        ? b.reported_at_ms - a.reported_at_ms
-        : a.breach_id.localeCompare(b.breach_id),
-    )
+    .sort((a, b) => {
+      const ta = safeSortMs(a.reported_at_ms);
+      const tb = safeSortMs(b.reported_at_ms);
+      return tb !== ta ? tb - ta : a.breach_id.localeCompare(b.breach_id);
+    })
     .slice(0, MAX_RSS_ITEMS);
 
-  const maxReported = sorted.reduce((max, b) => (b.reported_at_ms > max ? b.reported_at_ms : max), 0);
+  const maxReported = sorted.reduce(
+    (max, b) => (isPlausibleEpochMs(b.reported_at_ms) && b.reported_at_ms > max ? b.reported_at_ms : max),
+    0,
+  );
   const lastBuildMs = input.generatedAtMs ?? (maxReported > 0 ? maxReported : STABLE_EMPTY_MS);
 
   const items: RssItemSpec[] = sorted.map((b) => {
@@ -206,17 +217,19 @@ export function buildNetworkRssXml(input: {
   const siteOrigin = trimTrailingSlashes(input.siteOrigin ?? DEFAULT_SITE_ORIGIN);
 
   const sorted = [...input.events]
-    .sort((a, b) =>
-      b.started_at_ms !== a.started_at_ms
-        ? b.started_at_ms - a.started_at_ms
-        : a.event_id.localeCompare(b.event_id),
-    )
+    .sort((a, b) => {
+      const ta = safeSortMs(a.started_at_ms);
+      const tb = safeSortMs(b.started_at_ms);
+      return tb !== ta ? tb - ta : a.event_id.localeCompare(b.event_id);
+    })
     .slice(0, MAX_RSS_ITEMS);
 
-  const maxTs = sorted.reduce(
-    (max, e) => (Math.max(e.started_at_ms, e.updated_at_ms) > max ? Math.max(e.started_at_ms, e.updated_at_ms) : max),
-    0,
-  );
+  const maxTs = sorted.reduce((max, e) => {
+    const startOk = isPlausibleEpochMs(e.started_at_ms) ? e.started_at_ms : 0;
+    const updOk = isPlausibleEpochMs(e.updated_at_ms) ? e.updated_at_ms : 0;
+    const best = Math.max(startOk, updOk);
+    return best > max ? best : max;
+  }, 0);
   const lastBuildMs = input.generatedAtMs ?? (maxTs > 0 ? maxTs : STABLE_EMPTY_MS);
 
   const items: RssItemSpec[] = sorted.map((e) => {

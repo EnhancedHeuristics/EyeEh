@@ -5,10 +5,20 @@ import { buildAtomFeedXml } from "../../src/artifacts/atom.ts";
 import {
   CACHE_CONTROL_FAST,
   CACHE_CONTROL_SLOW,
+  buildBreachesJson,
   buildCatalogJson,
+  buildHistory24hJson,
+  buildHistory90dJson,
   buildIncidentsJson,
+  buildNetworkCaJson,
   buildStatusJson,
+  deduplicateBreaches,
 } from "../../src/artifacts/json.ts";
+import {
+  buildBreachesRssXml,
+  buildNetworkRssXml,
+  buildStatusRssXml,
+} from "../../src/artifacts/rss.ts";
 import { buildBadgeSvg } from "../../src/artifacts/svg.ts";
 import { CATALOG, SERVICES, SERVICES_BY_SLUG, STATUS_COLORS, STATUS_LABELS } from "../../src/catalog.ts";
 import {
@@ -2320,5 +2330,352 @@ describe("route-less Worker fetch() and 3-shard runPollTick() (E2, E4, E5, E10)"
     assert.equal(netPayload.summary.vendor_dns_dnssec, 4);
     assert.ok(Array.isArray(netPayload.vendor_dns));
     assert.equal(netPayload.vendor_dns.length, 4);
+  });
+});
+
+describe("Cycle 4 artifact determinism, deduplication & timestamp/XML safety (E4, E5, E7)", () => {
+  const baseTimeMs = Date.parse("2026-12-20T12:00:00.000Z");
+
+  function makeBreach(overrides: Partial<BreachRow> & Pick<BreachRow, "breach_id" | "source" | "entity_name">): BreachRow {
+    return {
+      breach_id: overrides.breach_id,
+      source: overrides.source,
+      entity_name: overrides.entity_name,
+      domain: overrides.domain ?? null,
+      title: overrides.title ?? `${overrides.entity_name} incident`,
+      summary: overrides.summary ?? "Plain summary",
+      breach_date: overrides.breach_date === undefined ? "2026-12-01" : overrides.breach_date,
+      reported_at_ms: overrides.reported_at_ms ?? baseTimeMs,
+      pwn_count: overrides.pwn_count ?? null,
+      data_classes_json: overrides.data_classes_json ?? "[]",
+      sector: overrides.sector ?? "Canadian Entity Breach",
+      severity: overrides.severity ?? "high",
+      verification: overrides.verification ?? "confirmed_breach",
+      is_canadian: overrides.is_canadian ?? 1,
+      reference_url: overrides.reference_url ?? "https://eyeeh.ca/breaches/",
+      attribution: overrides.attribution ?? "EyeEh Test",
+      ai_summary: overrides.ai_summary ?? null,
+      updated_at_ms: overrides.updated_at_ms ?? baseTimeMs,
+    };
+  }
+
+  it("tie-breaks equal-timestamp breaches deterministically by breach_id across input permutations", () => {
+    const bAlpha = makeBreach({
+      breach_id: "cccs:av26-001",
+      source: "cccs",
+      entity_name: "Alpha Advisory",
+      domain: "alpha.ca",
+      verification: "cyber_advisory",
+      reported_at_ms: baseTimeMs,
+    });
+    const bBeta = makeBreach({
+      breach_id: "cccs:av26-002",
+      source: "cccs",
+      entity_name: "Beta Advisory",
+      domain: "beta.ca",
+      verification: "cyber_advisory",
+      reported_at_ms: baseTimeMs,
+    });
+    // Same source priority + same domain/year + equal reported_at_ms -> winner must also tie-break by breach_id.
+    const dupB = makeBreach({
+      breach_id: "hibp:maple-b",
+      source: "hibp",
+      entity_name: "Maple B",
+      domain: "maple.ca",
+      breach_date: "2026-11-10",
+      reported_at_ms: baseTimeMs,
+    });
+    const dupA = makeBreach({
+      breach_id: "hibp:maple-a",
+      source: "hibp",
+      entity_name: "Maple A",
+      domain: "maple.ca",
+      breach_date: "2026-11-10",
+      reported_at_ms: baseTimeMs,
+    });
+
+    const forwardJson = JSON.stringify(
+      buildBreachesJson({ breaches: [bBeta, dupB, dupA, bAlpha], generatedAtMs: baseTimeMs }),
+    );
+    const reverseJson = JSON.stringify(
+      buildBreachesJson({ breaches: [bAlpha, dupA, dupB, bBeta], generatedAtMs: baseTimeMs }),
+    );
+    assert.equal(forwardJson, reverseJson);
+
+    const parsed = JSON.parse(forwardJson) as { breaches: Array<{ breach_id: string }> };
+    assert.deepEqual(
+      parsed.breaches.map((r) => r.breach_id),
+      ["cccs:av26-001", "cccs:av26-002", "hibp:maple-a"],
+    );
+  });
+
+  it("deduplicates 31st-vs-1st month-boundary ransomware claims within +/-7d and strips French corporate suffixes", () => {
+    const claims: BreachRow[] = [
+      makeBreach({
+        breach_id: "rfeed:1001",
+        source: "ransomfeed",
+        entity_name: "Québec Métal Ltée",
+        verification: "ransomware_claim",
+        breach_date: "2026-10-31",
+        reported_at_ms: Date.parse("2026-10-31T22:30:00.000Z"),
+      }),
+      makeBreach({
+        breach_id: "rlive:1002",
+        source: "ransomware_live",
+        entity_name: "Quebec Metal Ltee",
+        verification: "ransomware_claim",
+        breach_date: "2026-11-02",
+        reported_at_ms: Date.parse("2026-11-02T04:15:00.000Z"),
+      }),
+      makeBreach({
+        breach_id: "rfeed:2001",
+        source: "ransomfeed",
+        entity_name: "Services Montréal S.E.N.C.",
+        verification: "ransomware_claim",
+        breach_date: "2026-11-30",
+        reported_at_ms: Date.parse("2026-11-30T20:00:00.000Z"),
+      }),
+      makeBreach({
+        breach_id: "rlive:2002",
+        source: "ransomware_live",
+        entity_name: "Services Montreal SENC",
+        verification: "ransomware_claim",
+        breach_date: "2026-12-03",
+        reported_at_ms: Date.parse("2026-12-03T09:00:00.000Z"),
+      }),
+      makeBreach({
+        breach_id: "rfeed:3001",
+        source: "ransomfeed",
+        entity_name: "Boutique Tremblay Enr.",
+        verification: "ransomware_claim",
+        breach_date: "2026-12-31",
+        reported_at_ms: Date.parse("2026-12-31T23:00:00.000Z"),
+      }),
+      makeBreach({
+        breach_id: "rlive:3002",
+        source: "ransomware_live",
+        entity_name: "Boutique Tremblay",
+        verification: "ransomware_claim",
+        breach_date: "2027-01-02",
+        reported_at_ms: Date.parse("2027-01-02T08:00:00.000Z"),
+      }),
+      // Distinct claim >7 days later for Québec Métal must NOT merge into the Oct 31 claim.
+      makeBreach({
+        breach_id: "rlive:1099",
+        source: "ransomware_live",
+        entity_name: "Quebec Metal Ltee",
+        verification: "ransomware_claim",
+        breach_date: "2026-11-15",
+        reported_at_ms: Date.parse("2026-11-15T12:00:00.000Z"),
+      }),
+    ];
+
+    const deduped = deduplicateBreaches(claims);
+    assert.equal(deduped.length, 4);
+    const octClaim = deduped.find((d) => d.row.breach_id === "rfeed:1001");
+    const sencClaim = deduped.find((d) => d.row.breach_id === "rfeed:2001");
+    const enrClaim = deduped.find((d) => d.row.breach_id === "rfeed:3001");
+    const novFollowup = deduped.find((d) => d.row.breach_id === "rlive:1099");
+    assert.ok(octClaim && sencClaim && enrClaim && novFollowup);
+    assert.deepEqual(octClaim.corroboratedBy, ["ransomware_live"]);
+    assert.deepEqual(sencClaim.corroboratedBy, ["ransomware_live"]);
+    assert.deepEqual(enrClaim.corroboratedBy, ["ransomware_live"]);
+    assert.deepEqual(novFollowup.corroboratedBy, []);
+  });
+
+  it("does not merge undated 2026 leaks into >2-year-old historical breaches while merging into recent <2y breaches", () => {
+    const oldHibp = makeBreach({
+      breach_id: "hibp:legacyca2018",
+      source: "hibp",
+      entity_name: "Legacy CA (2018)",
+      domain: "legacycorp.ca",
+      breach_date: "2018-06-15",
+      reported_at_ms: Date.parse("2018-06-20T00:00:00.000Z"),
+      updated_at_ms: baseTimeMs,
+    });
+    const newUndatedLeakOnLegacy = makeBreach({
+      breach_id: "rlook:9001",
+      source: "ransomlook_leaks",
+      entity_name: "legacycorp.ca",
+      domain: "legacycorp.ca",
+      verification: "data_leak",
+      breach_date: null,
+      reported_at_ms: Date.UTC(2026, 5, 1),
+      updated_at_ms: baseTimeMs,
+    });
+
+    const dualOldHibp = makeBreach({
+      breach_id: "hibp:dual2016",
+      source: "hibp",
+      entity_name: "Dual Corp (2016)",
+      domain: "dualcorp.ca",
+      breach_date: "2016-04-01",
+      reported_at_ms: Date.parse("2016-04-05T00:00:00.000Z"),
+      updated_at_ms: baseTimeMs,
+    });
+    const dualRecentXon = makeBreach({
+      breach_id: "xon:dual2026",
+      source: "xposedornot",
+      entity_name: "Dual Corp (2026)",
+      domain: "dualcorp.ca",
+      breach_date: "2026-08-10",
+      reported_at_ms: Date.parse("2026-08-12T00:00:00.000Z"),
+      updated_at_ms: baseTimeMs,
+    });
+    const dualUndatedLeak = makeBreach({
+      breach_id: "rlook:9002",
+      source: "ransomlook_leaks",
+      entity_name: "dualcorp.ca",
+      domain: "dualcorp.ca",
+      verification: "data_leak",
+      breach_date: null,
+      reported_at_ms: Date.UTC(2026, 5, 1),
+      updated_at_ms: baseTimeMs,
+    });
+
+    const deduped = deduplicateBreaches([
+      oldHibp,
+      newUndatedLeakOnLegacy,
+      dualOldHibp,
+      dualRecentXon,
+      dualUndatedLeak,
+    ]);
+    // legacycorp.ca keeps both 2018 HIBP and 2026 undated leak separate; dualcorp.ca keeps 2016 HIBP separate and merges 2026 leak into 2026 XposedOrNot.
+    assert.deepEqual(
+      deduped.map((d) => d.row.breach_id).sort(),
+      ["hibp:dual2016", "hibp:legacyca2018", "rlook:9001", "xon:dual2026"],
+    );
+    assert.deepEqual(
+      deduped.find((d) => d.row.breach_id === "hibp:legacyca2018")?.corroboratedBy,
+      [],
+    );
+    assert.deepEqual(
+      deduped.find((d) => d.row.breach_id === "xon:dual2026")?.corroboratedBy,
+      ["ransomlook_leaks"],
+    );
+  });
+
+  it("guards out-of-range/NaN timestamps and XML 1.0 illegal chars across json.ts, atom.ts, rss.ts, and svg.ts", () => {
+    const outOfRange = 9_000_000_000_000_000;
+    const badIncidents: IncidentRow[] = [
+      {
+        incident_id: "github:bad-ts",
+        slug: "github",
+        vendor_incident_id: "bad-ts",
+        title: "Outage\u0000\uD800\uFFFE\uFFFF <test>",
+        summary: "Summary\u0007\uDC00\uFFFF text",
+        impact: "major_outage",
+        status: "investigating",
+        vendor_url: "https://www.githubstatus.com/",
+        regions_json: "[]",
+        started_at_ms: Number.NaN,
+        updated_at_ms: outOfRange,
+        resolved_at_ms: -500,
+        source: "platform_probe",
+        ai_analysis_json: null,
+        ai_analyzed_at_ms: null,
+      },
+    ];
+    const badBreach = makeBreach({
+      breach_id: "cccs:bad-ts",
+      source: "cccs",
+      entity_name: "CCCS\u0000\uFFFF",
+      reported_at_ms: Number.POSITIVE_INFINITY,
+      updated_at_ms: -1,
+    });
+
+    for (const badNow of [Number.NaN, Number.POSITIVE_INFINITY, -1000, 0, outOfRange]) {
+      const atomXml = buildAtomFeedXml({
+        catalog: CATALOG,
+        incidents: badIncidents,
+        generatedAtMs: badNow,
+      });
+      assert.ok(atomXml.includes("<updated>2026-01-01T00:00:00.000Z</updated>"));
+      assert.ok(atomXml.includes('<summary type="text">'));
+      assert.equal(atomXml.includes("CDATA"), false);
+      assert.equal(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/.test(atomXml), false);
+
+      const statusRss = buildStatusRssXml({
+        catalog: CATALOG,
+        incidents: badIncidents,
+        generatedAtMs: badNow,
+      });
+      const breachRss = buildBreachesRssXml({
+        breaches: [badBreach],
+        generatedAtMs: badNow,
+      });
+      const netRss = buildNetworkRssXml({
+        events: [
+          {
+            event_id: "ioda:bad",
+            source: "ioda",
+            entity_type: "asn",
+            entity_code: "812",
+            entity_name: "AS812",
+            datasource: "bgp",
+            title: "Drop\u0000\uFFFE",
+            summary: "Summary\uFFFF",
+            severity: "high",
+            score: 100,
+            started_at_ms: outOfRange,
+            ended_at_ms: Number.NaN,
+            reference_url: "https://ioda.inetintel.cc.gatech.edu/asn/812",
+            updated_at_ms: Number.NaN,
+          },
+        ],
+        generatedAtMs: badNow,
+      });
+      for (const rss of [statusRss, breachRss, netRss]) {
+        assert.ok(rss.includes("Thu, 01 Jan 2026 00:00:00 GMT"));
+        assert.equal(rss.includes("CDATA"), false);
+        assert.equal(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/.test(rss), false);
+      }
+
+      const statusDoc = buildStatusJson({
+        catalog: CATALOG,
+        states: new Map(),
+        incidents: badIncidents,
+        hourly24h: [],
+        generatedAtMs: badNow,
+      });
+      const h24 = buildHistory24hJson({ catalog: CATALOG, hourly24h: [], generatedAtMs: badNow });
+      const h90 = buildHistory90dJson({ catalog: CATALOG, daily90d: [], generatedAtMs: badNow });
+      const incDoc = buildIncidentsJson({ catalog: CATALOG, incidents: badIncidents, generatedAtMs: badNow });
+      const brDoc = buildBreachesJson({ breaches: [badBreach], generatedAtMs: badNow });
+      const catDoc = buildCatalogJson({ catalog: CATALOG, generatedAtMs: badNow });
+      const netDoc = buildNetworkCaJson({
+        isps: [],
+        dns: [],
+        events: [],
+        meta: [{ meta_key: "test", payload_json: "{}", updated_at_ms: outOfRange }],
+        generatedAtMs: badNow,
+      });
+      assert.equal(statusDoc.generated_at, "2026-01-01T00:00:00.000Z");
+      assert.equal(h24.generated_at, "2026-01-01T00:00:00.000Z");
+      assert.equal(h90.generated_at, "2026-01-01T00:00:00.000Z");
+      assert.equal(incDoc.generated_at, "2026-01-01T00:00:00.000Z");
+      assert.equal(brDoc.generated_at, "2026-01-01T00:00:00.000Z");
+      assert.equal(catDoc.generated_at, "2026-12-19T00:00:00.000Z");
+      assert.equal(netDoc.generated_at, "2026-01-01T00:00:00.000Z");
+    }
+
+    // Omitted generatedAtMs also stays safe when child records hold out-of-range timestamps.
+    assert.equal(
+      buildNetworkCaJson({
+        isps: [],
+        dns: [],
+        events: [],
+        meta: [{ meta_key: "bad", payload_json: "{}", updated_at_ms: outOfRange }],
+      }).generated_at,
+      "2026-01-01T00:00:00.000Z",
+    );
+
+    const gh = SERVICES_BY_SLUG.get("github")!;
+    const fallbackSvg = buildBadgeSvg(
+      { ...gh, display_name: "GitHub\u0000\uFFFE" },
+      "corrupt_status" as unknown as Parameters<typeof buildBadgeSvg>[1],
+    );
+    assert.ok(fallbackSvg.includes("GitHub: Unknown"));
+    assert.equal(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/.test(fallbackSvg), false);
   });
 });

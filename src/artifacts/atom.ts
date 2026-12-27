@@ -3,6 +3,7 @@
  * strict XML escaping, and deterministic RFC 4151 tag URIs (E7).
  */
 
+import { isPlausibleEpochMs, toIsoStrict } from "./json.ts";
 import {
   MAX_SUMMARY_LEN,
   MAX_TITLE_LEN,
@@ -17,6 +18,15 @@ const MAX_FEED_ENTRIES = 50;
 const DEFAULT_DATA_ORIGIN = "https://data.eyeeh.ca";
 const DEFAULT_SITE_ORIGIN = "https://eyeeh.ca";
 const STABLE_EMPTY_ISO = "2026-01-01T00:00:00.000Z";
+const XML10_DISALLOWED_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+
+function escapeXml10(text: string): string {
+  return escapeXml(text.replace(XML10_DISALLOWED_RE, ""));
+}
+
+function safeSortMs(epochMs: number): number {
+  return Number.isFinite(epochMs) ? Math.trunc(epochMs) : -1;
+}
 
 export interface AtomFeedInput {
   catalog: ServicesCatalog;
@@ -56,22 +66,27 @@ export function buildAtomFeedXml(input: AtomFeedInput): string {
 
   const sorted = [...incidents]
     .sort((a, b) => {
-      if (b.updated_at_ms !== a.updated_at_ms) {
-        return b.updated_at_ms - a.updated_at_ms;
+      const ta = safeSortMs(a.updated_at_ms);
+      const tb = safeSortMs(b.updated_at_ms);
+      if (tb !== ta) {
+        return tb - ta;
       }
       return a.incident_id.localeCompare(b.incident_id);
     })
     .slice(0, MAX_FEED_ENTRIES);
 
   const maxUpdatedMs = sorted.reduce(
-    (max, inc) => (inc.updated_at_ms > max ? inc.updated_at_ms : max),
+    (max, inc) =>
+      isPlausibleEpochMs(inc.updated_at_ms) && inc.updated_at_ms > max
+        ? inc.updated_at_ms
+        : max,
     0,
   );
   const feedUpdatedIso =
     generatedAtMs !== undefined
-      ? new Date(generatedAtMs).toISOString()
+      ? toIsoStrict(generatedAtMs)
       : maxUpdatedMs > 0
-        ? new Date(maxUpdatedMs).toISOString()
+        ? toIsoStrict(maxUpdatedMs)
         : STABLE_EMPTY_ISO;
 
   const lines: string[] = [
@@ -80,9 +95,9 @@ export function buildAtomFeedXml(input: AtomFeedInput): string {
     "  <id>tag:eyeeh.ca,2026:feed</id>",
     "  <title>EyeEh — Canadian Business Service Status</title>",
     "  <subtitle>Direct platform availability incidents affecting Canadian business operations.</subtitle>",
-    `  <updated>${escapeXml(feedUpdatedIso)}</updated>`,
-    `  <link rel="self" type="application/atom+xml" href="${escapeXml(`${dataOrigin}/feed.xml`)}"/>`,
-    `  <link rel="alternate" type="text/html" href="${escapeXml(`${siteOrigin}/`)}"/>`,
+    `  <updated>${escapeXml10(feedUpdatedIso)}</updated>`,
+    `  <link rel="self" type="application/atom+xml" href="${escapeXml10(`${dataOrigin}/feed.xml`)}"/>`,
+    `  <link rel="alternate" type="text/html" href="${escapeXml10(`${siteOrigin}/`)}"/>`,
     "  <author>",
     "    <name>EyeEh (TitanHold)</name>",
     "  </author>",
@@ -99,17 +114,17 @@ export function buildAtomFeedXml(input: AtomFeedInput): string {
       ? (validateHttpsUrl(inc.vendor_url, svc.allowed_hosts) ?? svc.official_status_url)
       : `${siteOrigin}/`;
     const tagUri = buildTagUri(inc.slug, inc.vendor_incident_id, cleanStatus);
-    const updatedIso = new Date(inc.updated_at_ms).toISOString();
-    const publishedIso = new Date(inc.started_at_ms).toISOString();
+    const updatedIso = toIsoStrict(inc.updated_at_ms);
+    const publishedIso = toIsoStrict(inc.started_at_ms, updatedIso);
 
     lines.push("  <entry>");
-    lines.push(`    <id>${escapeXml(tagUri)}</id>`);
-    lines.push(`    <title type="text">${escapeXml(cleanTitle)}</title>`);
-    lines.push(`    <updated>${escapeXml(updatedIso)}</updated>`);
-    lines.push(`    <published>${escapeXml(publishedIso)}</published>`);
-    lines.push(`    <link rel="alternate" type="text/html" href="${escapeXml(entryUrl)}"/>`);
-    lines.push(`    <category term="${escapeXml(safeRfc4151IdSync(inc.slug))}"/>`);
-    lines.push(`    <summary type="text">${escapeXml(cleanSummary)}</summary>`);
+    lines.push(`    <id>${escapeXml10(tagUri)}</id>`);
+    lines.push(`    <title type="text">${escapeXml10(cleanTitle)}</title>`);
+    lines.push(`    <updated>${escapeXml10(updatedIso)}</updated>`);
+    lines.push(`    <published>${escapeXml10(publishedIso)}</published>`);
+    lines.push(`    <link rel="alternate" type="text/html" href="${escapeXml10(entryUrl)}"/>`);
+    lines.push(`    <category term="${escapeXml10(safeRfc4151IdSync(inc.slug))}"/>`);
+    lines.push(`    <summary type="text">${escapeXml10(cleanSummary)}</summary>`);
     lines.push("  </entry>");
   }
 
