@@ -2072,7 +2072,7 @@ describe("remediation regression coverage (H1, M1-M3, L2, L3, 0008)", () => {
     await runPollTick(env, tick1, makeFakeHealthyFetch());
     // Force a status transition on shard 2 service 'cloudflare' (operational -> degraded on 1st failure).
     await runPollTick(env, tick1 + 360_000, async (url) => {
-      if (url.includes("api.cloudflare.com")) {
+      if (new URL(url).hostname === "api.cloudflare.com") {
         return new Response("upstream error", { status: 503 });
       }
       return makeFakeHealthyFetch()(url);
