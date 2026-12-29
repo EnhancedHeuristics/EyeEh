@@ -324,6 +324,25 @@ describe("Network & Breaches pure helpers plus mobile/wallboard HTML & CSS contr
     }
     assert.equal(eyeehJs.includes("service-table--responsive"), true);
     assert.equal(eyeehJs.includes("service-tile-micro"), true);
+
+    // Mobile header controls wrap cleanly (zero right-edge clipping / overflow-x: auto at 320px-820px)
+    const mq820Start = css.indexOf("@media (max-width: 820px)");
+    const mq780Start = css.indexOf("@media (max-width: 780px)", mq820Start);
+    const mq640Start = css.indexOf("@media (max-width: 640px)", mq780Start);
+    const mq640End = css.indexOf("@media (prefers-reduced-motion: reduce)", mq640Start);
+    assert.ok(mq820Start > 0 && mq780Start > mq820Start && mq640Start > mq780Start && mq640End > mq640Start);
+    const mq820Block = css.slice(mq820Start, mq780Start);
+    const mq640Block = css.slice(mq640Start, mq640End);
+    for (const block of [mq820Block, mq640Block]) {
+      assert.match(block, /\.header-actions\s*\{[^}]*flex-wrap:\s*wrap/s);
+      assert.match(block, /\.header-actions\s*\{[^}]*max-width:\s*100%/s);
+      assert.match(block, /\.header-actions\s*\{[^}]*overflow-x:\s*visible/s);
+      assert.equal(/\.header-actions\s*\{[^}]*flex-wrap:\s*nowrap/s.test(block), false);
+      assert.equal(/\.header-actions\s*\{[^}]*overflow-x:\s*auto/s.test(block), false);
+    }
+    assert.match(mq820Block, /\.header-inner\s*\{[^}]*flex-wrap:\s*wrap/s);
+    assert.match(mq820Block, /\.header-actions \.segmented,\s*\.header-actions \.theme-switch\s*\{[^}]*flex-wrap:\s*wrap/s);
+    assert.match(mq640Block, /\.header-actions \.btn\s*\{[^}]*max-width:\s*100%[^}]*white-space:\s*normal/s);
   });
 
   it("enforces Cycle 7 polling backoff, keyboard roving/tabs, heading hierarchy, and export/focus contracts", () => {

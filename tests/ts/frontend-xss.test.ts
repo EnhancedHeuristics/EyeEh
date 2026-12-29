@@ -466,8 +466,12 @@ describe("EyeEh pure-static frontend security & invariants", () => {
       assert.equal(sec.includes("govdata.eyeeh.ca"), true);
       assert.equal(sec.includes("govdata-api.eyeeh.ca"), true);
     }
-    assert.equal(enHtml.includes("com.aistudio.eyeeh.krmxqv"), true);
-    assert.equal(frHtml.includes("com.aistudio.eyeeh.krmxqv"), true);
+    const androidAppIdRe = /\b(?:ca\.eyeeh\.app|com\.aistudio\.eyeeh\.krmxqv)\b/g;
+    const enAppIds = new Set([...enHtml.matchAll(androidAppIdRe)].map((m) => m[0]));
+    const frAppIds = new Set([...frHtml.matchAll(androidAppIdRe)].map((m) => m[0]));
+    assert.equal(enAppIds.size, 1, "EN privacy section must contain exactly one valid EyeEh Android package ID");
+    assert.equal(frAppIds.size, 1, "FR privacy section must contain exactly one valid EyeEh Android package ID");
+    assert.deepEqual([...enAppIds], [...frAppIds], "EN and FR privacy sections must reference the identical Android package ID");
   });
 
   it("enforces Modern Web Guidance native dialog, dark mode, and strict CSP headers", () => {

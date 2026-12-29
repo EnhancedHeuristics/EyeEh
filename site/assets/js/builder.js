@@ -3549,6 +3549,28 @@
     return t.critical.length + t.high.length + t.supporting.length;
   }
 
+  function findBlueprintRadioInGrid(grid, blueprintId) {
+    if (!grid) return null;
+    var stack = [grid];
+    while (stack.length > 0) {
+      var node = stack.pop();
+      if (
+        node &&
+        node.tagName === "INPUT" &&
+        typeof node.getAttribute === "function" &&
+        node.getAttribute("name") === "blueprint" &&
+        node.value === blueprintId
+      ) {
+        return node;
+      }
+      var kids = node && node.children;
+      if (kids && kids.length) {
+        for (var k = kids.length - 1; k >= 0; k -= 1) stack.push(kids[k]);
+      }
+    }
+    return null;
+  }
+
   function applyBlueprint(blueprintId) {
     var allowed = getCatalogSlugs();
     if (blueprintId === "blank") {
@@ -3601,7 +3623,15 @@
     }
     saveDraft();
     renderAll();
-    var bpRadio = document.querySelector('#preset-grid input[name="blueprint"][value="' + blueprintId + '"]');
+    var bpRadio = null;
+    var bpRadios = document.querySelectorAll('#preset-grid input[name="blueprint"]');
+    for (var ri = 0; ri < bpRadios.length; ri += 1) {
+      if (bpRadios[ri].value === blueprintId) {
+        bpRadio = bpRadios[ri];
+        break;
+      }
+    }
+    if (!bpRadio) bpRadio = findBlueprintRadioInGrid(getEl("preset-grid"), blueprintId);
     if (bpRadio && typeof bpRadio.focus === "function") bpRadio.focus();
     announce(t("Loaded blueprint: ", "Mod\u00e8le charg\u00e9 : ") + state.config.title);
   }
