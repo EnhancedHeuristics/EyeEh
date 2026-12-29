@@ -175,6 +175,14 @@ def _populate_valid_site(root: Path, config: dict) -> None:
                 json.dumps({"schema_version": 4, "services": public_services}, indent=2)
                 + "\n",
             )
+        elif rel == "robots.txt":
+            _write_utf8_lf(
+                target,
+                "User-agent: *\n"
+                "Allow: /\n"
+                "Disallow: /region-unavailable/\n\n"
+                "Sitemap: https://eyeeh.ca/sitemap.xml\n",
+            )
         else:
             _write_utf8_lf(target, "ok\n")
 
@@ -1402,6 +1410,32 @@ class TestRepoInvariants(unittest.TestCase):
         )
         self.assertIn("GITHUB_STEP_SUMMARY", deploy_wf)
         self.assertIn("BREACH_INTAKE_D1_DATABASE_ID", deploy_wf)
+
+    def test_robots_disallow_and_private_reference_hygiene(self) -> None:
+        config, _ = verify_repo.verify_services_config(REPO_ROOT)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _populate_valid_site(root, config)
+            _write_utf8_lf(
+                root / "site" / "robots.txt",
+                "User-agent: *\nAllow: /\nSitemap: https://eyeeh.ca/sitemap.xml\n",
+            )
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_site(root, services_config=config)
+            self.assertIn("/region-unavailable/", str(ctx.exception))
+
+        for bad_ref in (
+            "TitanHold-" + "Intel",
+            "guap-" + "ai",
+            "/home/" + "ubuntu/repos",
+        ):
+            with self.subTest(bad_ref=bad_ref):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    _write_utf8_lf(root / "notes.md", f"Internal: {bad_ref}\n")
+                    with self.assertRaises(AssertionError) as ctx:
+                        verify_repo.scan_text_hygiene(root, skip_wiki_dir=False)
+                    self.assertIn("private/internal", str(ctx.exception))
 
 
 if __name__ == "__main__":

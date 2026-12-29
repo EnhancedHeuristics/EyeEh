@@ -54,7 +54,7 @@ Every contributor, maintainer, and automated agent working on **EyeEh** (`https:
    - Never exceed the Cloudflare Free-plan 5-rule custom WAF cap or overwrite live zone rulesets without a verified backup.
    - Use scoped `eyeeh.ca` zone edge-hardening configuration + live ruleset backup + `cf rulesets entrypoint replace --validate-only`, preserving `ceh_waf_1..4`, `ceh_hdr_1..2`, `ceh_cfg_1` (`disable_rum: true`), `ceh_rw_eyeeh_strip_qs`, `ceh_cache_eyeeh_data`, `ceh_redir_www_to_root`, and `ceh_rl_1`.
    - Add `data.eyeeh.ca` `GET`/`HEAD`/`OPTIONS` (`allow_options: true` CORS preflight) + 44-path lock to `ceh_waf_1`, `skip_hosts` to `ceh_waf_2..4`, and `ceh_hdr_2` ordered after `ceh_hdr_1` setting `Cross-Origin-Resource-Policy: cross-origin`, `Access-Control-Allow-Origin: *`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, and `Referrer-Policy: no-referrer`.
-   - `ceh_waf_5` enforces Canada-only access (exempting regional notice/CSS/discovery paths) and strict path allowlists for `intake.eyeeh.ca` (and `eh.eyeeh.ca` when present). `ceh_hdr_4` sets `Cross-Origin-Resource-Policy: cross-origin` and strict security headers on `intake.eyeeh.ca` (`ceh_hdr_3` covers `eh.eyeeh.ca/deployer/*`).
+   - `ceh_waf_5` enforces Canada-only access (exempting regional notice/CSS/discovery paths) and strict path allowlists for `intake.eyeeh.ca` (and preserved companion zone rules). `ceh_hdr_4` sets `Cross-Origin-Resource-Policy: cross-origin` and strict security headers on `intake.eyeeh.ca`.
 
 9. **`E9` — RUM & Frontend Poll Hygiene:**
    - Preserve `ceh_cfg_1` `disable_rum: true`.
