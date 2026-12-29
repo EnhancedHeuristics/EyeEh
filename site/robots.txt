@@ -1,5 +1,6 @@
 User-agent: *
 Content-Signal: ai-train=no, search=yes, ai-input=yes
 Allow: /
+Disallow: /region-unavailable/
 
 Sitemap: https://eyeeh.ca/sitemap.xml

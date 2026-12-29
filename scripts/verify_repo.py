@@ -406,6 +406,19 @@ FORBIDDEN_TITLE_RE = re.compile(
 STALE_TERM_1 = "official_link_and_" + "reachability"
 STALE_TERM_2 = "azurecomcdn." + "azureedge.net"
 STALE_TERMS = (STALE_TERM_1, STALE_TERM_2)
+FORBIDDEN_PRIVATE_RE = re.compile(
+    r"(?:"
+    + r"titanhold" + r"-intel"
+    + r"|guap" + r"-ai"
+    + r"|neon_execution_" + r"handoff"
+    + r"|titanhold-cloudflare-" + r"agy"
+    + r"|antigravity-" + r"cloudflare"
+    + r"|agy-" + r"ssh\.titanhold\.ca"
+    + r"|/home/" + r"ubuntu\b"
+    + r"|c:\\users\\" + r"andre\b"
+    + r")",
+    re.IGNORECASE,
+)
 UUID_RE = re.compile(
     r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
     re.IGNORECASE,
@@ -2100,6 +2113,20 @@ def verify_site(repo_root: Path, services_config: dict | None = None) -> None:
             "site/.well-known/security.txt missing Canonical: https://eyeeh.ca/.well-known/security.txt"
         )
 
+    robots_lines = [
+        line.strip()
+        for line in (site_dir / "robots.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    if "Disallow: /region-unavailable/" not in robots_lines:
+        raise AssertionError(
+            "site/robots.txt must include Disallow: /region-unavailable/"
+        )
+    if "Sitemap: https://eyeeh.ca/sitemap.xml" not in robots_lines:
+        raise AssertionError(
+            "site/robots.txt must include Sitemap: https://eyeeh.ca/sitemap.xml"
+        )
+
     # Verify Android Digital Asset Links (site/.well-known/assetlinks.json) for ca.eyeeh.app.
     assetlinks_path = site_dir / ".well-known" / "assetlinks.json"
     assetlinks = json.loads(assetlinks_path.read_text(encoding="utf-8"))
@@ -2202,6 +2229,8 @@ def scan_text_hygiene(
         for stale in STALE_TERMS:
             if stale in text:
                 raise AssertionError(f"Stale reference {stale!r} found in {path}")
+        if FORBIDDEN_PRIVATE_RE.search(text):
+            raise AssertionError(f"Forbidden private/internal reference found in {path}")
         if path.suffix.lower() == ".md":
             currency_hits = find_unescaped_currency(text)
             if currency_hits:
