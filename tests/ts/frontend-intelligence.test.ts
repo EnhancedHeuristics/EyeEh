@@ -222,6 +222,17 @@ function createIntelAppSandbox(
     addEventListener: () => {},
   };
 
+  const winListeners: Record<string, Array<() => void>> = {};
+  const winObj = {
+    location: { hash: "" },
+    history: { replaceState: () => {} },
+    addEventListener: (ev: string, fn: () => void) => {
+      winListeners[ev] = winListeners[ev] || [];
+      winListeners[ev].push(fn);
+    },
+    setTimeout,
+  };
+
   const sandbox: Record<string, unknown> = {
     URL,
     URLSearchParams,
@@ -241,12 +252,7 @@ function createIntelAppSandbox(
     clearTimeout,
     fetch: fetchImpl,
     localStorage: { getItem: () => null, setItem: () => {} },
-    window: {
-      location: { hash: "" },
-      history: { replaceState: () => {} },
-      addEventListener: () => {},
-      setTimeout,
-    },
+    window: winObj,
     document: doc,
   };
   sandbox.globalThis = sandbox;
@@ -262,6 +268,10 @@ function createIntelAppSandbox(
     collectAll,
     allText,
     getFocused: () => focusedEl,
+    triggerHashChange: (nextHash: string) => {
+      winObj.location.hash = nextHash;
+      for (const fn of winListeners.hashchange || []) fn();
+    },
   };
 }
 
@@ -541,6 +551,10 @@ describe("EyeEh /intelligence/ frontend", () => {
     assert.ok(navPager, "Entities pagination must use <nav>");
 
     partialEnv.app.applyLang("fr");
+    partialEnv.triggerHashChange("#tab=litigation&pt=ON&topic=data_breach");
+    assert.equal(partialEnv.elementsById.get("panel-litigation")!.hidden, false);
+    assert.equal(partialEnv.elementsById.get("panel-entities")!.hidden, true);
+
     const code = readFileSync(JS_PATH, "utf8");
     assert.equal(code.includes("footer_privacy_label"), true);
     assert.equal(code.includes('window.addEventListener("hashchange"'), true);

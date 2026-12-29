@@ -1035,4 +1035,222 @@ describe("Canadian entity breaches & cyber advisories (Schema v4)", () => {
       ["Toronto Shop", "Whitehorse Utility"],
     );
   });
+
+  it("Wave 3: rejects oag.ca.gov false positives, tests CISA KEV O(N) top-15, and covers vendor-advisories & breach-feeds branches", async () => {
+    // Live-payload discovery: California Attorney General oag.ca.gov URLs must NOT trigger .ca Canadian matching.
+    const hibpCalAg = parseHibpCanadianBreaches(
+      JSON.stringify([
+        { Name: "HelloCake", Title: "Hello Cake", Domain: "hellocake.com", Description: 'See <a href="https://oag.ca.gov/system/files/Hello%20Cake.pdf">filing</a>.', DataClasses: ["Emails"], PwnCount: 23000 },
+        { Name: "Sonicbids", Title: "Sonicbids", Domain: "sonicbids.com", Description: 'See <a href="https://oag.ca.gov/files/Sonicbids.pdf">notice</a>.', DataClasses: ["Emails"], PwnCount: 752000 },
+        { Name: "Netlog", Title: "Netlog", Domain: "netlog.com", Description: 'Belgian site <a href="https://oag.ca.gov/files/Netlog.pdf">PDF</a>.', DataClasses: ["Emails"], PwnCount: 49000000 },
+        { Name: "RealDotCa", Title: "Maple Portal", Domain: "mapleportal.com", Description: "Disclosed on mapleportal.ca. Impacted emails.", DataClasses: ["Emails"], PwnCount: 500 },
+        { Name: "FabricatedCa", Title: "Fake Canada", Domain: "fake.ca", IsFabricated: true, Description: "Canada", DataClasses: ["Emails"], PwnCount: 500 },
+        { Name: "TinyCa", Title: "Tiny CA", Domain: "tiny.ca", Description: "Minor breach", DataClasses: ["Usernames"], PwnCount: 100 },
+        { Name: "MedCa", Title: "Med CA", Domain: "med.ca", Description: "Medium breach", DataClasses: ["Usernames"], PwnCount: 15_000 },
+        { Name: "HighCa", Title: "High CA", Domain: "high.ca", Description: "High breach", DataClasses: ["Usernames"], PwnCount: 150_000 },
+        { Name: "CritCa", Title: "Crit CA", Domain: "crit.ca", Description: "Critical breach", DataClasses: ["Passwords"], PwnCount: 300_000 },
+      ]),
+      NOW_MS,
+    );
+    assert.deepEqual(
+      hibpCalAg.map((r) => r.entity_name).sort(),
+      ["Crit CA", "High CA", "Maple Portal", "Med CA", "Tiny CA"],
+    );
+    assert.equal(hibpCalAg.find((r) => r.entity_name === "Tiny CA")?.severity, "low");
+    assert.equal(hibpCalAg.find((r) => r.entity_name === "Med CA")?.severity, "medium");
+    assert.equal(hibpCalAg.find((r) => r.entity_name === "High CA")?.severity, "high");
+    assert.equal(hibpCalAg.find((r) => r.entity_name === "Crit CA")?.severity, "critical");
+
+    // CISA KEV O(N) top-15 replacement & non-CVE URL fallback
+    const vulns = Array.from({ length: 22 }, (_, i) => ({
+      cveID: i === 21 ? "NOT-A-CVE" : `CVE-2026-${10000 + i}`,
+      vendorProject: "Vendor",
+      product: `Prod${i}`,
+      vulnerabilityName: `Vuln ${i}`,
+      shortDescription: "Desc",
+      requiredAction: i % 2 === 0 ? "Patch now" : "",
+      dateAdded: `2026-12-${String((i % 28) + 1).padStart(2, "0")}`,
+      knownRansomwareCampaignUse: i === 20 ? "Known" : "Unknown",
+    }));
+    const kevTop = parseCisaKevJson(JSON.stringify({ vulnerabilities: [null, ...vulns] }), NOW_MS);
+    assert.equal(kevTop.length, 15);
+    assert.equal(kevTop[0].breach_date, "2026-12-22");
+    assert.ok(kevTop[0].reference_url.includes("cisa.gov"));
+    assert.equal(kevTop[1].severity, "critical");
+
+    // XposedOrNot semicolon-delimited exposedData + non-array guard
+    assert.deepEqual(parseXposedOrNotCanadianBreaches("{}", NOW_MS), []);
+    const xonSemi = parseXposedOrNotCanadianBreaches(
+      JSON.stringify({
+        exposedBreaches: [
+          null,
+          { breachID: "CanShop", domain: "canshop.ca", exposedData: "Emails;Passwords", exposedRecords: 20000, breachedDate: "2026-05-01" },
+        ],
+      }),
+      NOW_MS,
+    );
+    assert.equal(xonSemi.length, 1);
+    assert.deepEqual(JSON.parse(xonSemi[0].data_classes_json), ["Emails", "Passwords"]);
+
+    // Ransomfeed placeholder + hash fallback + unknown work_sector; OPC 2-digit year; Ransomware.live RSS fallback
+    const rfRows = parseRansomfeedCanadaJson(
+      JSON.stringify([
+        null,
+        { id: 1, victim: "Company #42", gang: "x", date: "2026-12-01 00:00:00" },
+        { hash: "abc-hash", victim: "Toronto Health Clinic", gang: "", work_sector: "Healthcare", city: "Toronto", region: "ON", date: "2026-12-10 00:00:00" },
+      ]),
+      NOW_MS,
+    );
+    assert.equal(rfRows.length, 1);
+    assert.equal(rfRows[0].severity, "critical");
+    assert.equal(rfRows[0].reference_url, "https://www.ransomfeed.it/");
+
+    const opcRows = parseOpcCaRss(
+      `<?xml version="1.0"?><rss><channel>
+        <item><title>Privacy breach report</title><description>Canada investigation</description><link>/en/opc-news/1/</link><pubDate>Thu, 17 Dec 26 00:00:00 -0500</pubDate></item>
+        <item><title>Annual report</title><description>General office update</description><link>/en/opc-news/2/</link><pubDate>Thu, 17 Dec 26 00:00:00 -0500</pubDate></item>
+      </channel></rss>`,
+      NOW_MS,
+    );
+    assert.equal(opcRows.length, 1);
+    assert.equal(opcRows[0].reference_url, "https://www.priv.gc.ca/en/opc-news/1/");
+
+    const rliveFallback = parseRansomwareLiveRss(
+      `<?xml version="1.0"?><rss><channel>
+        <item><title>Canada victim alert without colon format</title><description>[AI generated] Toronto impact.</description><link>https://www.ransomware.live/x</link><pubDate>Sun, 20 Dec 2026 04:00:00 GMT</pubDate></item>
+      </channel></rss>`,
+      NOW_MS,
+    );
+    assert.equal(rliveFallback.length, 1);
+    assert.equal(rliveFallback[0].summary, "Toronto impact.");
+
+    // vendor-advisories.ts full branch sweep: null config, 304, identical SHA skip, all mapImpact variants, statuspage_status, rss maintenance/outage/worldwide, slack outage, stripe partial
+    const synology = SERVICES_BY_SLUG.get("synology")!;
+    assert.equal((await pollVendorAdvisory(synology, { nowMs: NOW_MS })).fetched, false);
+
+    const gh = SERVICES_BY_SLUG.get("github")!;
+    const notMod = await pollVendorAdvisory(gh, {
+      nowMs: NOW_MS,
+      etag: '"v1"',
+      fetchImpl: async () => new Response(null, { status: 304 }),
+    });
+    assert.equal(notMod.notModified, true);
+    assert.equal(notMod.httpStatus, 304);
+
+    const sameBody = JSON.stringify({ incidents: [] });
+    const sameSha = await sha256Hex(sameBody);
+    const shaSkip = await pollVendorAdvisory(gh, {
+      nowMs: NOW_MS,
+      contentSha256: sameSha,
+      fetchImpl: async () => new Response(sameBody, { status: 200 }),
+    });
+    assert.equal(shaSkip.notModified, true);
+
+    const spMulti = await pollVendorAdvisory(gh, {
+      nowMs: NOW_MS,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            incidents: [
+              null,
+              { id: "r1", status: "resolved", name: "Done" },
+              { id: "i1", status: "investigating", impact: "critical", name: "Crit", incident_updates: [{ body: "Down" }], components: [] },
+              { id: "i2", status: "monitoring", impact: "major", name: "Maj" },
+              { id: "i3", status: "scheduled", impact: "maintenance", name: "Maint" },
+              { id: "i4", status: "investigating", impact: "weird", name: "" },
+            ],
+          }),
+          { status: 200 },
+        ),
+    });
+    assert.deepEqual(
+      spMulti.incidents.map((i) => i.impact),
+      ["major_outage", "partial_outage", "maintenance", "degraded"],
+    );
+
+    const sq = SERVICES_BY_SLUG.get("square")!;
+    const sqNone = await pollVendorAdvisory(sq, {
+      nowMs: NOW_MS,
+      fetchImpl: async () => new Response(JSON.stringify({ status: { indicator: "none" } }), { status: 200 }),
+    });
+    assert.equal(sqNone.incidents.length, 0);
+    const sqMajor = await pollVendorAdvisory(sq, {
+      nowMs: NOW_MS,
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ status: { indicator: "major", description: "POS errors" }, page: {} }), { status: 200 }),
+    });
+    assert.equal(sqMajor.incidents.length, 1);
+    assert.equal(sqMajor.incidents[0].impact, "partial_outage");
+
+    const aws = SERVICES_BY_SLUG.get("aws")!;
+    const awsRss = await pollVendorAdvisory(aws, {
+      nowMs: NOW_MS,
+      fetchImpl: async () =>
+        new Response(
+          `<?xml version="1.0"?><rss><channel>
+            <item><title>Scheduled maintenance worldwide</title><description>Global window</description><pubDate>Sun, 20 Dec 2026 04:00:00 GMT</pubDate></item>
+            <item><title>API unavailable in ca-central-1</title><description>Errors</description><pubDate>Sun, 20 Dec 2026 04:10:00 GMT</pubDate></item>
+          </channel></rss>`,
+          { status: 200 },
+        ),
+    });
+    assert.deepEqual(awsRss.incidents.map((i) => i.impact), ["maintenance", "partial_outage"]);
+
+    const slack = SERVICES_BY_SLUG.get("slack")!;
+    const slackOutage = await pollVendorAdvisory(slack, {
+      nowMs: NOW_MS,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ active_incidents: [null, { id: "s1", type: "outage", status: "active", title: "Outage" }] }),
+          { status: 200 },
+        ),
+    });
+    assert.equal(slackOutage.incidents[0].impact, "partial_outage");
+
+    const stripe = SERVICES_BY_SLUG.get("stripe")!;
+    const stripePartial = await pollVendorAdvisory(stripe, {
+      nowMs: NOW_MS,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ largestatus: "up", statuses: { api: "degraded", checkout: "up" }, message: "Slow API" }),
+          { status: 200 },
+        ),
+    });
+    assert.equal(stripePartial.incidents[0].impact, "degraded");
+    const stripeBad = await pollVendorAdvisory(stripe, {
+      nowMs: NOW_MS,
+      fetchImpl: async () => new Response("[]", { status: 200 }),
+    });
+    assert.equal(stripeBad.incidents.length, 0);
+
+    // fetchDueCanadianBreachFeeds: listUnchanged non-RansomLook skip + RansomLook detail fetch error + all feed switches
+    const allSync = new Map<string, FeedSyncStateRow>();
+    const existingBody = "<rss><channel></channel></rss>";
+    const existingSha = await sha256Hex(existingBody);
+    allSync.set("cccs_alerts", {
+      feed_key: "cccs_alerts",
+      etag: null,
+      last_modified: null,
+      content_sha256: existingSha,
+      last_synced_at_ms: 0,
+      last_status: 200,
+    });
+    const unchangedRes = await fetchDueCanadianBreachFeeds(
+      allSync,
+      NOW_MS,
+      async (url) => {
+        if (url.includes("cyber.gc.ca")) return new Response(existingBody, { status: 200 });
+        if (url.includes("ransomlook.io/api/leaks/leaks/")) return new Response("err", { status: 500 });
+        if (url.includes("ransomlook.io")) return new Response(JSON.stringify([{ id: 55, name: "faildetail.ca" }]), { status: 200 });
+        if (url.includes("ransomware.live")) return new Response("[]", { status: 200 });
+        if (url.includes("ransomfeed.it")) return new Response("[]", { status: 200 });
+        if (url.includes("haveibeenpwned")) return new Response("[]", { status: 200 });
+        if (url.includes("xposedornot")) return new Response("[]", { status: 200 });
+        if (url.includes("cisa.gov")) return new Response(JSON.stringify({ vulnerabilities: [] }), { status: 200 });
+        return new Response(existingBody, { status: 200 });
+      },
+      14,
+    );
+    assert.ok(unchangedRes.fetchedFeeds.length >= 10);
+  });
 });

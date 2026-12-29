@@ -919,4 +919,297 @@ describe("ai-analyzer output sanitization, balanced JSON parsing & prompt delimi
     const mapped = await mapWithConcurrency([1, 2, 3], Number.NaN, async (n) => n * 2);
     assert.deepEqual(mapped, [2, 4, 6]);
   });
+
+  it("Wave 3: covers validateCatalog, quarantine-fetch, ai-analyzer, and sanitize edge branches", async () => {
+    // 1. src/catalog.ts validateCatalog branch sweep
+    const gh = mustService("github");
+    const mkByos = (services: unknown[], topOverrides: Record<string, unknown> = {}) => ({
+      ...CATALOG,
+      edition_profile: { name: "Test BYOS" },
+      services,
+      ...topOverrides,
+    });
+    assert.throws(() => validateCatalog(null), /JSON object/);
+    assert.throws(() => validateCatalog(mkByos([gh], { schema_version: 3 })), /schema_version/);
+    assert.throws(() => validateCatalog(mkByos([gh], { shard_count: 2 })), /shard_count/);
+    assert.throws(() => validateCatalog(mkByos([], { services: "bad" })), /Expected services array/);
+    assert.throws(() => validateCatalog(mkByos([])), /BYOS catalog must define/);
+    assert.throws(() => validateCatalog({ ...CATALOG, services: [gh] }), /Expected 33 services/);
+    assert.throws(() => validateCatalog(mkByos([null])), /must be an object/);
+    assert.throws(() => validateCatalog(mkByos([{ ...gh, slug: "" }])), /valid slug/);
+    assert.throws(() => validateCatalog(mkByos([gh, gh])), /Duplicate service slug/);
+    assert.throws(() => validateCatalog(mkByos([{ ...gh, shard: 9 }])), /Invalid shard/);
+    assert.throws(() => validateCatalog(mkByos([{ ...gh, adapter: "bad" }])), /Invalid adapter/);
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, adapter: "official_link_only" }])),
+      /must have null probe fields/,
+    );
+    // Valid official_link_only BYOS entry passes
+    assert.doesNotThrow(() =>
+      validateCatalog(
+        mkByos([
+          {
+            ...gh,
+            adapter: "official_link_only",
+            probe_endpoint: null,
+            probe_type: null,
+            probe_config: null,
+          },
+        ]),
+      ),
+    );
+    assert.throws(() => validateCatalog(mkByos([{ ...gh, probe_type: "bad" }])), /invalid probe_type/);
+    assert.throws(() => validateCatalog(mkByos([{ ...gh, probe_config: null }])), /missing probe_config/);
+    assert.throws(
+      () =>
+        validateCatalog(
+          mkByos([
+            {
+              ...gh,
+              probe_endpoint: "https://status.github.com/",
+              allowed_hosts: ["www.githubstatus.com", "status.github.com"],
+              probe_config: { ...gh.probe_config!, url: "https://status.github.com/" },
+            },
+          ]),
+        ),
+      /status-page host/,
+    );
+    assert.throws(
+      () =>
+        validateCatalog(
+          mkByos([{ ...gh, probe_config: { ...gh.probe_config!, method: "POST" } }]),
+        ),
+      /method invalid/,
+    );
+    assert.throws(
+      () =>
+        validateCatalog(
+          mkByos([{ ...gh, probe_config: { ...gh.probe_config!, expect_status: [] } }]),
+        ),
+      /expect_status must be non-empty/,
+    );
+    assert.throws(
+      () =>
+        validateCatalog(
+          mkByos([{ ...gh, probe_config: { ...gh.probe_config!, method: "HEAD", expect_body_contains: "ok" } }]),
+        ),
+      /HEAD probe cannot define/,
+    );
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, probe_endpoint: "https://api.github.com/other" }])),
+      /must match probe_config.url/,
+    );
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, probe_config: { ...gh.probe_config!, confirm: "bad" } }])),
+      /confirm must be an object/,
+    );
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, probe_config: { ...gh.probe_config!, secondary_url: "" } }])),
+      /non-empty HTTPS URL/,
+    );
+    assert.throws(() => validateCatalog(mkByos([{ ...gh, network: null }])), /missing network metadata/);
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, network: { ...gh.network, service_hosts: [] } }])),
+      /service_hosts/,
+    );
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, network: { ...gh.network, asns: [null] } }])),
+      /invalid ASN entry/,
+    );
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, network: { ...gh.network, asns: [{ asn: 0, holder: "X", role: "origin" }] } }])),
+      /invalid ASN number/,
+    );
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, network: { ...gh.network, asns: [{ asn: 1, holder: "", role: "origin" }] } }])),
+      /missing holder/,
+    );
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, network: { ...gh.network, asns: [{ asn: 1, holder: "X", role: "bad" }] } }])),
+      /invalid role/,
+    );
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, network: { ...gh.network, observed_prefixes: "bad" } }])),
+      /observed_prefixes/,
+    );
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, network: { ...gh.network, authoritative_ns: "bad" } }])),
+      /authoritative_ns/,
+    );
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, network: { ...gh.network, dns_cert_targets: "bad" } }])),
+      /dns_cert_targets/,
+    );
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, network: { ...gh.network, bgp_monitor_ready: "yes" } }])),
+      /bgp_monitor_ready/,
+    );
+    assert.throws(() => validateCatalog(mkByos([{ ...gh, sector_tags: [""] }])), /sector_tags/);
+    assert.throws(() => validateCatalog(mkByos([{ ...gh, ca_cloud_regions: [""] }])), /ca_cloud_regions/);
+    assert.throws(() => validateCatalog(mkByos([{ ...gh, advisory_config: "bad" }])), /advisory_config must be object/);
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, advisory_config: { adapter: "bad", url: "https://www.githubstatus.com/" } }])),
+      /invalid advisory_config.adapter/,
+    );
+    assert.throws(
+      () => validateCatalog(mkByos([{ ...gh, advisory_config: { adapter: "rss_atom", url: "https://evil.example/feed" } }])),
+      /advisory_config.url rejected/,
+    );
+    // BYOS shard cap > 15 and static fetch cap > 30
+    const sixteenShard0 = Array.from({ length: 16 }, (_, i) => ({ ...gh, slug: `svc-${i}`, shard: 0, advisory_config: null }));
+    assert.throws(() => validateCatalog(mkByos(sixteenShard0)), /max 15/);
+    const elevenHeavyShard0 = Array.from({ length: 11 }, (_, i) => ({ ...gh, slug: `heavy-${i}`, shard: 0 }));
+    assert.throws(() => validateCatalog(mkByos(elevenHeavyShard0)), /max 30/);
+    // Non-BYOS unbalanced shard counts
+    const unbalanced33 = CATALOG.services.map((s, idx) => (idx === 0 ? { ...s, shard: 1 } : s));
+    assert.throws(() => validateCatalog({ ...CATALOG, services: unbalanced33 }), /Expected shard counts/);
+
+    // 2. src/quarantine-fetch.ts branch coverage (fetchQuarantinedBytes, redirect errors, HTTP-date Retry-After, empty mapWithConcurrency)
+    await assert.rejects(
+      () => fetchQuarantinedBytes("http://insecure.example/dns", ["insecure.example"]),
+      (err: unknown) => err instanceof QuarantineError && err.code === "DISALLOWED_URL",
+    );
+    await assert.rejects(
+      () =>
+        fetchQuarantinedBytes("https://cloudflare-dns.com/dns-query", ["cloudflare-dns.com"], {
+          fetchImpl: async () => new Response("slow down", { status: 429, headers: { "retry-after": "30" } }),
+        }),
+      (err: unknown) => err instanceof QuarantineError && err.code === "RATE_LIMITED",
+    );
+    await assert.rejects(
+      () =>
+        fetchQuarantinedBytes("https://cloudflare-dns.com/dns-query", ["cloudflare-dns.com"], {
+          fetchImpl: async () => new Response("err", { status: 500 }),
+        }),
+      (err: unknown) => err instanceof QuarantineError && err.code === "HTTP_ERROR",
+    );
+    await assert.rejects(
+      () =>
+        fetchQuarantinedBytes("https://cloudflare-dns.com/dns-query", ["cloudflare-dns.com"], {
+          maxBytes: 10,
+          fetchImpl: async () => new Response("01234567890", { status: 200, headers: { "content-length": "99" } }),
+        }),
+      (err: unknown) => err instanceof QuarantineError && err.code === "RESPONSE_TOO_LARGE",
+    );
+    // Multi-chunk + empty-chunk stream concatenation in fetchQuarantinedBytes
+    const multiStream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new Uint8Array(0));
+        c.enqueue(new Uint8Array([1, 2]));
+        c.enqueue(new Uint8Array([3, 4]));
+        c.close();
+      },
+    });
+    const multiRes = await fetchQuarantinedBytes("https://cloudflare-dns.com/dns-query", ["cloudflare-dns.com"], {
+      fetchImpl: async () => new Response(multiStream, { status: 200 }),
+    });
+    assert.deepEqual([...multiRes.bytes], [1, 2, 3, 4]);
+
+    await assert.rejects(
+      () =>
+        fetchQuarantined("https://api.github.com/zen", ["api.github.com"], {
+          method: "POST" as unknown as "GET",
+          fetchImpl: async () => new Response("ok", { status: 200 }),
+        }),
+      (err: unknown) => err instanceof QuarantineError && err.code === "DISALLOWED_METHOD",
+    );
+    await assert.rejects(
+      () =>
+        fetchQuarantined("https://api.github.com/zen", ["api.github.com"], {
+          fetchImpl: async () => new Response(null, { status: 302 }),
+        }),
+      (err: unknown) => err instanceof QuarantineError && err.code === "INVALID_REDIRECT",
+    );
+    await assert.rejects(
+      () =>
+        fetchQuarantined("https://api.github.com/zen", ["api.github.com"], {
+          maxBytes: 10,
+          fetchImpl: async () => new Response("abc", { status: 200, headers: { "content-length": "500" } }),
+        }),
+      (err: unknown) => err instanceof QuarantineError && err.code === "RESPONSE_TOO_LARGE",
+    );
+    // HTTP-date Retry-After + malformed Retry-After + empty mapWithConcurrency
+    const futureDate = new Date(NOW_MS + 900_000).toUTCString();
+    assert.equal(computeBackoffMs(1, futureDate, NOW_MS), NOW_MS + 900_000);
+    assert.equal(computeBackoffMs(1, "not-a-date", NOW_MS), NOW_MS + BACKOFF_STEPS_MS[0]);
+    assert.deepEqual(await mapWithConcurrency([], 4, async (x) => x), []);
+
+    // 3. src/ai-analyzer.ts OpenAI-style choices, invalid JSON fallback, and thrown ai.run() catch paths
+    const openAiOut = sanitizeAiOutageAnalysis(
+      {
+        choices: [
+          {
+            message: {
+              content: 'prefix {broken} {"summary":"Escaped \\"quote\\" test","likely_layer":"BadLayer","canadian_smb_impact":"","mitigations":["Check _status_","**Retry**"]}',
+            },
+          },
+        ],
+      },
+      "hash-1",
+      NOW_MS,
+    );
+    assert.ok(openAiOut);
+    assert.equal(openAiOut.likely_layer, "Unknown");
+    assert.match(openAiOut.summary, /Escaped "quote" test/);
+    assert.equal(sanitizeAiOutageAnalysis("no braces here", "h", NOW_MS), null);
+    assert.equal(sanitizeAiOutageAnalysis(null, "h", NOW_MS), null);
+    const throwingAi = {
+      async run() {
+        throw new Error("AI quota error");
+      },
+    };
+    const fakeInc: IncidentRow = {
+      incident_id: "x:1",
+      slug: "x",
+      vendor_incident_id: "1",
+      title: "Outage",
+      summary: "",
+      impact: "major_outage",
+      status: "investigating",
+      vendor_url: "https://eyeeh.ca/",
+      regions_json: "[]",
+      started_at_ms: NOW_MS,
+      updated_at_ms: NOW_MS,
+      resolved_at_ms: null,
+      source: "platform_probe",
+      ai_analysis_json: null,
+      ai_analyzed_at_ms: null,
+    };
+    assert.equal(await analyzeIncidentWithAi(throwingAi, undefined, fakeInc, "h", NOW_MS), null);
+    const fakeBreach: BreachRow = {
+      breach_id: "b:1",
+      source: "hibp",
+      entity_name: "Test Co",
+      domain: null,
+      title: "Breach",
+      summary: "Summary",
+      breach_date: null,
+      reported_at_ms: NOW_MS,
+      pwn_count: null,
+      data_classes_json: "[]",
+      sector: "Tech",
+      severity: "high",
+      verification: "confirmed_breach",
+      is_canadian: 1,
+      reference_url: "https://eyeeh.ca/",
+      attribution: "Test",
+      ai_summary: null,
+      updated_at_ms: NOW_MS,
+    };
+    assert.equal(await analyzeBreachWithAi(throwingAi, fakeBreach), null);
+    assert.equal(await analyzeBreachWithAi({ async run() { return { response: "too short" }; } }, fakeBreach), null);
+
+    // 4. src/sanitize.ts edge branches (unclosed script/comment/tag, invalid entities, short IPv4, long word truncation)
+    assert.equal(stripHtmlAndControl("Keep <script>unclosed evil", 200), "Keep");
+    assert.equal(stripHtmlAndControl("Keep <!-- unclosed comment", 200), "Keep");
+    assert.equal(stripHtmlAndControl("Keep <div truncated", 200), "Keep");
+    assert.equal(stripHtmlAndControl("1 < 5 &amp; &#9999999; &#xD800; ok", 200), "1 < 5 & ok");
+    assert.equal(stripHtmlAndControl("a".repeat(50), 20).length, 20);
+    assert.equal(isIpLiteral("0x7f000001"), true);
+    assert.equal(isIpLiteral("127.1"), true);
+    assert.equal(isIpLiteral("[::1]"), true);
+    assert.equal(validateHttpsUrl("https://user:pass@api.github.com/", ["api.github.com"]), null);
+    assert.equal(validateHttpsUrl("https://api.github.com:8443/", ["api.github.com"]), null);
+    assert.equal(validateHttpsUrl("not a url", ["api.github.com"]), null);
+  });
 });

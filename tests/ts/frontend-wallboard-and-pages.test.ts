@@ -395,5 +395,467 @@ describe("Network & Breaches pure helpers plus mobile/wallboard HTML & CSS contr
     assert.equal(networkJs.includes('window.addEventListener("hashchange"'), true);
     assert.equal(networkJs.includes("net-more-details net-more-details--up"), true);
     assert.equal(networkJs.includes('ev.key === "Escape"'), true);
+    assert.equal(networkJs.includes("function renderIspTable()"), true);
+  });
+
+  it("verifies WCAG 2.1.4 #shortcuts-toggle-btn persistence, single-key shortcut gating, and sort-button focus restoration across eyeeh.js, network.js, and breaches.js", async () => {
+    class MockEl {
+      tagName: string;
+      attrs: Record<string, string> = {};
+      children: MockEl[] = [];
+      parentNode: MockEl | null = null;
+      textContent = "";
+      value = "";
+      checked = false;
+      disabled = false;
+      hidden = false;
+      open = false;
+      isContentEditable = false;
+      options: MockEl[] = [];
+      listeners: Record<string, Array<(ev: Record<string, unknown>) => void>> = {};
+      private onFocus: (el: MockEl) => void;
+      private onIdSet: (id: string, el: MockEl) => void;
+
+      constructor(
+        tag: string,
+        onFocus: (el: MockEl) => void,
+        onIdSet: (id: string, el: MockEl) => void,
+        id?: string,
+      ) {
+        this.tagName = tag.toUpperCase();
+        this.onFocus = onFocus;
+        this.onIdSet = onIdSet;
+        if (id) {
+          this.attrs.id = id;
+          onIdSet(id, this);
+        }
+      }
+
+      get id(): string {
+        return this.attrs.id || "";
+      }
+
+      set id(v: string) {
+        this.attrs.id = v;
+        if (v) this.onIdSet(v, this);
+      }
+
+      get firstChild(): MockEl | null {
+        return this.children[0] ?? null;
+      }
+
+      get classList() {
+        const el = this;
+        const list = () => (el.attrs.class || "").split(/\s+/).filter(Boolean);
+        return {
+          add: (...cls: string[]) => {
+            const set = new Set([...list(), ...cls]);
+            el.attrs.class = [...set].join(" ");
+          },
+          remove: (...cls: string[]) => {
+            el.attrs.class = list().filter((c) => !cls.includes(c)).join(" ");
+          },
+          contains: (c: string) => list().includes(c),
+        };
+      }
+
+      setAttribute(k: string, v: string) {
+        this.attrs[k] = String(v);
+        if (k === "id" && v) this.onIdSet(String(v), this);
+      }
+
+      getAttribute(k: string): string | null {
+        return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null;
+      }
+
+      removeAttribute(k: string) {
+        delete this.attrs[k];
+      }
+
+      appendChild(c: MockEl): MockEl {
+        c.parentNode = this;
+        this.children.push(c);
+        return c;
+      }
+
+      removeChild(c: MockEl): MockEl {
+        const i = this.children.indexOf(c);
+        if (i !== -1) this.children.splice(i, 1);
+        c.parentNode = null;
+        return c;
+      }
+
+      addEventListener(ev: string, fn: (e: Record<string, unknown>) => void) {
+        this.listeners[ev] = this.listeners[ev] || [];
+        this.listeners[ev].push(fn);
+      }
+
+      focus() {
+        this.onFocus(this);
+      }
+
+      matches(sel: string): boolean {
+        const attrVal = sel.match(/^\[([a-z0-9_-]+)="([^"]*)"\]$/i);
+        if (attrVal) return this.getAttribute(attrVal[1]) === attrVal[2];
+        const attrOnly = sel.match(/^\[([a-z0-9_-]+)\]$/i);
+        if (attrOnly) return this.getAttribute(attrOnly[1]) !== null;
+        if (sel.startsWith(".")) return this.classList.contains(sel.slice(1));
+        if (sel.startsWith("#")) return this.id === sel.slice(1);
+        return this.tagName.toLowerCase() === sel.toLowerCase();
+      }
+
+      closest(sel: string): MockEl | null {
+        let cur: MockEl | null = this;
+        while (cur) {
+          if (cur.matches(sel)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      }
+
+      querySelectorAll(sel: string): MockEl[] {
+        const out: MockEl[] = [];
+        const walk = (n: MockEl) => {
+          for (const ch of n.children) {
+            if (ch.matches(sel)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(this);
+        return out;
+      }
+
+      querySelector(sel: string): MockEl | null {
+        return this.querySelectorAll(sel)[0] ?? null;
+      }
+
+      click() {
+        let cur: MockEl | null = this;
+        const ev: { target: MockEl; currentTarget: MockEl; preventDefault: () => void } = {
+          target: this,
+          currentTarget: this,
+          preventDefault: () => {},
+        };
+        while (cur) {
+          ev.currentTarget = cur;
+          for (const fn of cur.listeners.click || []) fn(ev);
+          cur = cur.parentNode;
+        }
+      }
+    }
+
+    function createInteractiveEnv(
+      relPath: string,
+      opts: {
+        initialStorage?: Record<string, string>;
+        fetchImpl: (url: string, init?: Record<string, unknown>) => Promise<unknown>;
+        selectorOverrides?: (make: (tag: string, id?: string) => MockEl) => Record<string, MockEl[]>;
+      },
+    ) {
+      const code = readFileSync(join(REPO_ROOT, relPath), "utf8");
+      const storage = new Map<string, string>(Object.entries(opts.initialStorage || {}));
+      const byId = new Map<string, MockEl>();
+      const docListeners: Record<string, Array<(ev: Record<string, unknown>) => void>> = {};
+      let focused: MockEl | null = null;
+      let fullscreenRequests = 0;
+
+      const onFocus = (el: MockEl) => {
+        focused = el;
+      };
+      const onIdSet = (id: string, el: MockEl) => {
+        byId.set(id, el);
+      };
+      const make = (tag: string, id?: string) => new MockEl(tag, onFocus, onIdSet, id);
+      const explicitNullIds = new Set(["shortcuts-toggle-btn"]);
+      const footerHost = make("div");
+      footerHost.setAttribute("class", "footer-disclosures");
+      const rootEl = make("html");
+      (rootEl as unknown as { requestFullscreen: () => Promise<void> }).requestFullscreen = () => {
+        fullscreenRequests += 1;
+        return Promise.resolve();
+      };
+      const extraSelectors = opts.selectorOverrides ? opts.selectorOverrides(make) : {};
+
+      const doc = {
+        readyState: "complete",
+        hidden: false,
+        documentElement: rootEl,
+        body: make("body"),
+        fullscreenElement: null as MockEl | null,
+        get activeElement() {
+          return focused;
+        },
+        getElementById(id: string): MockEl | null {
+          if (byId.has(id)) return byId.get(id)!;
+          if (explicitNullIds.has(id)) return null;
+          return make("div", id);
+        },
+        querySelector(sel: string): MockEl | null {
+          if (sel === ".footer-disclosures" || sel === ".footer-meta") return footerHost;
+          return extraSelectors[sel]?.[0] ?? null;
+        },
+        querySelectorAll(sel: string): MockEl[] {
+          return extraSelectors[sel] || [];
+        },
+        createElement: (tag: string) => make(tag),
+        createTextNode: (txt: string) => {
+          const t = make("#text");
+          t.textContent = txt;
+          return t;
+        },
+        addEventListener: (ev: string, fn: (e: Record<string, unknown>) => void) => {
+          docListeners[ev] = docListeners[ev] || [];
+          docListeners[ev].push(fn);
+        },
+        exitFullscreen: () => Promise.resolve(),
+      };
+
+      const localStorageMock = {
+        getItem: (k: string) => (storage.has(k) ? storage.get(k)! : null),
+        setItem: (k: string, v: string) => {
+          storage.set(k, String(v));
+        },
+        removeItem: (k: string) => {
+          storage.delete(k);
+        },
+      };
+
+      const win: Record<string, unknown> = {
+        location: { hash: "", search: "", pathname: "/", origin: "https://eyeeh.ca" },
+        history: { replaceState: () => {} },
+        matchMedia: () => ({ matches: false }),
+        localStorage: localStorageMock,
+        fetch: opts.fetchImpl,
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+        setInterval: () => 1,
+        clearInterval: () => {},
+        addEventListener: () => {},
+        document: doc,
+      };
+      win.window = win;
+
+      const sandbox: Record<string, unknown> = {
+        URL,
+        URLSearchParams,
+        AbortSignal,
+        Element: MockEl,
+        Date,
+        Number,
+        Math,
+        String,
+        Array,
+        Object,
+        Boolean,
+        RegExp,
+        Error,
+        Intl,
+        JSON,
+        Promise,
+        encodeURIComponent,
+        decodeURIComponent,
+        parseInt,
+        parseFloat,
+        isFinite,
+        setTimeout: win.setTimeout,
+        clearTimeout: win.clearTimeout,
+        setInterval: win.setInterval,
+        clearInterval: win.clearInterval,
+        fetch: opts.fetchImpl,
+        localStorage: localStorageMock,
+        window: win,
+        document: doc,
+        navigator: {},
+      };
+      sandbox.globalThis = sandbox;
+      vm.runInNewContext(code, sandbox, { filename: relPath });
+
+      const pressKey = (key: string) => {
+        let prevented = false;
+        const ev = {
+          key,
+          ctrlKey: false,
+          metaKey: false,
+          altKey: false,
+          target: doc.body,
+          preventDefault: () => {
+            prevented = true;
+          },
+        };
+        for (const fn of docListeners.keydown || []) fn(ev);
+        return prevented;
+      };
+
+      return {
+        byId,
+        storage,
+        rootEl,
+        extraSelectors,
+        getFocused: () => focused,
+        setFocused: (el: MockEl | null) => {
+          focused = el;
+        },
+        getFullscreenRequests: () => fullscreenRequests,
+        pressKey,
+      };
+    }
+
+    const flush = () => new Promise((r) => setTimeout(r, 25));
+
+    // 1. eyeeh.js: #shortcuts-toggle-btn + '/', 'r', 'w', 'k', 'f' suppression/activation + table sort focus restoration
+    let eyeehStatusFetches = 0;
+    const statusPayload = {
+      generated_at: new Date().toISOString(),
+      services: [
+        { slug: "aws", display_name: "AWS", category: "Productivity, Cloud & Identity", official_status_url: "https://health.aws.amazon.com/health/status", status: "operational", latency_ms: 80, uptime_24h_pct: 100, active_incidents: [], bars_24h: [] },
+        { slug: "cloudflare", display_name: "Cloudflare", category: "Productivity, Cloud & Identity", official_status_url: "https://www.cloudflarestatus.com/", status: "operational", latency_ms: 40, uptime_24h_pct: 99.9, active_incidents: [], bars_24h: [] },
+      ],
+      incidents: [],
+    };
+    const eyeehEnv = createInteractiveEnv("site/assets/js/eyeeh.js", {
+      fetchImpl: async (url) => {
+        if (url.includes("status.json")) {
+          eyeehStatusFetches += 1;
+          return { ok: true, json: async () => statusPayload };
+        }
+        return { ok: false, status: 404 };
+      },
+      selectorOverrides: (make) => {
+        const tableBtn = make("button");
+        tableBtn.setAttribute("data-view-choice", "table");
+        return { ".view-btn[data-view-choice]": [tableBtn] };
+      },
+    });
+    await flush();
+
+    const eyeehToggle = eyeehEnv.byId.get("shortcuts-toggle-btn");
+    assert.ok(eyeehToggle, "eyeeh.js must mount #shortcuts-toggle-btn");
+    assert.equal(eyeehToggle.getAttribute("aria-pressed"), "true");
+
+    // Disable shortcuts -> persist "1", suppress '/', 'r', 'w', 'k', 'f'
+    eyeehToggle.click();
+    assert.equal(eyeehEnv.storage.get("eyeeh.shortcuts.disabled"), "1");
+    assert.equal(eyeehToggle.getAttribute("aria-pressed"), "false");
+    const fetchesBeforeDisabled = eyeehStatusFetches;
+    eyeehEnv.setFocused(null);
+    assert.equal(eyeehEnv.pressKey("/"), false);
+    assert.equal(eyeehEnv.getFocused(), null);
+    assert.equal(eyeehEnv.pressKey("r"), false);
+    assert.equal(eyeehStatusFetches, fetchesBeforeDisabled);
+    assert.equal(eyeehEnv.pressKey("w"), false);
+    assert.notEqual(eyeehEnv.rootEl.getAttribute("data-wallboard"), "true");
+    assert.equal(eyeehEnv.pressKey("k"), false);
+    assert.equal(eyeehEnv.pressKey("f"), false);
+    assert.equal(eyeehEnv.getFullscreenRequests(), 0);
+
+    // Re-enable shortcuts -> persist "0", '/', 'r', 'w', 'k', 'f' all work
+    eyeehToggle.click();
+    assert.equal(eyeehEnv.storage.get("eyeeh.shortcuts.disabled"), "0");
+    assert.equal(eyeehToggle.getAttribute("aria-pressed"), "true");
+    assert.equal(eyeehEnv.pressKey("/"), true);
+    assert.equal(eyeehEnv.getFocused()?.id, "search-filter");
+    assert.equal(eyeehEnv.pressKey("r"), true);
+    await flush();
+    assert.ok(eyeehStatusFetches > fetchesBeforeDisabled);
+    assert.equal(eyeehEnv.pressKey("w"), true);
+    assert.equal(eyeehEnv.rootEl.getAttribute("data-wallboard"), "true");
+    assert.equal(eyeehEnv.pressKey("k"), true);
+    assert.equal(eyeehEnv.rootEl.getAttribute("data-wb-kiosk"), "true");
+    assert.equal(eyeehEnv.pressKey("f"), true);
+    assert.equal(eyeehEnv.getFullscreenRequests(), 1);
+    eyeehEnv.pressKey("w"); // exit wallboard
+
+    // Reload persistence: pre-seeded eyeeh.shortcuts.disabled = "1" stays off on boot
+    const eyeehReloaded = createInteractiveEnv("site/assets/js/eyeeh.js", {
+      initialStorage: { "eyeeh.shortcuts.disabled": "1" },
+      fetchImpl: async () => ({ ok: true, json: async () => statusPayload }),
+    });
+    await flush();
+    assert.equal(eyeehReloaded.byId.get("shortcuts-toggle-btn")?.getAttribute("aria-pressed"), "false");
+    assert.equal(eyeehReloaded.pressKey("/"), false);
+
+    // Table sort focus restoration after clearNode(refs.serviceGrid)
+    eyeehEnv.extraSelectors[".view-btn[data-view-choice]"][0].click();
+    const svcGrid = eyeehEnv.byId.get("service-grid")!;
+    const oldSvcSort = svcGrid.querySelector('[data-sort-col="name"]');
+    assert.ok(oldSvcSort, "Expected table sort button in #service-grid");
+    oldSvcSort.click();
+    const newSvcSort = eyeehEnv.getFocused();
+    assert.ok(newSvcSort && newSvcSort !== oldSvcSort && newSvcSort.getAttribute("data-sort-col") === "name");
+
+    // 2. network.js: #shortcuts-toggle-btn + '/', 'r' suppression/activation + ISP table sort focus restoration
+    let netFetches = 0;
+    const netPayload = {
+      generated_at: new Date().toISOString(),
+      summary: { total_asns: 2, operational: 2, degraded: 0, outage: 0 },
+      networks: [
+        { asn: 577, name: "Bell Canada", tier: "tier1", region: "National", status: "operational", ioda_bgp_latest: 100, atlas_ca_connected: 12 },
+        { asn: 812, name: "Rogers", tier: "tier1", region: "National", status: "operational", ioda_bgp_latest: 95, atlas_ca_connected: 9 },
+      ],
+      dns: [],
+      vendor_dns: [],
+      ixps: [],
+      events: [],
+    };
+    const netEnv = createInteractiveEnv("site/assets/js/network.js", {
+      fetchImpl: async () => {
+        netFetches += 1;
+        return { ok: true, json: async () => netPayload };
+      },
+    });
+    await flush();
+    const netToggle = netEnv.byId.get("shortcuts-toggle-btn");
+    assert.ok(netToggle, "network.js must mount #shortcuts-toggle-btn");
+    netToggle.click();
+    assert.equal(netEnv.storage.get("eyeeh.shortcuts.disabled"), "1");
+    const netFetchesDisabled = netFetches;
+    assert.equal(netEnv.pressKey("/"), false);
+    assert.equal(netEnv.pressKey("r"), false);
+    assert.equal(netFetches, netFetchesDisabled);
+    netToggle.click();
+    assert.equal(netEnv.storage.get("eyeeh.shortcuts.disabled"), "0");
+    assert.equal(netEnv.pressKey("/"), true);
+    assert.equal(netEnv.getFocused()?.id, "isp-search");
+    assert.equal(netEnv.pressKey("r"), true);
+    await flush();
+    assert.ok(netFetches > netFetchesDisabled);
+
+    const ispWrap = netEnv.byId.get("isp-table-wrap")!;
+    const oldNetSort = ispWrap.querySelector('[data-sort-col="name"]');
+    assert.ok(oldNetSort, "Expected sort button in #isp-table-wrap");
+    oldNetSort.click();
+    const newNetSort = netEnv.getFocused();
+    assert.ok(newNetSort && newNetSort !== oldNetSort && newNetSort.getAttribute("data-sort-col") === "name");
+
+    // 3. breaches.js: #shortcuts-toggle-btn + '/', 'r' suppression/activation
+    let breachFetches = 0;
+    const breachPayload = {
+      generated_at: new Date().toISOString(),
+      counts: {},
+      breaches: [],
+      feed_health: [],
+    };
+    const breachEnv = createInteractiveEnv("site/assets/js/breaches.js", {
+      fetchImpl: async () => {
+        breachFetches += 1;
+        return { ok: true, json: async () => breachPayload };
+      },
+    });
+    await flush();
+    const breachToggle = breachEnv.byId.get("shortcuts-toggle-btn");
+    assert.ok(breachToggle, "breaches.js must mount #shortcuts-toggle-btn");
+    breachToggle.click();
+    assert.equal(breachEnv.storage.get("eyeeh.shortcuts.disabled"), "1");
+    const breachFetchesDisabled = breachFetches;
+    assert.equal(breachEnv.pressKey("/"), false);
+    breachEnv.pressKey("r");
+    assert.equal(breachFetches, breachFetchesDisabled);
+    breachToggle.click();
+    assert.equal(breachEnv.storage.get("eyeeh.shortcuts.disabled"), "0");
+    assert.equal(breachEnv.pressKey("/"), true);
+    assert.equal(breachEnv.getFocused()?.id, "breach-search");
+    breachEnv.pressKey("r");
+    await flush();
+    assert.ok(breachFetches > breachFetchesDisabled);
   });
 });

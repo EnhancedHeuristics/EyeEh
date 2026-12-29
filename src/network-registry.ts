@@ -66,7 +66,7 @@ const TIER_SET = new Set<string>(CANADIAN_NETWORK_TIERS);
 const PROVINCE_SET = new Set<string>(PROVINCE_CODES);
 const MAX_DOH_RESOLVERS = 4;
 
-function validateRegistry(input: unknown): CanadianNetworksConfig {
+export function validateRegistry(input: unknown): CanadianNetworksConfig {
   if (typeof input !== "object" || input === null) {
     throw new Error("canadian-networks.json must be an object");
   }

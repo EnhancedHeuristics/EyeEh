@@ -18,7 +18,7 @@ Every contributor, maintainer, and automated agent working on **EyeEh** (`https:
    - `33` services are partitioned across `3` deterministic shards of `11` services per tick (`6`-minute full cycle).
    - Max `4` concurrent outbound fetches (of Cloudflare's `6` simultaneous connection limit), each with `AbortSignal.timeout(4000)`.
    - Mandatory `await res.body?.cancel()` on unused, `304`, non-`200`, or oversized response bodies.
-   - Each shard performs `19`/`20`/`18` service + advisory fetches across Shards `0`/`1`/`2` (`<= 40` worst-case external subrequests including scheduled `:00`–`:08`/`:30`–`:38` breach or `:12`–`:58` network batches and redirect hops, within the `50` subrequest cap); probe lightweight documented platform/API/OIDC/gateway endpoints directly with `<= 128 KB` streaming probe caps (`<= 512 KB` advisories) so parsing stays inside the `10 ms` Free CPU limit.
+   - Each shard performs `19`/`20`/`18` service + advisory fetches across Shards `0`/`1`/`2` (`<= 40` worst-case external subrequests including scheduled `:02`–`:09`/`:32`–`:39` breach or `:12`–`:58` network batches and redirect hops, within the `50` subrequest cap); probe lightweight documented platform/API/OIDC/gateway endpoints directly with `<= 128 KB` streaming probe caps (`<= 512 KB` advisories) so parsing stays inside the `10 ms` Free CPU limit.
    - **Zero** Cloudflare Workflows (to avoid the `3,000` steps/day Free-tier cap).
 
 4. **`E4` — Edge Cache-Busting, RFC 9111 `Cache-Control` & Random-Path `404` R2 Class B Shield:**

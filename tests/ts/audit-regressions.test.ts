@@ -29,15 +29,25 @@ import {
   computeNextServiceStateRow,
   loadAllServiceStates,
   loadEnrichedRansomLookIds,
+  loadNetworkDnsStates,
+  loadNetworkMeta,
+  loadNetworkMetaByKey,
   loadRecentBreaches,
   loadRecentIncidents,
+  loadRecentNetworkEvents,
   persistShardResults,
   persistVendorAdvisories,
   pruneRetentionTick,
+  reconcileVanishedRadarEvents,
   refreshDailyRollups,
   toUtcDay,
+  updateBreachAiSummary,
+  updateIncidentAiAnalysis,
   upsertBreaches,
+  upsertNetworkDnsStates,
+  upsertNetworkEvents,
   upsertNetworkIspStates,
+  upsertNetworkMeta,
 } from "../../src/d1-ledger.ts";
 import { runPollTick } from "../../src/index.ts";
 import { CANADIAN_NETWORKS } from "../../src/network-registry.ts";
@@ -2132,5 +2142,253 @@ describe("remediation regression coverage (H1, M1-M3, L2, L3, 0008)", () => {
       fallbackDoc.services.find((s) => s.slug === "interac")?.ca_cloud_regions,
       ["aws:ca-central-1"],
     );
+  });
+
+  it("Wave 3: covers d1-ledger multi-chunk atomic batching, RSS notModified 24h expiry, duplicate probe sweep, and RansomLook preservation", async () => {
+    const d1 = new SqliteD1Adapter();
+
+    // 1. RSS notModified resolves stale (>24h) vendor_advisory incidents
+    d1.db.exec(`
+      INSERT INTO incidents (incident_id, slug, vendor_incident_id, title, summary, impact, status, vendor_url, regions_json, started_at_ms, updated_at_ms, resolved_at_ms, source)
+      VALUES ('aws:stale-rss', 'aws', 'stale-rss', 'Old RSS', 'desc', 'degraded', 'investigating', 'https://status.aws.amazon.com/', '[]', ${NOW_MS - 30 * 3_600_000}, ${NOW_MS - 25 * 3_600_000}, NULL, 'vendor_advisory');
+    `);
+    const rssExpiry = await persistVendorAdvisories(
+      d1,
+      [{ slug: "aws", fetched: true, notModified: true, failed: false, authoritative: false, isRssWindowed: true, httpStatus: 304, etag: null, lastModified: null, contentSha256: null, incidents: [] }],
+      NOW_MS,
+      new Set(["aws"]),
+    );
+    assert.equal(rssExpiry.incidentsMutated, true);
+    const expiredRow = d1.db
+      .prepare("SELECT status, resolved_at_ms FROM incidents WHERE incident_id = 'aws:stale-rss'")
+      .get() as { status: string; resolved_at_ms: number | null };
+    assert.equal(expiredRow.status, "resolved");
+    assert.equal(expiredRow.resolved_at_ms, NOW_MS);
+
+    // 2. Duplicate open platform_probe incident sweep when !runAuthoritativeSweep
+    d1.db.exec(`
+      INSERT INTO incidents (incident_id, slug, vendor_incident_id, title, summary, impact, status, vendor_url, regions_json, started_at_ms, updated_at_ms, resolved_at_ms, source)
+      VALUES ('github:old-probe', 'github', 'old-probe', 'Old probe', 'desc', 'major_outage', 'investigating', 'https://www.githubstatus.com/', '[]', ${NOW_MS - 600_000}, ${NOW_MS - 300_000}, NULL, 'platform_probe');
+    `);
+    const sweepRes = await persistShardResults(
+      d1,
+      new Map(),
+      [
+        {
+          slug: "github",
+          shard: 0,
+          status: "major_outage",
+          status_detail: "failing",
+          region_summary: {},
+          incidents: [
+            {
+              incident_id: "github:new-probe",
+              slug: "github",
+              vendor_incident_id: "new-probe",
+              title: "New probe",
+              summary: "failing",
+              impact: "major_outage",
+              status: "investigating",
+              vendor_url: "https://www.githubstatus.com/",
+              regions: [],
+              ca_impacted: true,
+              started_at_ms: NOW_MS,
+              updated_at_ms: NOW_MS,
+              resolved_at_ms: null,
+              source: "platform_probe",
+            },
+          ],
+          etag: null,
+          last_modified: null,
+          content_sha256: null,
+          checked_at_ms: NOW_MS,
+          latency_ms: 100,
+          http_status: 503,
+          not_modified: false,
+          failed: true,
+          consecutive_failures: 2,
+          backoff_until_ms: 0,
+          incidents_authoritative: false,
+        },
+      ],
+      NOW_MS,
+      new Set(["github"]),
+    );
+    assert.equal(sweepRes.incidentsMutated, true);
+    const oldProbeRow = d1.db
+      .prepare("SELECT status, resolved_at_ms FROM incidents WHERE incident_id = 'github:old-probe'")
+      .get() as { status: string; resolved_at_ms: number | null };
+    assert.equal(oldProbeRow.status, "resolved");
+    assert.equal(oldProbeRow.resolved_at_ms, NOW_MS);
+
+    // 3. Multi-chunk (>50 statements) atomic batching in persistShardResults
+    const prevHour = Math.floor(NOW_MS / 3_600_000) * 3_600_000 - 3_600_000;
+    const prevStates = new Map<string, ServiceStateRow>();
+    const manyResults = CATALOG.services.map((svc) => {
+      prevStates.set(svc.slug, {
+        slug: svc.slug,
+        shard: svc.shard,
+        status: "operational",
+        status_detail: "ok",
+        region_summary_json: "{}",
+        etag: null,
+        last_modified: null,
+        content_sha256: null,
+        last_checked_at_ms: prevHour + 60_000,
+        last_changed_at_ms: prevHour,
+        consecutive_failures: 0,
+        backoff_until_ms: 0,
+        last_latency_ms: 80,
+        last_http_status: 200,
+        hr_bucket_ms: prevHour,
+        hr_total: 2,
+        hr_op: 2,
+        hr_deg: 0,
+        hr_out: 0,
+        hr_maint: 0,
+        hr_unk: 0,
+        hr_worst: "operational",
+        hr_lat_sum: 160,
+        hr_lat_cnt: 2,
+        hr_lat_max: 90,
+        hr_flaps: 0,
+      });
+      return {
+        slug: svc.slug,
+        shard: svc.shard,
+        status: "operational" as const,
+        status_detail: "ok",
+        region_summary: {},
+        incidents: [],
+        etag: null,
+        last_modified: null,
+        content_sha256: null,
+        checked_at_ms: NOW_MS,
+        latency_ms: 75,
+        http_status: 200,
+        not_modified: false,
+        failed: false,
+        consecutive_failures: 0,
+        backoff_until_ms: 0,
+        incidents_authoritative: true,
+      };
+    });
+    const bigPersist = await persistShardResults(d1, prevStates, manyResults, NOW_MS);
+    assert.equal(bigPersist.flushedHourlyRows.length, 33);
+
+    // 4. upsertBreaches preserves enriched RansomLook pwn_count/summary/data_classes when unenriched list arrives later
+    const enrichedRl: BreachRow = {
+      breach_id: "rlook:999",
+      source: "ransomlook_leaks",
+      entity_name: "maple.ca",
+      domain: "maple.ca",
+      title: "maple.ca — indexed data leak",
+      summary: "Archive size: 2GB. Records: 50,000.",
+      breach_date: "2026-11-01",
+      reported_at_ms: Date.parse("2026-11-01T00:00:00Z"),
+      pwn_count: 50000,
+      data_classes_json: '["email","phone"]',
+      sector: "Indexed Data Leak (Canada)",
+      severity: "high",
+      verification: "data_leak",
+      is_canadian: 1,
+      reference_url: "https://www.ransomlook.io/leaks",
+      attribution: "CIRCL RansomLook",
+      ai_summary: "Check exposure.",
+      updated_at_ms: NOW_MS,
+    };
+    await upsertBreaches(d1, [enrichedRl]);
+    await upsertBreaches(d1, [
+      {
+        ...enrichedRl,
+        summary: "Data leak archive indexed by CIRCL RansomLook.",
+        breach_date: null,
+        reported_at_ms: NOW_MS - 180 * 86_400_000,
+        pwn_count: null,
+        data_classes_json: "[]",
+        severity: "low",
+        ai_summary: null,
+      },
+    ]);
+    const keptRl = d1.db
+      .prepare("SELECT summary, pwn_count, data_classes_json, severity, ai_summary FROM breaches WHERE breach_id = 'rlook:999'")
+      .get() as { summary: string; pwn_count: number; data_classes_json: string; severity: string; ai_summary: string };
+    assert.equal(keptRl.pwn_count, 50000);
+    assert.equal(keptRl.data_classes_json, '["email","phone"]');
+    assert.equal(keptRl.severity, "high");
+    assert.equal(keptRl.ai_summary, "Check exposure.");
+
+    // 5. Direct SQLite coverage of network DNS/events/meta, AI updates, and Radar vanished-event reconciliation
+    await updateBreachAiSummary(d1, "rlook:999", "Updated AI summary.", NOW_MS);
+    await updateIncidentAiAnalysis(d1, "github:new-probe", '{"summary":"ok"}', NOW_MS);
+    await upsertNetworkDnsStates(d1, [
+      {
+        resolver_key: "cf_1111",
+        label: "Cloudflare",
+        provider: "Cloudflare",
+        endpoint_url: "https://cloudflare-dns.com/dns-query",
+        protocol: "doh_json",
+        target_qname: "eyeeh.ca",
+        target_qtype: "A",
+        status: "operational",
+        latency_ms: 25,
+        http_status: 200,
+        dns_status: 0,
+        dnssec_ad: 1,
+        answer_count: 2,
+        status_detail: "OK",
+        checked_at_ms: NOW_MS,
+      },
+    ]);
+    assert.equal((await loadNetworkDnsStates(d1)).rows.length, 1);
+
+    await upsertNetworkEvents(d1, [
+      {
+        event_id: "radar:hijack:open1",
+        source: "radar",
+        entity_type: "asn",
+        entity_code: "812",
+        entity_name: "AS812",
+        datasource: "radar_bgp_hijack",
+        title: "Open hijack",
+        summary: "Summary",
+        severity: "high",
+        score: 7,
+        started_at_ms: NOW_MS - 3_600_000,
+        ended_at_ms: null,
+        reference_url: "https://radar.cloudflare.com/as812",
+        updated_at_ms: NOW_MS - 3_600_000,
+      },
+      {
+        event_id: "radar:hijack:stay1",
+        source: "radar",
+        entity_type: "asn",
+        entity_code: "577",
+        entity_name: "AS577",
+        datasource: "radar_bgp_hijack",
+        title: "Still open hijack",
+        summary: "Summary",
+        severity: "high",
+        score: 8,
+        started_at_ms: NOW_MS - 1_800_000,
+        ended_at_ms: null,
+        reference_url: "https://radar.cloudflare.com/as577",
+        updated_at_ms: NOW_MS - 1_800_000,
+      },
+    ]);
+    await reconcileVanishedRadarEvents(
+      d1,
+      ["radar_bgp_hijack", "radar_outage"],
+      new Map([["radar_bgp_hijack", ["radar:hijack:stay1"]]]),
+      NOW_MS,
+    );
+    const loadedNetEvents = (await loadRecentNetworkEvents(d1, 10)).rows;
+    assert.equal(loadedNetEvents.find((e) => e.event_id === "radar:hijack:open1")?.ended_at_ms, NOW_MS);
+    assert.equal(loadedNetEvents.find((e) => e.event_id === "radar:hijack:stay1")?.ended_at_ms, null);
+
+    await upsertNetworkMeta(d1, [{ meta_key: "ca_ixps", payload_json: "[]", updated_at_ms: NOW_MS }]);
+    assert.equal((await loadNetworkMeta(d1)).rows.length, 1);
+    assert.equal((await loadNetworkMetaByKey(d1, "ca_ixps")).row?.meta_key, "ca_ixps");
+    assert.equal((await loadNetworkMetaByKey(d1, "missing_key")).row, null);
   });
 });

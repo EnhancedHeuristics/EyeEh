@@ -897,5 +897,323 @@ describe("Sector Editions & EYEEH-SHELL-CORE Parity (sector.js)", () => {
     assert.equal(builderJs.includes('t(" (opens in new tab)", " (s\'ouvre dans un nouvel onglet)")'), true);
     assert.equal(builderJs.includes("createTimeoutSignal(10000)"), true);
   });
+
+  it("restores keyboard focus across clearNode() re-renders on sector cartogram tiles and builder controls", async () => {
+    class MockDomNode {
+      tagName: string;
+      attrs: Record<string, string> = {};
+      children: MockDomNode[] = [];
+      parentNode: MockDomNode | null = null;
+      textContent = "";
+      value = "";
+      checked = false;
+      disabled = false;
+      hidden = false;
+      selected = false;
+      options: MockDomNode[] = [];
+      listeners: Record<string, Array<(ev: Record<string, unknown>) => void>> = {};
+      private onFocus: (n: MockDomNode) => void;
+      private onId: (id: string, n: MockDomNode) => void;
+
+      constructor(tag: string, onFocus: (n: MockDomNode) => void, onId: (id: string, n: MockDomNode) => void, id?: string) {
+        this.tagName = tag.toUpperCase();
+        this.onFocus = onFocus;
+        this.onId = onId;
+        if (id) {
+          this.attrs.id = id;
+          onId(id, this);
+        }
+      }
+
+      get id(): string {
+        return this.attrs.id || "";
+      }
+
+      set id(v: string) {
+        this.attrs.id = v;
+        if (v) this.onId(v, this);
+      }
+
+      get firstChild(): MockDomNode | null {
+        return this.children[0] ?? null;
+      }
+
+      setAttribute(k: string, v: string) {
+        this.attrs[k] = String(v);
+        if (k === "id" && v) this.onId(String(v), this);
+        if (k === "value") this.value = String(v);
+      }
+
+      getAttribute(k: string): string | null {
+        if (k === "value" && !Object.prototype.hasOwnProperty.call(this.attrs, "value")) return this.value;
+        return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null;
+      }
+
+      removeAttribute(k: string) {
+        delete this.attrs[k];
+      }
+
+      appendChild(c: MockDomNode): MockDomNode {
+        c.parentNode = this;
+        this.children.push(c);
+        return c;
+      }
+
+      removeChild(c: MockDomNode): MockDomNode {
+        const i = this.children.indexOf(c);
+        if (i !== -1) this.children.splice(i, 1);
+        c.parentNode = null;
+        return c;
+      }
+
+      addEventListener(ev: string, fn: (e: Record<string, unknown>) => void) {
+        this.listeners[ev] = this.listeners[ev] || [];
+        this.listeners[ev].push(fn);
+      }
+
+      focus() {
+        this.onFocus(this);
+      }
+
+      querySelectorAll(): MockDomNode[] {
+        return [];
+      }
+
+      querySelector(): MockDomNode | null {
+        return null;
+      }
+
+      fire(evName: string) {
+        const ev = { target: this, currentTarget: this, preventDefault: () => {} };
+        for (const fn of this.listeners[evName] || []) fn(ev);
+      }
+    }
+
+    const collect = (root: MockDomNode): MockDomNode[] => {
+      const out: MockDomNode[] = [root];
+      for (const ch of root.children) out.push(...collect(ch));
+      return out;
+    };
+
+    const sectorsData = JSON.parse(readFileSync(SECTORS_PATH, "utf8"));
+    const regionsData = JSON.parse(readFileSync(REGIONS_PATH, "utf8"));
+    const fallbackData = JSON.parse(readFileSync(join(SITE_DIR, "assets", "data", "catalog-fallback.json"), "utf8"));
+    const flush = () => new Promise((r) => setTimeout(r, 30));
+
+    // 1. sector.js: cartogram tile focus restoration & #region-detail dynamic aria-labelledby
+    {
+      const code = readFileSync(SECTOR_JS_PATH, "utf8");
+      const byId = new Map<string, MockDomNode>();
+      let focused: MockDomNode | null = null;
+      const getFocused = (): MockDomNode | null => focused;
+      const make = (tag: string, id?: string) => new MockDomNode(tag, (n) => { focused = n; }, (k, n) => { byId.set(k, n); }, id);
+      const body = make("body");
+      body.setAttribute("data-page-mode", "edition");
+      body.setAttribute("data-sector", "financial-services");
+      const main = make("main", "main-content");
+      main.setAttribute("data-sector-slug", "financial-services");
+      const matrix = make("ul", "region-matrix");
+      const detail = make("div", "region-detail");
+      detail.setAttribute("hidden", "");
+
+      const doc = {
+        readyState: "complete",
+        hidden: false,
+        body,
+        documentElement: make("html"),
+        getElementById: (id: string) => byId.get(id) ?? make("div", id),
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        createElement: (tag: string) => make(tag),
+        createTextNode: (txt: string) => {
+          const n = make("#text");
+          n.textContent = txt;
+          return n;
+        },
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      };
+
+      const mockFetch = async (url: string) => {
+        if (url.includes("sectors.json")) return { ok: true, json: async () => sectorsData };
+        if (url.includes("regions-ca.json")) return { ok: true, json: async () => regionsData };
+        if (url.includes("status.json")) {
+          return {
+            ok: true,
+            json: async () => ({
+              generated_at: new Date().toISOString(),
+              services: [
+                { slug: "interac", display_name: "Interac", status: "operational", latency_ms: 45, uptime_24h_pct: 100 },
+                { slug: "moneris", display_name: "Moneris", status: "operational", latency_ms: 60, uptime_24h_pct: 100 },
+              ],
+              incidents: [],
+            }),
+          };
+        }
+        if (url.includes("network-ca.json")) {
+          return { ok: true, json: async () => ({ generated_at: new Date().toISOString(), networks: [], ixps: [], events: [] }) };
+        }
+        return { ok: false, status: 404 };
+      };
+
+      const win: Record<string, unknown> = {
+        location: { hash: "", search: "", pathname: "/sectors/financial-services/", origin: "https://eyeeh.ca" },
+        history: { replaceState: () => {} },
+        matchMedia: () => ({ matches: false }),
+        localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+        fetch: mockFetch,
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+        addEventListener: () => {},
+        document: doc,
+      };
+      win.window = win;
+
+      const sandbox: Record<string, unknown> = {
+        URL, URLSearchParams, AbortSignal, Date, Number, Math, String, Array, Object, Boolean, RegExp, Error, Intl, JSON, Promise,
+        encodeURIComponent, decodeURIComponent, parseInt, parseFloat, isFinite,
+        setTimeout: win.setTimeout, clearTimeout: win.clearTimeout, fetch: mockFetch,
+        localStorage: win.localStorage, window: win, document: doc, navigator: {},
+      };
+      sandbox.globalThis = sandbox;
+      vm.runInNewContext(code, sandbox, { filename: "sector.js" });
+      await flush();
+
+      const oldOnTile = collect(matrix).find((n) => n.attrs["data-region-code"] === "ON");
+      assert.ok(oldOnTile, "Expected ON cartogram tile in #region-matrix");
+      oldOnTile.fire("click");
+      const focusedAfterSelect = getFocused();
+      assert.ok(focusedAfterSelect && focusedAfterSelect !== oldOnTile && focusedAfterSelect.attrs["data-region-code"] === "ON", "Focus must restore to newly rendered ON tile");
+      assert.equal(focusedAfterSelect.attrs["aria-pressed"], "true");
+      assert.equal(detail.attrs["aria-labelledby"], "region-detail-title");
+
+      // Second click deselects ON, keeps focus on rebuilt ON tile, and removes aria-labelledby
+      focusedAfterSelect.fire("click");
+      const focusedAfterDeselect = getFocused();
+      assert.ok(focusedAfterDeselect && focusedAfterDeselect !== focusedAfterSelect && focusedAfterDeselect.attrs["data-region-code"] === "ON");
+      assert.equal(focusedAfterDeselect.attrs["aria-pressed"], "false");
+      assert.equal(detail.getAttribute("aria-labelledby"), null);
+    }
+
+    // 2. builder.js: focus restoration across blueprint radio, category button, service checkbox, tier select, and region tile
+    {
+      const code = readFileSync(BUILDER_JS_PATH, "utf8");
+      const byId = new Map<string, MockDomNode>();
+      let focused: MockDomNode | null = null;
+      const getFocused = (): MockDomNode | null => focused;
+      const make = (tag: string, id?: string) => new MockDomNode(tag, (n) => { focused = n; }, (k, n) => { byId.set(k, n); }, id);
+      const presetGrid = make("div", "preset-grid");
+      const catBar = make("div", "svc-cat-bar");
+      const svcList = make("ul", "svc-picker-list");
+      const regMatrix = make("ul", "builder-region-matrix");
+
+      const doc = {
+        readyState: "complete",
+        hidden: false,
+        body: make("body"),
+        documentElement: make("html"),
+        getElementById: (id: string) => byId.get(id) ?? make("div", id),
+        querySelector: (sel: string) => {
+          const bpMatch = sel.match(/#preset-grid input\[name="blueprint"\]\[value="([^"]+)"\]/);
+          if (bpMatch) {
+            return collect(presetGrid).find((n) => n.tagName === "INPUT" && n.attrs.name === "blueprint" && n.value === bpMatch[1]) ?? null;
+          }
+          return null;
+        },
+        querySelectorAll: () => [],
+        createElement: (tag: string) => make(tag),
+        createTextNode: (txt: string) => {
+          const n = make("#text");
+          n.textContent = txt;
+          return n;
+        },
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      };
+
+      const mockFetch = async (url: string) => {
+        if (url.includes("sectors.json")) return { ok: true, json: async () => sectorsData };
+        if (url.includes("regions-ca.json")) return { ok: true, json: async () => regionsData };
+        if (url.includes("catalog-fallback.json")) return { ok: true, json: async () => fallbackData };
+        return { ok: false, status: 404 };
+      };
+
+      const win: Record<string, unknown> = {
+        location: { hash: "", search: "", pathname: "/builder/", origin: "https://eyeeh.ca" },
+        history: { replaceState: () => {} },
+        matchMedia: () => ({ matches: false }),
+        localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+        fetch: mockFetch,
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+        addEventListener: () => {},
+        document: doc,
+      };
+      win.window = win;
+
+      const sandbox: Record<string, unknown> = {
+        URL, URLSearchParams, AbortSignal, Date, Number, Math, String, Array, Object, Boolean, RegExp, Error, Intl, JSON, Promise,
+        TextEncoder, TextDecoder, Uint8Array, Uint32Array, DataView,
+        encodeURIComponent, decodeURIComponent, parseInt, parseFloat, isFinite,
+        setTimeout: win.setTimeout, clearTimeout: win.clearTimeout, fetch: mockFetch,
+        localStorage: win.localStorage, window: win, document: doc, navigator: {},
+      };
+      sandbox.globalThis = sandbox;
+      vm.runInNewContext(code, sandbox, { filename: "builder.js" });
+      await flush();
+
+      // (a) Blueprint radio selection restores focus onto newly rendered matching radio
+      const oldRadio = collect(presetGrid).find((n) => n.tagName === "INPUT" && n.attrs.name === "blueprint" && n.value === "healthcare");
+      assert.ok(oldRadio, "Expected healthcare blueprint radio in #preset-grid");
+      oldRadio.checked = true;
+      oldRadio.fire("change");
+      const fRadio = getFocused();
+      assert.ok(fRadio && fRadio !== oldRadio && fRadio.tagName === "INPUT" && fRadio.value === "healthcare");
+
+      // (b) Category filter button click restores focus onto newly rendered category button
+      const catBtns = collect(catBar).filter((n) => Boolean(n.attrs["data-svc-cat"]) && n.attrs["data-svc-cat"] !== "all");
+      assert.ok(catBtns.length > 0, "Expected category buttons in #svc-cat-bar");
+      const oldCat = catBtns[0];
+      const catName = oldCat.attrs["data-svc-cat"];
+      oldCat.fire("click");
+      const fCat = getFocused();
+      assert.ok(fCat && fCat !== oldCat && fCat.attrs["data-svc-cat"] === catName);
+
+      // Reset category back to "all"
+      const allCat = collect(catBar).find((n) => n.attrs["data-svc-cat"] === "all")!;
+      allCat.fire("click");
+
+      // (c) Service checkbox toggle restores focus onto newly rendered checkbox for that slug
+      const oldCb = collect(svcList).find((n) => n.tagName === "INPUT" && n.attrs.type === "checkbox");
+      assert.ok(oldCb, "Expected service checkbox in #svc-picker-list");
+      const cbId = oldCb.id;
+      oldCb.checked = !oldCb.checked;
+      oldCb.fire("change");
+      const fCb = getFocused();
+      assert.ok(fCb && fCb !== oldCb && fCb.id === cbId);
+
+      // Ensure service is checked so its tier <select> is enabled, then test tier select focus restoration
+      let enabledSel = collect(svcList).find((n) => n.tagName === "SELECT" && !n.disabled);
+      if (!enabledSel) {
+        const cbNow = collect(svcList).find((n) => n.id === cbId)!;
+        cbNow.checked = true;
+        cbNow.fire("change");
+        enabledSel = collect(svcList).find((n) => n.tagName === "SELECT" && !n.disabled);
+      }
+      assert.ok(enabledSel, "Expected enabled tier <select> in #svc-picker-list");
+      const tierSlug = enabledSel.attrs["data-tier-slug"];
+      enabledSel.value = "high";
+      enabledSel.fire("change");
+      const fSel = getFocused();
+      assert.ok(fSel && fSel !== enabledSel && fSel.tagName === "SELECT" && fSel.attrs["data-tier-slug"] === tierSlug);
+
+      // (d) Province cartogram button click restores focus onto newly rendered province button
+      const oldRegBtn = collect(regMatrix).find((n) => n.attrs["data-region-btn"] === "ON");
+      assert.ok(oldRegBtn, "Expected ON button in #builder-region-matrix");
+      oldRegBtn.fire("click");
+      const fReg = getFocused();
+      assert.ok(fReg && fReg !== oldRegBtn && fReg.attrs["data-region-btn"] === "ON");
+    }
+  });
 });
 

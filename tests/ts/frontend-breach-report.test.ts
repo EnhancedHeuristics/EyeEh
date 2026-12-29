@@ -154,10 +154,35 @@ describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
       assert.deepEqual([...api.detectClientPiiOrSecrets(fpDraft)], []);
     }
 
-    // Linear PEM_RE ReDoS check (no quadratic blowup on 10k spaces)
-    const t0 = performance.now();
-    assert.deepEqual([...api.detectClientPiiOrSecrets({ summary: "-----BEGIN " + " ".repeat(10_000) + "X" })], []);
-    assert.ok(performance.now() - t0 < 50);
+    // 32 KB ReDoS timing assertions (<50ms each) across all client privacy regexes
+    const clientRedosVectors: Array<[string, string]> = [
+      ["ohip 32KB spaces", "ohip" + " ".repeat(32_000) + "!"],
+      ["ramq 32KB spaces", "ramq" + " ".repeat(32_000) + "!"],
+      ["phn 32KB spaces", "phn" + " ".repeat(32_000) + "!"],
+      ["bearer 32KB spaces", "Authorization" + " ".repeat(32_000) + "!"],
+      ["pem 32KB spaces", "-----BEGIN " + " ".repeat(32_000) + "X"],
+      ["pem 32KB alternating", "-----BEGIN " + "A ".repeat(16_000) + "NOT A KEY"],
+      ["sin-like 32KB non-Luhn", "130-692-543 ".repeat(2_600)],
+      ["card-like 32KB non-Luhn", "4111-1111-1111-1112 ".repeat(1_600)],
+      ["url 32KB repeated scheme", "https://".repeat(4_000)],
+      ["cred 32KB dotted domain", "a@" + "a.".repeat(15_000) + "!"],
+    ];
+    for (const [label, payload] of clientRedosVectors) {
+      const t0 = performance.now();
+      assert.deepEqual([...api.detectClientPiiOrSecrets({ summary: payload })], []);
+      const elapsed = performance.now() - t0;
+      assert.ok(elapsed < 50, `Client ReDoS regression on "${label}": ${elapsed.toFixed(2)}ms`);
+    }
+
+    // Unicode dash/space/\p{Mn}/full-width evasion parity on client
+    for (const tricky of [
+      "SIN 130\u2011692\u2011544 leaked",
+      "SIN 130\u00A0692\u3000544 leaked",
+      "SIN 130\uFE0F-692\u034F-544 leaked",
+      "SIN \uFF11\uFF13\uFF10-\uFF16\uFF19\uFF12-\uFF15\uFF14\uFF14 leaked",
+    ]) {
+      assert.ok(api.detectClientPiiOrSecrets({ summary: tricky }).length >= 1);
+    }
 
     // PoW solver works with pre-allocated scratch buffers and scales max iterations up to 28 bits
     assert.ok(api.computePowMaxIterations(22) > 5_000_000);
@@ -184,8 +209,9 @@ describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
     // Verify HTML markup invariants & complete data-i18n coverage
     const html = readFileSync(HTML_PATH, "utf8");
     const js = readFileSync(JS_PATH, "utf8");
-    assert.ok(html.includes('href="/assets/css/eyeeh.css?v=15"'));
-    assert.ok(html.includes('src="/assets/js/breach-report.js?v=4" defer'));
+    assert.ok(html.includes('href="/assets/css/eyeeh.css?v=16"'));
+    assert.ok(html.includes('href="/assets/css/knowledge.css?v=4"'));
+    assert.ok(html.includes('src="/assets/js/breach-report.js?v=5" defer'));
     assert.equal(html.includes('class="br-safety-banner" role="alert"'), false);
     assert.ok(html.includes('id="br-urls" name="evidence_urls" maxlength="3000"'));
     assert.ok(html.includes('id="br-receipt-id"') && html.includes('maxlength="40"'));

@@ -33,6 +33,10 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
+DEFAULT_MAX_RESPONSE_BYTES = 1_048_576
+LARGE_JSON_MAX_RESPONSE_BYTES = 8_388_608
+
+
 @dataclass(frozen=True)
 class ProbeSpec:
     name: str
@@ -40,6 +44,7 @@ class ProbeSpec:
     url: str
     user_agent: str
     expected: str
+    max_bytes: int = DEFAULT_MAX_RESPONSE_BYTES
 
 
 def build_probe_matrix(
@@ -100,6 +105,7 @@ def build_probe_matrix(
             url=f"{site}/assets/data/satellites-tle.json",
             user_agent=DEFAULT_UA,
             expected="HTTP 200 JSON NORAD GP/TLE spacecraft catalog",
+            max_bytes=LARGE_JSON_MAX_RESPONSE_BYTES,
         ),
         ProbeSpec(
             name="canadian_sovereign_tle",
@@ -375,6 +381,7 @@ def _perform_request(
     url: str,
     user_agent: str,
     timeout: int,
+    max_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
 ) -> tuple[int, dict[str, str], bytes]:
     opener = urllib.request.build_opener(_NoRedirectHandler())
     if method == "POST" and url.rstrip("/").endswith("/mcp"):
@@ -389,7 +396,7 @@ def _perform_request(
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
         with opener.open(req, timeout=timeout) as resp:
-            raw = resp.read(1_048_576)
+            raw = resp.read(max_bytes)
             hdrs = {k.lower(): v for k, v in resp.headers.items()}
             return int(resp.status), hdrs, raw
     except urllib.error.HTTPError as exc:
@@ -963,7 +970,7 @@ def run_probes(
             ProbeSpec(
                 "region_notice_css",
                 "GET",
-                f"{site}/assets/css/eyeeh.css?v=15",
+                f"{site}/assets/css/eyeeh.css?v=16",
                 ua,
                 "HTTP 200 text/css stylesheet for dashboard and regional notice",
             ),
@@ -1020,7 +1027,7 @@ def run_probes(
             time.sleep(0.5)
         try:
             status, hdrs, raw = _perform_request(
-                spec.method, spec.url, spec.user_agent, timeout
+                spec.method, spec.url, spec.user_agent, timeout, max_bytes=spec.max_bytes
             )
             errs = _evaluate_probe(
                 spec,

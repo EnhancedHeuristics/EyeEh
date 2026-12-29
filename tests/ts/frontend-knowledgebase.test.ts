@@ -508,13 +508,33 @@ describe("EyeEh regulated-industry knowledgebase frontend", () => {
     assert.ok(fundEnv.allText(fundEnv.elementsById.get("panel-programs")!).includes("Paysage du financement f\u00e9d\u00e9ral et provincial"));
     assert.ok(fundEnv.allText(fundEnv.elementsById.get("panel-tax")!).includes("Remboursabilit\u00e9"));
 
-    // Wave 2: self-assessment restores keyboard focus on click, malformed author_url doesn't crash, nav pager, fr-CA lang
+    // Wave 2/3: self-assessment restores keyboard focus on Yes, No, and Reset button clicks; malformed author_url doesn't crash; nav pager; fr-CA lang
     const assessPanel = guideEnv.elementsById.get("panel-assessment")!;
     const firstYes = guideEnv.collectAll(assessPanel).find((n) => n.attrs["data-choice"] === "yes");
     assert.ok(firstYes);
     for (const fn of firstYes.listeners.click || []) fn();
-    const focusedAns = guideEnv.getFocused();
-    assert.ok(focusedAns && focusedAns !== firstYes && focusedAns.attrs["data-choice"] === "yes" && focusedAns.attrs["data-q-id"] === firstYes.attrs["data-q-id"]);
+    const focusedYes = guideEnv.getFocused();
+    assert.ok(focusedYes && focusedYes !== firstYes && focusedYes.attrs["data-choice"] === "yes" && focusedYes.attrs["data-q-id"] === firstYes.attrs["data-q-id"]);
+    assert.equal(focusedYes.attrs["aria-pressed"], "true");
+
+    const matchingNo = guideEnv.collectAll(assessPanel).find(
+      (n) => n.attrs["data-choice"] === "no" && n.attrs["data-q-id"] === firstYes.attrs["data-q-id"],
+    );
+    assert.ok(matchingNo);
+    for (const fn of matchingNo.listeners.click || []) fn();
+    const focusedNo = guideEnv.getFocused();
+    assert.ok(focusedNo && focusedNo !== matchingNo && focusedNo.attrs["data-choice"] === "no" && focusedNo.attrs["data-q-id"] === firstYes.attrs["data-q-id"]);
+    assert.equal(focusedNo.attrs["aria-pressed"], "true");
+
+    const resetBtn = guideEnv.collectAll(assessPanel).find(
+      (n) => n.tagName === "BUTTON" && (guideEnv.allText(n).includes("Reset Answers") || guideEnv.allText(n).includes("Réinitialiser les réponses")),
+    );
+    assert.ok(resetBtn, "Expected Reset button in assessment panel");
+    for (const fn of resetBtn.listeners.click || []) fn();
+    const focusedReset = guideEnv.getFocused();
+    assert.ok(focusedReset && focusedReset !== resetBtn && focusedReset.tagName === "BUTTON");
+    assert.ok(guideEnv.allText(focusedReset).includes("Reset Answers") || guideEnv.allText(focusedReset).includes("Réinitialiser les réponses"));
+    assert.ok(guideEnv.allText(assessPanel).includes("0 / 10"));
 
     const malformedMedical = JSON.parse(JSON.stringify(medical)) as Record<string, unknown>;
     ((malformedMedical.funding as Record<string, unknown>).attribution as Record<string, unknown>).author_url = "javascript:alert(1)";

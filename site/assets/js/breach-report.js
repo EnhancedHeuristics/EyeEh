@@ -375,20 +375,20 @@
 
   var CRA_BN_RE = /\b\d{9}\s?(?:RC|RP|RT|RM|RZ|RR|RD|RE|RN|RG|SL|LT|ZA)\d{4}\b/gi;
   var IPV4_LITERAL_RE = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
-  var URL_NUMERIC_PATH_SLUG_RE = /(https?:\/\/[^\s?#]*?)\/\d{9}(?=\/|$|[?#])/gi;
+  var URL_TOKEN_RE = /https?:\/\/[^\s?#]{1,512}/gi;
   var SIN_RE = /\b(\d{3})[\s.\-\/]?(\d{3})[\s.\-\/]?(\d{3})\b/g;
-  var OHIP_LABELED_RE = /\b(?:ohip|health\s*card)\s*(?:#|no\.?|number)?\s*[:=]?\s*\d{4}[-\s]?\d{3}[-\s]?\d{3}(?:[-\s]?[A-Z]{2})?\b/i;
+  var OHIP_LABELED_RE = /\b(?:ohip|health[ \t]{0,4}card)(?:[ \t]{0,4}(?:#|no\.?|number))?[ \t]{0,4}[:=]?[ \t]{0,4}\d{4}[-\s]?\d{3}[-\s]?\d{3}(?:[-\s]?[A-Z]{2})?\b/i;
   var OHIP_UNLABELED_RE = /\b\d{4}[-\s]\d{3}[-\s]\d{3}[-\s]?[A-Z]{2}\b|\b\d{10}-[A-Z]{2}\b/;
-  var RAMQ_LABELED_RE = /\b(?:ramq|nam|assurance\s+maladie)\s*(?:#|no\.?|number|num[e\u00e9]ro)?\s*[:=]?\s*[A-Z]{4}[-\s]?\d{4}[-\s]?\d{4}\b/i;
+  var RAMQ_LABELED_RE = /\b(?:ramq|nam|assurance[ \t]{1,4}maladie)(?:[ \t]{0,4}(?:#|no\.?|number|num[e\u00e9]ro))?[ \t]{0,4}[:=]?[ \t]{0,4}[A-Z]{4}[-\s]?\d{4}[-\s]?\d{4}\b/i;
   var RAMQ_UNLABELED_RE = /\b[A-Z]{4}[-\s]\d{2}(?:0[1-9]|1[0-2]|5[1-9]|6[0-2])[-\s](?:0[1-9]|[12]\d|3[01])\d{2}\b/;
-  var PHN_RE = /\b(?:phn|care\s*card|personal\s+health\s+(?:number|id))\s*(?:#|no\.?|number)?\s*[:=]?\s*\d{3,4}[-\s]?\d{3}[-\s]?\d{3,4}\b/i;
+  var PHN_RE = /\b(?:phn|care[ \t]{0,4}card|personal[ \t]{1,4}health[ \t]{1,4}(?:number|id))(?:[ \t]{0,4}(?:#|no\.?|number))?[ \t]{0,4}[:=]?[ \t]{0,4}\d{3,4}[-\s]?\d{3}[-\s]?\d{3,4}\b/i;
   var CARD_RE = /\b\d(?:[\s.\-\/]?\d){12,18}\b/g;
   var PEM_RE = /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----/i;
   var TOKEN_RE = /\b(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{20,}|eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}|cf(?:at|ut)?_[A-Za-z0-9_-]{30,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{35}|sk-proj-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{30,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{30,})\b/;
-  var BEARER_HEADER_RE = /\bAuthorization\s*:\s*Bearer\s+[A-Za-z0-9._~+/=-]{20,}\b/i;
+  var BEARER_HEADER_RE = /\bAuthorization[ \t]{0,4}:[ \t]{0,8}Bearer[ \t]{1,8}[A-Za-z0-9._~+/=-]{20,}\b/i;
   var DB_URI_CRED_RE = /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|amqps|mssql):\/\/[^/\s:@]{1,64}:[^/\s@]{4,128}@[^\s/]{2,}/i;
-  var CRED_COLON_LINE_RE = /^[ \t]*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}[ \t]*[:\t|][ \t]*[^\s]{6,}(?:[ \t]+\([^)\r\n]{1,32}\))?[ \t]*$/gm;
-  var CRED_CSV_LINE_RE = /^[ \t]*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}[,;][^\s,;]{6,}(?:[,;][^\r\n]{0,64})?[ \t]*$/gm;
+  var CRED_COLON_LINE_RE = /^[ \t]{0,16}[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,10}[A-Za-z]{2,63}[ \t]{0,8}[:\t|][ \t]{0,8}[^\s]{6,256}(?:[ \t]{1,4}\([^)\r\n]{1,32}\))?[ \t]{0,16}$/gm;
+  var CRED_CSV_LINE_RE = /^[ \t]{0,16}[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,10}[A-Za-z]{2,63}[,;][^\s,;]{6,256}(?:[,;][^\r\n]{0,64})?[ \t]{0,16}$/gm;
 
   function detectClientPiiOrSecrets(draft) {
     var d = draft && typeof draft === "object" ? draft : {};
@@ -422,7 +422,7 @@
     var sinCorpus = corpus
       .replace(CRA_BN_RE, " ")
       .replace(IPV4_LITERAL_RE, " ")
-      .replace(URL_NUMERIC_PATH_SLUG_RE, "$1/");
+      .replace(URL_TOKEN_RE, function (u) { return u.replace(/\/\d{9}(?=\/|$)/g, "/"); });
     SIN_RE.lastIndex = 0;
     var m;
     while ((m = SIN_RE.exec(sinCorpus)) !== null) {

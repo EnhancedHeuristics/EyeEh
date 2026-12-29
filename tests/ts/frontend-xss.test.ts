@@ -292,7 +292,7 @@ describe("EyeEh pure-static frontend security & invariants", () => {
     const regionUnavailableHtml = readFileSync(join(SITE_DIR, "region-unavailable", "index.html"), "utf8");
     assert.equal(/<script\b/i.test(regionUnavailableHtml), false, "region-unavailable/index.html must contain zero script tags");
 
-    // Wave 2: hand-authored HTML CSS cache-buster parity (?v=15) & GovData (CA) footer links
+    // Wave 3: hand-authored HTML CSS/JS cache-buster parity (?v=16 et al.) & GovData (CA) footer links
     for (const rel of [
       "index.html",
       join("network", "index.html"),
@@ -303,8 +303,21 @@ describe("EyeEh pure-static frontend security & invariants", () => {
       "404.html",
     ]) {
       const html = readFileSync(join(SITE_DIR, rel), "utf8");
-      assert.equal(html.includes("/assets/css/eyeeh.css?v=15"), true, `${rel} must load eyeeh.css?v=15`);
+      assert.equal(html.includes("/assets/css/eyeeh.css?v=16"), true, `${rel} must load eyeeh.css?v=16`);
     }
+    assert.equal(indexHtml.includes("/assets/js/eyeeh.js?v=17"), true, "index.html must load eyeeh.js?v=17");
+    assert.equal(
+      readFileSync(join(SITE_DIR, "network", "index.html"), "utf8").includes("/assets/js/network.js?v=9"),
+      true,
+      "network/index.html must load network.js?v=9",
+    );
+    assert.equal(
+      readFileSync(join(SITE_DIR, "breaches", "index.html"), "utf8").includes("/assets/js/breaches.js?v=19"),
+      true,
+      "breaches/index.html must load breaches.js?v=19",
+    );
+    assert.equal(builderHtml.includes("/assets/css/editions.css?v=4"), true, "builder/index.html must load editions.css?v=4");
+    assert.equal(builderHtml.includes("/assets/js/builder.js?v=4"), true, "builder/index.html must load builder.js?v=4");
     for (const rel of [
       "index.html",
       join("network", "index.html"),
@@ -360,6 +373,101 @@ describe("EyeEh pure-static frontend security & invariants", () => {
     );
     assert.equal(locPaths.has("/sectors/custom/"), false);
     assert.equal(locPaths.has("/region-unavailable/"), false);
+  });
+
+  it("enforces uniform ?v=<n> asset cache-buster versions across all site/**/*.html pages", () => {
+    const assetVersions = new Map<string, Set<string>>();
+    const assetRefRe = /\b(?:href|src)="(\/assets\/(?:css|js)\/[^"?#]+)(?:\?v=(\d+))?"/g;
+
+    for (const filePath of walkFiles(SITE_DIR)) {
+      if (!filePath.endsWith(".html")) continue;
+      const html = readFileSync(filePath, "utf8");
+      for (const m of html.matchAll(assetRefRe)) {
+        const assetPath = m[1];
+        const ver = m[2];
+        assert.ok(ver, `${filePath} references ${assetPath} without ?v=<n> cache-buster`);
+        let seen = assetVersions.get(assetPath);
+        if (!seen) {
+          seen = new Set<string>();
+          assetVersions.set(assetPath, seen);
+        }
+        seen.add(ver);
+      }
+    }
+
+    assert.ok(assetVersions.size >= 10, `Expected >= 10 versioned CSS/JS assets, found ${assetVersions.size}`);
+    for (const [assetPath, versions] of assetVersions.entries()) {
+      assert.equal(
+        versions.size,
+        1,
+        `Asset ${assetPath} has split ?v= versions across site/**/*.html: ${[...versions].join(", ")}`,
+      );
+    }
+  });
+
+  it("enforces site/privacy/index.html EN/FR section count, heading-outline, and GovData parity", () => {
+    const html = readFileSync(join(SITE_DIR, "privacy", "index.html"), "utf8");
+
+    const openSections = (html.match(/<section\b/gi) || []).length;
+    const closeSections = (html.match(/<\/section>/gi) || []).length;
+    assert.equal(openSections, closeSections, "privacy/index.html must have balanced <section> tags");
+    assert.ok(openSections >= 20, `Expected >= 20 <section> elements, found ${openSections}`);
+
+    const metaDesc = html.match(/<meta name="description" content="([^"]+)">/)?.[1] ?? "";
+    const ogDesc = html.match(/<meta property="og:description" content="([^"]+)">/)?.[1] ?? "";
+    assert.equal(metaDesc.includes("govdata.eyeeh.ca"), true);
+    assert.equal(metaDesc.includes("govdata-api.eyeeh.ca"), true);
+    assert.equal(ogDesc.includes("govdata.eyeeh.ca"), true);
+    assert.equal(ogDesc.includes("govdata-api.eyeeh.ca"), true);
+
+    const enStart = html.indexOf('<div id="en"');
+    const dividerIdx = html.indexOf('<hr class="legal-divider">');
+    const frStart = html.indexOf('<section id="fr"');
+    const articleEnd = html.indexOf("</article>");
+    assert.ok(enStart > 0 && dividerIdx > enStart && frStart > dividerIdx && articleEnd > frStart);
+
+    const enHtml = html.slice(enStart, dividerIdx);
+    const frHtml = html.slice(frStart, articleEnd);
+
+    const enHeadings = [...enHtml.matchAll(/<h2 id="(en-[a-z-]+)">/g)].map((m) => m[1]);
+    const frHeadings = [...frHtml.matchAll(/<h3 id="(fr-[a-z-]+)">/g)].map((m) => m[1]);
+    const expectedSuffixes = [
+      "scope",
+      "minimization",
+      "website",
+      "intake",
+      "android",
+      "sources",
+      "rights",
+      "children",
+      "changes",
+    ];
+    assert.deepEqual(enHeadings, expectedSuffixes.map((s) => `en-${s}`));
+    assert.deepEqual(frHeadings, ["fr-summary-table-heading", ...expectedSuffixes.map((s) => `fr-${s}`)]);
+    assert.equal(enHeadings.length, frHeadings.length - 1);
+
+    // Inside <section id="fr">, ONLY #fr-heading may be <h2>; all subsections use <h3>
+    const frH2s = [...frHtml.matchAll(/<h2\b[^>]*>/gi)].map((m) => m[0]);
+    assert.equal(frH2s.length, 1, "FR section must have exactly one <h2> (#fr-heading)");
+    assert.equal(frH2s[0].includes('id="fr-heading"'), true);
+
+    // Quick-reference summary tables in EN and FR have matching 5 rows + Android App ID in both
+    const enTable = html.slice(html.indexOf('<section id="summary-table"'), enStart);
+    const frTable = frHtml.slice(frHtml.indexOf('<section id="fr-summary-table"'), frHtml.indexOf('<nav class="legal-toc"'));
+    const enRows = (enTable.match(/<th scope="row">/g) || []).length;
+    const frRows = (frTable.match(/<th scope="row">/g) || []).length;
+    assert.equal(enRows, 5);
+    assert.equal(frRows, enRows);
+
+    // Section 3 (EN & FR) explicitly covers govdata.eyeeh.ca and govdata-api.eyeeh.ca
+    const enSec3 = enHtml.slice(enHtml.indexOf('id="en-website"'), enHtml.indexOf('id="en-intake"'));
+    const frSec3 = frHtml.slice(frHtml.indexOf('id="fr-website"'), frHtml.indexOf('id="fr-intake"'));
+    for (const sec of [enSec3, frSec3]) {
+      assert.equal(sec.includes("govdata.eyeeh.ca"), true);
+      assert.equal(sec.includes("govdata-api.eyeeh.ca"), true);
+    }
+    assert.equal(enHtml.includes("com.aistudio.eyeeh.krmxqv"), true);
+    assert.equal(frHtml.includes("com.aistudio.eyeeh.krmxqv"), true);
   });
 
   it("enforces Modern Web Guidance native dialog, dark mode, and strict CSP headers", () => {

@@ -601,18 +601,34 @@ export function parseRipestatAnnouncedPrefixesJson(jsonBody: string): {
   v6_prefixes_ris: number | null;
   v4_ips: number | null;
 } {
-  const parsed = JSON.parse(jsonBody) as { data?: { prefixes?: unknown } };
+  const parsed = JSON.parse(jsonBody) as {
+    data?: { prefixes?: unknown; query_endtime?: unknown };
+  };
   const prefixes = parsed.data?.prefixes;
   if (!Array.isArray(prefixes)) {
     return { v4_prefixes_ris: null, v6_prefixes_ris: null, v4_ips: null };
   }
+  const queryEnd =
+    typeof parsed.data?.query_endtime === "string" && parsed.data.query_endtime.trim().length > 0
+      ? parsed.data.query_endtime.trim()
+      : null;
   const seen = new Set<string>();
   let v4Prefixes = 0;
   let v6Prefixes = 0;
   let v4Ips = 0;
   for (const item of prefixes) {
     if (typeof item !== "object" || item === null) continue;
-    const raw = (item as Record<string, unknown>).prefix;
+    const obj = item as Record<string, unknown>;
+    if (queryEnd && Array.isArray(obj.timelines) && obj.timelines.length > 0) {
+      const activeAtEnd = obj.timelines.some(
+        (tl) =>
+          typeof tl === "object" &&
+          tl !== null &&
+          (tl as Record<string, unknown>).endtime === queryEnd,
+      );
+      if (!activeAtEnd) continue;
+    }
+    const raw = obj.prefix;
     if (typeof raw !== "string") continue;
     const prefix = raw.trim();
     if (!prefix || seen.has(prefix)) continue;
@@ -1258,12 +1274,13 @@ export async function fetchDueCanadianNetworkHealth(
           if (rs.ris_peers_v6_total !== null) row.ris_peers_v6_total = rs.ris_peers_v6_total;
           if (rs.observed_neighbours !== null) row.observed_neighbours = rs.observed_neighbours;
         } catch {
-          // RIPEstat routing-status can exceed 4s on huge transit ASNs (e.g. AS852); fall back to announced-prefixes.
+          // RIPEstat routing-status can exceed 4s on huge transit ASNs (e.g. AS852); fall back to announced-prefixes (1h window for fast response).
           if (result.fetchCount < MAX_NETWORK_FETCHES_PER_TICK) {
             try {
               result.fetchCount += 1;
+              const apStartIso = new Date(nowMs - 3_600_000).toISOString().slice(0, 19) + "Z";
               const apRes = await fetchQuarantined(
-                `https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS${entry.asn}&sourceapp=${SOURCE_APP}`,
+                `https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS${entry.asn}&starttime=${encodeURIComponent(apStartIso)}&sourceapp=${SOURCE_APP}`,
                 RIPESTAT_HOSTS,
                 { fetchImpl, maxRedirects: 0, maxBytes: 524_288 },
               );

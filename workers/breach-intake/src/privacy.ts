@@ -55,33 +55,33 @@ export function normalizeForPrivacyScan(text: string): string {
 const CRA_BN_RE = /\b\d{9}\s?(?:RC|RP|RT|RM|RZ|RR|RD|RE|RN|RG|SL|LT|ZA)\d{4}\b/gi;
 const IPV4_LITERAL_RE =
   /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
-const URL_NUMERIC_PATH_SLUG_RE = /(https?:\/\/[^\s?#]*?)\/\d{9}(?=\/|$|[?#])/gi;
+const URL_TOKEN_RE = /https?:\/\/[^\s?#]{1,512}/gi;
 const SIN_CANDIDATE_RE = /\b(\d{3})[\s.\-\/]?(\d{3})[\s.\-\/]?(\d{3})\b/g;
 
-// Health cards: case-insensitive when explicitly labeled; strict uppercase & structured when unlabeled
-// so legitimate Canadian Signal phone contacts ("4373321211 on Signal") and phrases ("from 2024 2025") pass.
+// Health cards: case-insensitive when explicitly labeled (bounded whitespace to guarantee O(n));
+// strict uppercase & structured when unlabeled so Canadian Signal phone contacts and year phrases pass.
 const OHIP_LABELED_RE =
-  /\b(?:ohip|health\s*card)\s*(?:#|no\.?|number)?\s*[:=]?\s*\d{4}[-\s]?\d{3}[-\s]?\d{3}(?:[-\s]?[A-Z]{2})?\b/i;
+  /\b(?:ohip|health[ \t]{0,4}card)(?:[ \t]{0,4}(?:#|no\.?|number))?[ \t]{0,4}[:=]?[ \t]{0,4}\d{4}[-\s]?\d{3}[-\s]?\d{3}(?:[-\s]?[A-Z]{2})?\b/i;
 const OHIP_UNLABELED_RE = /\b\d{4}[-\s]\d{3}[-\s]\d{3}[-\s]?[A-Z]{2}\b|\b\d{10}-[A-Z]{2}\b/;
 const RAMQ_LABELED_RE =
-  /\b(?:ramq|nam|assurance\s+maladie)\s*(?:#|no\.?|number|num[eé]ro)?\s*[:=]?\s*[A-Z]{4}[-\s]?\d{4}[-\s]?\d{4}\b/i;
+  /\b(?:ramq|nam|assurance[ \t]{1,4}maladie)(?:[ \t]{0,4}(?:#|no\.?|number|num[eé]ro))?[ \t]{0,4}[:=]?[ \t]{0,4}[A-Z]{4}[-\s]?\d{4}[-\s]?\d{4}\b/i;
 const RAMQ_UNLABELED_RE =
   /\b[A-Z]{4}[-\s]\d{2}(?:0[1-9]|1[0-2]|5[1-9]|6[0-2])[-\s](?:0[1-9]|[12]\d|3[01])\d{2}\b/;
 const PHN_RE =
-  /\b(?:phn|care\s*card|personal\s+health\s+(?:number|id))\s*(?:#|no\.?|number)?\s*[:=]?\s*\d{3,4}[-\s]?\d{3}[-\s]?\d{3,4}\b/i;
+  /\b(?:phn|care[ \t]{0,4}card|personal[ \t]{1,4}health[ \t]{1,4}(?:number|id))(?:[ \t]{0,4}(?:#|no\.?|number))?[ \t]{0,4}[:=]?[ \t]{0,4}\d{3,4}[-\s]?\d{3}[-\s]?\d{3,4}\b/i;
 
 const CARD_CANDIDATE_RE = /\b\d(?:[\s.\-\/]?\d){12,18}\b/g;
 const PEM_KEY_RE = /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----/i;
 const SECRET_TOKEN_RE =
   /\b(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{20,}|eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}|cf(?:at|ut)?_[A-Za-z0-9_-]{30,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{35}|sk-proj-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{30,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{30,})\b/;
-const BEARER_HEADER_RE = /\bAuthorization\s*:\s*Bearer\s+[A-Za-z0-9._~+/=-]{20,}\b/i;
+const BEARER_HEADER_RE = /\bAuthorization[ \t]{0,4}:[ \t]{0,8}Bearer[ \t]{1,8}[A-Za-z0-9._~+/=-]{20,}\b/i;
 const DB_URI_CRED_RE =
   /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|amqps|mssql):\/\/[^/\s:@]{1,64}:[^/\s@]{4,128}@[^\s/]{2,}/i;
 
 const CRED_COLON_LINE_RE =
-  /^[ \t]*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}[ \t]*[:\t|][ \t]*[^\s]{6,}(?:[ \t]+\([^)\r\n]{1,32}\))?[ \t]*$/gm;
+  /^[ \t]{0,16}[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,10}[A-Za-z]{2,63}[ \t]{0,8}[:\t|][ \t]{0,8}[^\s]{6,256}(?:[ \t]{1,4}\([^)\r\n]{1,32}\))?[ \t]{0,16}$/gm;
 const CRED_CSV_LINE_RE =
-  /^[ \t]*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}[,;][^\s,;]{6,}(?:[,;][^\r\n]{0,64})?[ \t]*$/gm;
+  /^[ \t]{0,16}[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,10}[A-Za-z]{2,63}[,;][^\s,;]{6,256}(?:[,;][^\r\n]{0,64})?[ \t]{0,16}$/gm;
 
 /**
  * Deterministic hard-block against accidental PII, PHI, payment cards, or secret dumps.
@@ -126,7 +126,7 @@ export function detectProhibitedPiiOrSecrets(submission: BreachTipSubmission): P
   const sinCorpus = corpus
     .replace(CRA_BN_RE, " ")
     .replace(IPV4_LITERAL_RE, " ")
-    .replace(URL_NUMERIC_PATH_SLUG_RE, "$1/");
+    .replace(URL_TOKEN_RE, (u) => u.replace(/\/\d{9}(?=\/|$)/g, "/"));
   SIN_CANDIDATE_RE.lastIndex = 0;
   let sinMatch: RegExpExecArray | null;
   while ((sinMatch = SIN_CANDIDATE_RE.exec(sinCorpus)) !== null) {

@@ -95,7 +95,11 @@ class TestAtlasGenerator(unittest.TestCase):
 
     def test_wave2_a11y_footer_url_and_cr_hardening(self) -> None:
         html_text = (REPO_ROOT / "site" / "atlas" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('href="/assets/css/eyeeh.css?v=15"', html_text)
+        self.assertIn('href="/assets/css/eyeeh.css?v=16"', html_text)
+        self.assertIn('href="/assets/css/editions.css?v=4"', html_text)
+        self.assertIn('href="/assets/css/knowledge.css?v=4"', html_text)
+        self.assertIn('href="/assets/css/atlas.css?v=4"', html_text)
+        self.assertIn('src="/assets/js/atlas.js?v=5"', html_text)
         self.assertIn('id="footer-govdata-link" href="https://govdata.eyeeh.ca"', html_text)
         self.assertIn(
             '<strong data-i18n="footer_privacy_label">Privacy:</strong> <span data-i18n="footer_privacy">',

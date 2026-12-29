@@ -109,11 +109,11 @@ HEX32_RE = re.compile(r"\b[0-9a-f]{32}\b", re.IGNORECASE)
 IPV4_LABEL_RE = re.compile(r"^(?:\d+|0x[0-9a-f]+)$", re.IGNORECASE)
 DISALLOWED_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".home.arpa")
 
-EYEEH_CSS_HREF = "/assets/css/eyeeh.css?v=15"
-EDITIONS_CSS_HREF = "/assets/css/editions.css?v=3"
-KNOWLEDGE_CSS_HREF = "/assets/css/knowledge.css?v=3"
-ATLAS_CSS_HREF = "/assets/css/atlas.css?v=3"
-ATLAS_JS_SRC = "/assets/js/atlas.js?v=4"
+EYEEH_CSS_HREF = "/assets/css/eyeeh.css?v=16"
+EDITIONS_CSS_HREF = "/assets/css/editions.css?v=4"
+KNOWLEDGE_CSS_HREF = "/assets/css/knowledge.css?v=4"
+ATLAS_CSS_HREF = "/assets/css/atlas.css?v=4"
+ATLAS_JS_SRC = "/assets/js/atlas.js?v=5"
 
 BRAND_SVG = """          <svg class="brand-mark" width="44" height="28" viewBox="0 0 44 28" aria-hidden="true" focusable="false">
             <path class="brand-eye-sclera" d="M2 14C8.2 2.6 35.8 2.6 42 14C35.8 25.4 8.2 25.4 2 14Z"/>

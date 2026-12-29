@@ -285,15 +285,15 @@ const NON_CANADIAN_FP_DOMAINS: ReadonlySet<string> = new Set([
 const INCIDENTAL_CA_MENTION_RE =
   /\b(?:sold|shipped|ships|shipping|deliver(?:s|ed|ing)?|available|marketed)\s+(?:in|to)\s+canada\b|\bcanadian\s+donors?\b/gi;
 const INCIDENTAL_CA_HINT_RE = /canad/i;
-const US_GEO_HINT_RE = /ontario|vancouver|yukon/;
-const DOT_CA_TOKEN_RE = /\b[a-z0-9-]+\.ca(?:\b|$)/;
+const US_GEO_HINT_RE = /ontario|vancouver|yukon/i;
+// Negative lookahead rejects second-level ".ca.<tld>" domains such as California AG "oag.ca.gov".
+const DOT_CA_TOKEN_RE = /\b[a-z0-9-]+\.ca(?:\b|$)(?!\.[a-z0-9])/i;
 
-// Case-sensitive pre-lowercased regex without lookaheads so V8 Irregexp compiles
-// a fast native matcher (no JS substring allocations, ~6x faster on 900-row HIBP).
-// Any match containing ontario/vancouver/yukon is verified against US_GEO_COLLISION_RE
-// and CANADIAN_ENTITY_RE to preserve exact disambiguation semantics.
-const CA_LOWER_FAST_RE =
-  /\b(?:canada|canadian|albertan?s?|ontario|quebec|québec|alberta|british columbia|manitoba|saskatchewan|nova scotia|new brunswick|newfoundland|prince edward island|yukon|nunavut|toronto|montreal|montréal|vancouver|ottawa|calgary|edmonton|winnipeg|halifax|desjardins|lifelabs|sobeys|loblaws?|shoppers drug mart|london drugs|canadian ?tire|canada ?goose|canada ?life|golf ?canada|indigo books|sun ?life|manulife|westjet|air ?canada|porter airlines|air transat|bell (?:canada|mts|media|mobility|aliant)|rogers (?:communications|wireless|media|bank|sports|cable|internet|tv|business|network|customers?|account|warns|says|reports|confirms|discloses|data|breach|cyber|incident)|rogers\.com|telus|fido|koodo|freedom mobile|vid[eé]otron|shaw (?:communications|cable|mobile|direct)|chatr|virgin plus|cogeco|sasktel|eastlink|canada revenue agency|cra-arc|agence du revenu du canada|shopify|wattpad|500px|ashley ?madison|giant ?tiger|scotiabank|rbc|cibc|bmo|td bank|national bank of canada|questrade|eq bank|tangerine bank|simplii|wealthsimple|kijiji|cineplex|lululemon|aritzia|tim ?hortons|aldo (?:group|shoes|canada)|stantec|blackberry|ncix|hootsuite|canada post|purolator|icbc|saaq|metrolinx|translink|bc hydro|hydro-qu[eé]bec|hydro one|enbridge|suncor|cenovus|bombardier|magna (?:international|powertrain|steyr|mining)|opentext|postmillennial|levitt-safety|radiologie|shopperplus|fair ?vote canada|school district 42|mcmaster university)\b/;
+// Prefix-grouped trie regex without lookaheads so V8 Irregexp compiles a leading-character
+// jump table directly over raw strings (no per-row .toLowerCase() or concatenation).
+// Any match containing ontario/vancouver/yukon is disambiguated via US_GEO_COLLISION_RE + CANADIAN_ENTITY_RE.
+const CA_ENTITY_FAST_RE =
+  /\b(?:500px|a(?:gence du revenu du canada|ir ?(?:canada|transat)|l(?:bertan?s?|do (?:group|shoes|canada))|ritzia|shley ?madison)|b(?:c hydro|ell (?:canada|mts|media|mobility|aliant)|lackberry|mo|ombardier|ritish columbia)|c(?:a(?:lgary|nad(?:a(?: ?(?:goose|life|post|revenue agency))?|ian(?: ?tire)?))|enovus|hatr|ibc|ineplex|ogeco|ra-arc)|desjardins|e(?:astlink|dmonton|nbridge|q bank)|f(?:air ?vote canada|ido|reedom mobile)|g(?:iant ?tiger|olf ?canada)|h(?:alifax|ootsuite|ydro(?:-qu[eé]bec| one))|i(?:cbc|ndigo books)|k(?:ijiji|oodo)|l(?:evitt-safety|ifelabs|oblaws?|ondon drugs|ululemon)|m(?:a(?:gna (?:international|powertrain|steyr|mining)|nitoba|nulife)|cmaster university|etrolinx|ontr[eé]al)|n(?:ational bank of canada|cix|ew(?: brunswick|foundland)|ova scotia|unavut)|o(?:ntario|pentext|ttawa)|p(?:orter airlines|ostmillennial|rince edward island|urolator)|q(?:u[eé]bec|uestrade)|r(?:adiologie|bc|ogers(?:\.com| (?:communications|wireless|media|bank|sports|cable|internet|tv|business|network|customers?|account|warns|says|reports|confirms|discloses|data|breach|cyber|incident)))|s(?:aaq|ask(?:atchewan|tel)|chool district 42|cotiabank|haw (?:communications|cable|mobile|direct)|hop(?:ify|per(?:plus|s drug mart))|implii|obeys|tantec|un(?: ?life|cor))|t(?:angerine bank|d bank|elus|im ?hortons|oronto|ranslink)|v(?:ancouver|id[eé]otron|irgin plus)|w(?:attpad|ealthsimple|estjet|innipeg)|yukon)\b/i;
 
 function scrubIncidentalCaMentions(text: string): string {
   return INCIDENTAL_CA_HINT_RE.test(text) ? text.replace(INCIDENTAL_CA_MENTION_RE, " ") : text;
@@ -317,19 +317,43 @@ function isCanadianDomain(raw: string | null | undefined): boolean {
   return host !== null && CA_DOMAIN_RE.test(host);
 }
 
+function hasDotCaHint(text: string): boolean {
+  return text.includes(".ca") || text.includes(".CA") || text.includes(".Ca");
+}
+
 function isCanadianText(text: string): boolean {
-  const lower = text.toLowerCase();
-  if (lower.includes(".ca") && DOT_CA_TOKEN_RE.test(lower)) {
+  if (hasDotCaHint(text) && DOT_CA_TOKEN_RE.test(text)) {
     return true;
   }
-  if (!CA_LOWER_FAST_RE.test(lower)) {
+  if (!CA_ENTITY_FAST_RE.test(text)) {
     return false;
   }
-  if (!US_GEO_HINT_RE.test(lower)) {
+  if (!US_GEO_HINT_RE.test(text)) {
     return true;
   }
   const scrubbed = text.replace(US_GEO_COLLISION_RE, " ");
   return CANADIAN_ENTITY_RE.test(scrubbed);
+}
+
+function matchesCanadianCatalogFields(
+  primaryFields: readonly string[],
+  description: string,
+): boolean {
+  for (const field of primaryFields) {
+    if (field && isCanadianText(field)) {
+      return true;
+    }
+  }
+  if (!description) {
+    return false;
+  }
+  if (hasDotCaHint(description) && DOT_CA_TOKEN_RE.test(description)) {
+    return true;
+  }
+  if (!CA_ENTITY_FAST_RE.test(description)) {
+    return false;
+  }
+  return isCanadianText(scrubIncidentalCaMentions(description));
 }
 
 function classifyHibpSeverity(pwnCount: number, dataClasses: readonly string[]): BreachSeverity {
@@ -470,15 +494,23 @@ export function parseHibpCanadianBreaches(jsonBody: string, nowMs: number): Brea
     if (obj.IsFabricated === true || obj.IsSpamList === true) continue;
     const name = String(obj.Name ?? "").trim();
     if (!name) continue;
-    const domainNorm = normalizeBareHostname(obj.Domain);
-    if (isExcludedFalsePositiveDomain(domainNorm)) continue;
-    let isCanadian = domainNorm !== null && CA_DOMAIN_RE.test(domainNorm);
+    const rawDomain = typeof obj.Domain === "string" ? obj.Domain : "";
+    let domainNorm: string | null | undefined;
+    let isCanadian = false;
+    if (rawDomain.length > 0 && hasDotCaHint(rawDomain)) {
+      domainNorm = normalizeBareHostname(rawDomain);
+      isCanadian = domainNorm !== null && CA_DOMAIN_RE.test(domainNorm);
+    }
     if (!isCanadian) {
-      const title = String(obj.Title ?? name);
-      const desc = scrubIncidentalCaMentions(String(obj.Description ?? ""));
-      isCanadian = isCanadianText(`${name} ${title} ${desc}`);
+      const title = typeof obj.Title === "string" ? obj.Title : name;
+      const desc = typeof obj.Description === "string" ? obj.Description : "";
+      isCanadian = matchesCanadianCatalogFields(title === name ? [name] : [name, title], desc);
     }
     if (!isCanadian) continue;
+    if (domainNorm === undefined) {
+      domainNorm = normalizeBareHostname(rawDomain);
+    }
+    if (isExcludedFalsePositiveDomain(domainNorm)) continue;
     const sortMs = parseDateMs(obj.AddedDate ?? obj.BreachDate, 0);
     matched.push({ item: obj, sortMs });
   }
@@ -814,15 +846,26 @@ export function parseXposedOrNotCanadianBreaches(jsonBody: string, nowMs: number
     const obj = entry as Record<string, unknown>;
     const breachId = String(obj.breachID ?? "").trim();
     if (!breachId) continue;
-    const domain = normalizeBareHostname(obj.domain);
-    if (isExcludedFalsePositiveDomain(domain)) continue;
-    let isCa = domain !== null && CA_DOMAIN_RE.test(domain);
+    const rawDomain = typeof obj.domain === "string" ? obj.domain : "";
+    let domain: string | null | undefined;
+    let isCa = false;
+    if (rawDomain.length > 0 && hasDotCaHint(rawDomain)) {
+      domain = normalizeBareHostname(rawDomain);
+      isCa = domain !== null && CA_DOMAIN_RE.test(domain);
+    }
     if (!isCa) {
-      const desc = scrubIncidentalCaMentions(String(obj.exposureDescription ?? ""));
-      const industry = String(obj.industry ?? "");
-      isCa = isCanadianText(`${breachId} ${domain ?? ""} ${desc} ${industry}`);
+      const desc = typeof obj.exposureDescription === "string" ? obj.exposureDescription : "";
+      const industry = typeof obj.industry === "string" ? obj.industry : "";
+      isCa = matchesCanadianCatalogFields(
+        rawDomain ? [breachId, rawDomain, industry] : [breachId, industry],
+        desc,
+      );
     }
     if (!isCa) continue;
+    if (domain === undefined) {
+      domain = normalizeBareHostname(rawDomain);
+    }
+    if (isExcludedFalsePositiveDomain(domain)) continue;
     const sortMs = parseDateMs(obj.addedDate ?? obj.breachedDate, 0);
     matched.push({ item: obj, sortMs });
   }
@@ -992,15 +1035,35 @@ export function parseMobileSyrupRss(xml: string, nowMs: number): BreachRow[] {
 export function parseCisaKevJson(jsonBody: string, nowMs: number): BreachRow[] {
   const parsed = JSON.parse(jsonBody) as { vulnerabilities?: unknown[] };
   const list = Array.isArray(parsed.vulnerabilities) ? parsed.vulnerabilities : [];
-  const keyed: Array<{ item: Record<string, unknown>; dateKey: string }> = [];
-  for (const item of list) {
+  // O(N) top-15 scan avoids allocating & sorting all ~1,900 KEV records.
+  const top15: Array<{ item: Record<string, unknown>; dateKey: string }> = [];
+  let minIdx = -1;
+  let minKey = "";
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
     if (typeof item !== "object" || item === null) continue;
     const obj = item as Record<string, unknown>;
     const dateKey = typeof obj.dateAdded === "string" ? obj.dateAdded : "";
-    keyed.push({ item: obj, dateKey });
+    if (top15.length < 15) {
+      top15.push({ item: obj, dateKey });
+      if (minIdx === -1 || dateKey < minKey) {
+        minIdx = top15.length - 1;
+        minKey = dateKey;
+      }
+    } else if (dateKey > minKey) {
+      top15[minIdx] = { item: obj, dateKey };
+      minIdx = 0;
+      minKey = top15[0].dateKey;
+      for (let j = 1; j < 15; j += 1) {
+        if (top15[j].dateKey < minKey) {
+          minIdx = j;
+          minKey = top15[j].dateKey;
+        }
+      }
+    }
   }
-  keyed.sort((a, b) => (b.dateKey < a.dateKey ? -1 : b.dateKey > a.dateKey ? 1 : 0));
-  const sorted = keyed.slice(0, 15).map((entry) => entry.item);
+  top15.sort((a, b) => (b.dateKey < a.dateKey ? -1 : b.dateKey > a.dateKey ? 1 : 0));
+  const sorted = top15.map((entry) => entry.item);
 
   const out: BreachRow[] = [];
   for (const v of sorted) {

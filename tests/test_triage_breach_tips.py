@@ -227,15 +227,18 @@ class TriageBreachTipsTests(unittest.TestCase):
     def test_cli_sanitizes_c1_bidi_handles_cp1252_stdout_and_catches_timeouts(self) -> None:
         env = {"EYEEH_INTAKE_ADMIN_TOKEN": "a" * 32}
         with mock.patch.dict(os.environ, env, clear=False):
-            # Simulate Windows CP1252 console stream that cannot encode CJK/emoji directly
+            # Simulate Windows CP1252 console stream that cannot encode CJK/emoji/Arabic directly
             raw_buf = io.BytesIO()
             cp1252_stdout = io.TextIOWrapper(raw_buf, encoding="cp1252", errors="strict")
             # Prevent reconfigure from switching mock stream to utf-8 so fallback path is tested
             cp1252_stdout.reconfigure = None  # type: ignore[method-assign]
 
             payload = {
-                "entity_name": "株式会社テスト \x9b31m\u202espoofed\x1b[0m",
-                "summary": "Safe \u2066text",
+                "entity_name": "株式会社テスト 🔒 \x9b31m\u202espoofed\x1b[0m",
+                "summary": "Safe \x1b]52;c;ZXZpbA==\x07\x1b]0;pwn\x1b\\\x9d0;c1osc\u2066text",
+                "corroborations_list": [
+                    {"summary_note": "\x1b[2J\x1b[Hمرحبا \u202dclean"}
+                ],
             }
             with mock.patch.object(cli, "_request", return_value=payload):
                 with mock.patch("sys.stdout", cp1252_stdout):
@@ -247,8 +250,30 @@ class TriageBreachTipsTests(unittest.TestCase):
             self.assertNotIn("\x9b", parsed["entity_name"])
             self.assertNotIn("\u202e", parsed["entity_name"])
             self.assertNotIn("\x1b", parsed["entity_name"])
+            self.assertNotIn("ZXZpbA==", parsed["summary"])
+            self.assertNotIn("pwn", parsed["summary"])
+            self.assertNotIn("\x9d", parsed["summary"])
             self.assertNotIn("\u2066", parsed["summary"])
+            self.assertNotIn("\x1b", parsed["corroborations_list"][0]["summary_note"])
+            self.assertNotIn("\u202d", parsed["corroborations_list"][0]["summary_note"])
             self.assertIn("株式会社テスト", parsed["entity_name"])
+            self.assertIn("مرحبا", parsed["corroborations_list"][0]["summary_note"])
+
+            # ReDoS check on 32 KB pathological ANSI sequences (< 50 ms)
+            import time
+
+            for raw_ansi in ("\x1b]" * 16_000, "\x1b[" + "0" * 32_000):
+                t0 = time.perf_counter()
+                cleaned = cli._sanitize_terminal_text(raw_ansi)
+                self.assertLess((time.perf_counter() - t0) * 1000.0, 50.0)
+                self.assertNotIn("\x1b", cleaned)
+
+            # Invalid --sector / --jurisdiction rejected by argparse choices
+            for bad_args in (["list", "--sector", "bogus"], ["list", "--jurisdiction", "ZZ"]):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    with self.assertRaises(SystemExit) as sys_exit:
+                        cli.main(bad_args)
+                    self.assertEqual(sys_exit.exception.code, 2)
 
             # TimeoutError is caught cleanly with exit code 1
             stderr = io.StringIO()

@@ -25,6 +25,7 @@ import {
   parsePeeringDbIxpsJson,
   parseRipeAtlasProbesJson,
   parseRipestatAnnouncedPrefixesJson,
+  parseRipestatAsOverviewJson,
   parseRipestatCountryStatsJson,
   parseRipestatRoutingStatusJson,
 } from "../../src/adapters/network-health.ts";
@@ -37,7 +38,13 @@ import {
   buildStatusRssXml,
 } from "../../src/artifacts/rss.ts";
 import { CATALOG } from "../../src/catalog.ts";
-import { CANADIAN_NETWORKS, DNS_RESOLVER_PROBES, buildAsnExternalLinks } from "../../src/network-registry.ts";
+import {
+  CANADIAN_NETWORKS,
+  CANADIAN_NETWORKS_CONFIG,
+  DNS_RESOLVER_PROBES,
+  buildAsnExternalLinks,
+  validateRegistry,
+} from "../../src/network-registry.ts";
 import type {
   BreachRow,
   FeedSyncStateRow,
@@ -920,5 +927,301 @@ describe("Cycle 3 network-health & breach-feeds regressions", () => {
     assert.equal(executedSql.length, 2);
     assert.match(executedSql[0].sql, /source = 'radar' AND datasource = \?2 AND ended_at_ms IS NULL$/);
     assert.match(executedSql[1].sql, /event_id NOT IN \(\?3\)/);
+  });
+
+  it("Wave 3: covers validateRegistry branches, RIPEstat timelines/starttime, network-health & Radar error paths", async () => {
+    const now = Date.parse("2026-12-22T18:00:00.000Z");
+
+    // 1. src/network-registry.ts validateRegistry exhaustive error branches
+    const cloneCfg = () => structuredClone(CANADIAN_NETWORKS_CONFIG) as unknown as Record<string, unknown>;
+    assert.throws(() => validateRegistry(null), /must be an object/);
+    assert.throws(() => validateRegistry({ ...cloneCfg(), schema_version: 2 }), /schema_version=1/);
+    assert.throws(() => validateRegistry({ ...cloneCfg(), networks: [] }), />= 15/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      (c.networks as unknown[])[0] = null;
+      validateRegistry(c);
+    }, /Invalid network entry/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      ((c.networks as Record<string, unknown>[])[0]).asn = -1;
+      validateRegistry(c);
+    }, /Invalid ASN/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      const nets = c.networks as Record<string, unknown>[];
+      nets[1].asn = nets[0].asn;
+      validateRegistry(c);
+    }, /Duplicate ASN/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      const nets = c.networks as Record<string, unknown>[];
+      nets[1].slug = nets[0].slug;
+      validateRegistry(c);
+    }, /Invalid or duplicate slug/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      ((c.networks as Record<string, unknown>[])[0]).tier = "bad_tier";
+      validateRegistry(c);
+    }, /Invalid tier/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      ((c.networks as Record<string, unknown>[])[0]).provinces = [];
+      validateRegistry(c);
+    }, /non-empty provinces/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      ((c.networks as Record<string, unknown>[])[0]).provinces = ["XX"];
+      validateRegistry(c);
+    }, /Invalid or duplicate province/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      ((c.networks as Record<string, unknown>[])[0]).provinces = ["ON", "ON"];
+      validateRegistry(c);
+    }, /Invalid or duplicate province/);
+    assert.throws(() => validateRegistry({ ...cloneCfg(), dns_resolvers: [] }), /must define dns_resolvers/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      const r0 = (c.dns_resolvers as Record<string, unknown>[])[0];
+      c.dns_resolvers = [r0, { ...r0, key: "k2" }, { ...r0, key: "k3" }, { ...r0, key: "k4" }, { ...r0, key: "k5" }];
+      validateRegistry(c);
+    }, /<= 4 dns_resolvers/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      (c.dns_resolvers as unknown[])[0] = null;
+      validateRegistry(c);
+    }, /Invalid dns_resolvers entry/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      const rs = c.dns_resolvers as Record<string, unknown>[];
+      rs[1].key = rs[0].key;
+      validateRegistry(c);
+    }, /Invalid or duplicate resolver key/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      ((c.dns_resolvers as Record<string, unknown>[])[0]).protocol = "tcp";
+      validateRegistry(c);
+    }, /Invalid resolver protocol/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      ((c.dns_resolvers as Record<string, unknown>[])[0]).allowed_hosts = [];
+      validateRegistry(c);
+    }, /non-empty allowed_hosts/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      ((c.dns_resolvers as Record<string, unknown>[])[0]).allowed_hosts = [""];
+      validateRegistry(c);
+    }, /invalid allowed_hosts entry/);
+    assert.throws(() => {
+      const c = cloneCfg();
+      ((c.dns_resolvers as Record<string, unknown>[])[0]).endpoint_url = "https://evil.example/dns";
+      validateRegistry(c);
+    }, /rejected by HTTPS allowlist/);
+
+    // 2. RIPEstat announced-prefixes timelines filtering (excludes withdrawn prefixes before query_endtime) & malformed payloads
+    const apWithdrawn = parseRipestatAnnouncedPrefixesJson(
+      JSON.stringify({
+        data: {
+          query_endtime: "2026-12-29T00:00:00",
+          prefixes: [
+            null,
+            { prefix: 123 },
+            { prefix: "" },
+            { prefix: "198.51.100.0/24", timelines: [{ starttime: "2026-12-15T00:00:00", endtime: "2026-12-29T00:00:00" }] },
+            { prefix: "203.0.113.0/24", timelines: [{ starttime: "2026-12-15T00:00:00", endtime: "2026-12-21T00:00:00" }] },
+            { prefix: "2001:db8::/32", timelines: [{ starttime: "2026-12-15T00:00:00", endtime: "2026-12-29T00:00:00" }] },
+            { prefix: "198.51.100.0/99" },
+          ],
+        },
+      }),
+    );
+    assert.deepEqual(apWithdrawn, { v4_prefixes_ris: 1, v6_prefixes_ris: 1, v4_ips: 256 });
+    assert.deepEqual(parseRipestatAnnouncedPrefixesJson(JSON.stringify({ data: {} })), {
+      v4_prefixes_ris: null,
+      v6_prefixes_ris: null,
+      v4_ips: null,
+    });
+    assert.deepEqual(parseRipestatAsOverviewJson(JSON.stringify({})), { announced: null, holder: null });
+
+    // 3. DoH JSON & wire error/slow/truncated/RCODE branches
+    const jsonResolver = DNS_RESOLVER_PROBES.find((r) => r.protocol === "doh_json")!;
+    const wireResolver = DNS_RESOLVER_PROBES.find((r) => r.protocol === "doh_wire")!;
+    assert.equal(parseDohJsonResponse(jsonResolver, "{bad", 200, 50, now).status, "degraded");
+    assert.equal(parseDohJsonResponse(jsonResolver, JSON.stringify({ Status: 2, Answer: [] }), 200, 50, now).status, "major_outage");
+    assert.equal(parseDohJsonResponse(jsonResolver, JSON.stringify({ Status: 0, AD: true, Answer: [{ data: "1.1.1.1" }] }), 200, 1800, now).status, "degraded");
+    assert.equal(parseDohWireResponse(wireResolver, new Uint8Array([1, 2, 3]), 200, 50, now).status, "degraded");
+    const queryWire = new Uint8Array(12); // QR=0
+    assert.equal(parseDnsWireHeader(queryWire), null);
+    const tcWire = new Uint8Array(12);
+    tcWire[2] = 0x82; // QR=1, TC=1
+    tcWire[7] = 1;
+    assert.equal(parseDohWireResponse(wireResolver, tcWire, 200, 50, now).status, "degraded");
+    const rcode2Wire = new Uint8Array(12);
+    rcode2Wire[2] = 0x80;
+    rcode2Wire[3] = 0x02; // SERVFAIL
+    assert.equal(parseDohWireResponse(wireResolver, rcode2Wire, 200, 50, now).status, "major_outage");
+    const slowWire = new Uint8Array(12);
+    slowWire[2] = 0x80;
+    slowWire[3] = 0x20; // AD=1
+    slowWire[7] = 1;
+    assert.equal(parseDohWireResponse(wireResolver, slowWire, 200, 1800, now).status, "degraded");
+
+    // 4. IODA signals/events & RIPE Atlas/Country/PeeringDB edge branches
+    const sigMap = parseIodaSignalsJson(
+      JSON.stringify({
+        data: [
+          null,
+          { entityCode: "bad", values: [1] },
+          { entityCode: "812", values: [] },
+          { entityCode: "577", values: [42] },
+        ],
+      }),
+    );
+    assert.deepEqual(sigMap.get(812), { latest: null, baseline: null });
+    assert.deepEqual(sigMap.get(577), { latest: 42, baseline: 42 });
+
+    const evs = parseIodaEventsJson(
+      JSON.stringify({
+        data: [
+          null,
+          { location: "invalid", start: 100 },
+          { location: "country/CA", start: 0 },
+          { location: "country/CA", start: Math.floor(now / 1000) - 600, duration: 1200, status: 0, score: 150_000 },
+          { location: "asn/812", start: Math.floor(now / 1000) - 7200, duration: 300, status: 0, score: 15_000 },
+          { location: "asn/577", start: Math.floor(now / 1000) - 7200, duration: 300, status: 0, score: 2_000 },
+          { location: "asn/852", start: Math.floor(now / 1000) - 7200, duration: 300, status: 0, score: 200 },
+          { location: "asn/6327", start: Math.floor(now / 1000) - 7200, duration: 300, status: 0, score: null },
+        ],
+      }),
+      now,
+    );
+    assert.deepEqual(
+      evs.map((e) => e.severity),
+      ["critical", "high", "medium", "low", "medium"],
+    );
+    assert.equal(evs[0].ended_at_ms, null); // future rawEndMs stays ongoing
+
+    const atlasEdge = parseRipeAtlasProbesJson(
+      JSON.stringify({
+        count: 2,
+        next: "https://evil.example/page2",
+        results: [null, { asn_v4: null, asn_v6: 577, is_anchor: true }],
+      }),
+    );
+    assert.equal(atlasEdge.nextUrl, null);
+    assert.equal(atlasEdge.byAsn.get(577)?.anchors, 1);
+
+    assert.equal(parseRipestatCountryStatsJson(JSON.stringify({ data: { stats: [] } })), null);
+    const statsNoTl = parseRipestatCountryStatsJson(
+      JSON.stringify({ data: { stats: [{ stats_date: "2026-12-22T00:00:00", asns_ris: 100 }] } }),
+    );
+    assert.equal(statsNoTl?.history[0].date, "2026-12-22");
+
+    const ixpsEdge = parsePeeringDbIxpsJson(
+      JSON.stringify({
+        data: [
+          null,
+          { id: 0, name: "Bad" },
+          { id: 1, name: "AlphaIX", city: "Toronto", net_count: 10, website: "http://insecure.example" },
+          { id: 2, name: "BetaIX", city: "Montreal", net_count: 10, website: "https://betaix.ca/" },
+        ],
+      }),
+    );
+    assert.equal(ixpsEdge.length, 2);
+    assert.equal(ixpsEdge[0].website, null);
+    assert.equal(ixpsEdge[1].website, "https://betaix.ca/");
+
+    // 5. fetchDueCanadianNetworkHealth error branches (DoH wrong CT + network err; RIPEstat country & PeeringDB err; announced-prefixes starttime param)
+    const dohErrRes = await fetchDueCanadianNetworkHealth(new Map(), new Map(), now, async (url) => {
+      if (url.includes("canadianshield")) {
+        return new Response("not-dns", { status: 200, headers: { "content-type": "text/plain" } });
+      }
+      if (url.includes("quad9")) {
+        throw new Error("socket reset");
+      }
+      return new Response(JSON.stringify({ Status: 0, AD: true, Answer: [{ data: "1.1.1.1" }] }), {
+        status: 200,
+        headers: { "content-type": "application/dns-json" },
+      });
+    });
+    assert.equal(dohErrRes.failedSources.includes("net_doh_ca"), true);
+    assert.equal(dohErrRes.dnsUpdates.some((d) => d.status === "degraded"), true);
+    assert.equal(dohErrRes.dnsUpdates.some((d) => d.status === "unknown"), true);
+
+    const freshNonCountry = new Map<string, FeedSyncStateRow>(
+      ["net_doh_ca", "net_ioda_ca", "net_atlas_ca"].map((k) => [
+        k,
+        { feed_key: k, etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: now, last_status: 200 },
+      ]),
+    );
+    const rsCountryFail = await fetchDueCanadianNetworkHealth(freshNonCountry, new Map(), now, async () => new Response("err", { status: 503 }));
+    assert.equal(rsCountryFail.failedSources.includes("net_ripestat_ca"), true);
+
+    freshNonCountry.set("net_ripestat_ca", { feed_key: "net_ripestat_ca", etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: now, last_status: 200 });
+    const pdbFail = await fetchDueCanadianNetworkHealth(freshNonCountry, new Map(), now, async () => new Response("err", { status: 502 }));
+    assert.equal(pdbFail.failedSources.includes("net_peeringdb_ixps"), true);
+
+    // 6. Radar-CA error, oversized, success=false, mid-stream error, partial 3/5, and nationwide outage branches
+    const oversizeRadar = await fetchRadarCaSummary("tok", now, async (url) => {
+      if (url.includes("/annotations/outages")) {
+        return new Response("x".repeat(10), { status: 200, headers: { "content-length": "999999" } });
+      }
+      if (url.includes("/dns/summary/dnssec")) {
+        const bigStream = new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(new Uint8Array(140_000));
+            c.close();
+          },
+        });
+        return new Response(bigStream, { status: 200 });
+      }
+      if (url.includes("/dns/summary/response_code")) {
+        return new Response(JSON.stringify({ success: false }), { status: 200 });
+      }
+      if (url.includes("/bgp/hijacks/events")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            result: {
+              events: [{ id: 1, hijacker_asn: 0, confidence_score: 4, min_hijack_ts: "2026-12-22T17:00:00Z" }],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          result: {
+            events: [{ id: 2, leak_asn: 0, detected_ts: "2026-12-22T17:00:00Z", is_stale: true }],
+          },
+        }),
+        { status: 200 },
+      );
+    });
+    assert.equal(oversizeRadar.summary.status, "active");
+    assert.match(oversizeRadar.summary.note, /Partial.*2\/5/);
+    assert.equal(oversizeRadar.events.find((e) => e.datasource === "radar_bgp_hijack")?.entity_type, "country");
+    assert.equal(oversizeRadar.events.find((e) => e.datasource === "radar_bgp_leak")?.entity_type, "country");
+
+    const parsedNationwide = parseRadarOutageEvents(
+      {
+        annotations: [
+          null,
+          { id: "bad", startDate: "not-a-date" },
+          {
+            id: "nw-1",
+            startDate: "2026-12-22T10:00:00Z",
+            endDate: "2026-12-22T12:00:00Z",
+            asns: [],
+            outage: { outageType: "NATIONWIDE", outageCause: "FIBER_CUT" },
+          },
+        ],
+      },
+      now,
+    );
+    assert.equal(parsedNationwide.length, 1);
+    assert.equal(parsedNationwide[0].severity, "critical");
+    assert.equal(parsedNationwide[0].entity_type, "country");
   });
 });

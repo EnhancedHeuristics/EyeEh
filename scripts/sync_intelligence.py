@@ -305,7 +305,9 @@ MULTI_LABEL_TLDS = frozenset(
         "co.in",
     }
 )
-OPEN_CANADA_ALLOWED_HOSTS = frozenset({"open.canada.ca", ".canada.ca", ".gc.ca"})
+OPEN_CANADA_ALLOWED_HOSTS = frozenset(
+    {"open.canada.ca", "opencanada.blob.core.windows.net", ".canada.ca", ".gc.ca"}
+)
 DONNEES_QC_ALLOWED_HOSTS = frozenset(
     {"www.donneesquebec.ca", "donneesquebec.ca", ".donneesquebec.ca", ".gouv.qc.ca"}
 )
@@ -313,6 +315,7 @@ LEGAL_LINK_ALLOWED_HOSTS = frozenset(
     {
         "canlii.org",
         ".canlii.org",
+        "norma.lexum.com",
         ".gc.ca",
         ".canada.ca",
         ".ontariocourts.ca",
@@ -425,7 +428,7 @@ def validate_https_url(raw: Any) -> str | None:
     if not isinstance(raw, str):
         return None
     u = raw.strip()
-    if not u or len(u) > 512 or "\\" in u or any(ord(c) < 32 or ord(c) == 127 for c in u):
+    if not u or len(u) > 2048 or "\\" in u or any(ord(c) < 32 or ord(c) == 127 or c.isspace() for c in u):
         return None
     try:
         parsed = urllib.parse.urlparse(u)
@@ -700,7 +703,7 @@ def parse_rss_or_atom_xml(xml_bytes: bytes, source: dict[str, Any], synced_at: s
         is_canlii_host = parsed_host == "canlii.org" or parsed_host.endswith(".canlii.org")
         canlii_url = safe_link if is_canlii_host else make_canlii_search_url(title, citation)
         pub_date = parse_date_iso(pub_raw, today)
-        case_key = f"{source['key']}|{guid or safe_link or title}"
+        case_key = f"{source['key']}|{guid or candidate_link or title}"
         entries.append(
             {
                 "case_id": slugify_id("case", case_key),
@@ -3166,11 +3169,24 @@ def run_sync(
                         _restore_prior_cases_for_source(cases_by_id, prior_litigation_doc, {key}, synced_at)
                 elif kind == "eyeeh_json":
                     _restore_prior_breach_impacts(idx, prior_entities_doc, synced_at)
+                elif kind == "first_epss" and not cve_epss and isinstance(prior_litigation_doc, dict):
+                    prior_epss = prior_litigation_doc.get("cve_epss")
+                    if isinstance(prior_epss, list) and prior_epss:
+                        cve_epss = list(prior_epss)
+                err_state_kind = (
+                    "threat_enrichment"
+                    if kind == "first_epss"
+                    else "impact_feed"
+                    if kind == "eyeeh_json"
+                    else "entity_enrichment"
+                    if kind in ("open_canada_contracts_datastore", "gleif_lei_enrich", "bc_orgbook_enrich", "arin_rdap_enrich", "cira_rdap_enrich", "ckan_csv_enrich")
+                    else "entity_registry"
+                )
                 source_states.append(
                     {
                         "source_key": key,
                         "name": es["name"],
-                        "kind": "entity_registry",
+                        "kind": err_state_kind,
                         "last_synced_at": synced_date,
                         "last_status": 0,
                         "item_count": 0,

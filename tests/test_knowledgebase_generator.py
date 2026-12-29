@@ -175,7 +175,7 @@ class TestKnowledgebaseGenerator(unittest.TestCase):
             with self.subTest(page=rel):
                 text = (REPO_ROOT / rel).read_text(encoding="utf-8")
                 self.assertIn("<noscript>", text)
-                self.assertIn('<script src="/assets/js/knowledge.js?v=4" defer></script>', text)
+                self.assertIn('<script src="/assets/js/knowledge.js?v=5" defer></script>', text)
                 self.assertNotIn("style=", text)
                 if rel != "site/knowledge/index.html":
                     self.assertIn("data-kb-title=", text)
@@ -283,7 +283,9 @@ class TestKnowledgebaseGenerator(unittest.TestCase):
         for rel in rels:
             with self.subTest(page=rel):
                 text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-                self.assertIn('href="/assets/css/eyeeh.css?v=15"', text)
+                self.assertIn('href="/assets/css/eyeeh.css?v=16"', text)
+                self.assertIn('href="/assets/css/editions.css?v=4"', text)
+                self.assertIn('href="/assets/css/knowledge.css?v=4"', text)
                 self.assertIn('id="footer-govdata-link" href="https://govdata.eyeeh.ca"', text)
 
         reg_html = (REPO_ROOT / "site" / "knowledge" / "registries" / "index.html").read_text(encoding="utf-8")

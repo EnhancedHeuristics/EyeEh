@@ -771,4 +771,114 @@ describe("Cycle 3 platform-probe & vendor-advisories regressions", () => {
       assert.equal(rec.incidents[0].status, "monitoring");
     }
   });
+
+  it("Wave 3: covers vendor-doh.ts hostname/snapshot/DoH/batch edge branches", async () => {
+    assert.equal(normalizeSafeHostname(undefined), null);
+    assert.equal(normalizeSafeHostname(""), null);
+    assert.equal(normalizeSafeHostname("a".repeat(254) + ".ca"), null);
+    assert.equal(normalizeSafeHostname("singlelabel"), null);
+    assert.equal(normalizeSafeHostname(" API.Example.CA "), "api.example.ca");
+
+    // parseVendorDnsSnapshot malformed & partial inputs
+    assert.deepEqual(parseVendorDnsSnapshot(null), { updated_at_ms: 0, cursor: 0, entries: {} });
+    assert.deepEqual(parseVendorDnsSnapshot("{bad"), { updated_at_ms: 0, cursor: 0, entries: {} });
+    assert.deepEqual(parseVendorDnsSnapshot("[]"), { updated_at_ms: 0, cursor: 0, entries: {} });
+    const parsedSnap = parseVendorDnsSnapshot(
+      JSON.stringify({
+        updated_at_ms: "bad",
+        cursor: -5,
+        entries: {
+          skipNull: null,
+          skipBadHost: { host: "invalidhost" },
+          validGoogle: {
+            host: "api.github.com",
+            resolver: "google_8888",
+            status: "bogus_status",
+            dns_status: "nan",
+            dnssec_ad: "nope",
+            answer_count: null,
+            ttl_min: null,
+            latency_ms: -10,
+            checked_at_ms: NOW_MS,
+          },
+        },
+      }),
+    );
+    assert.equal(parsedSnap.entries.skipNull, undefined);
+    assert.equal(parsedSnap.entries.skipBadHost, undefined);
+    assert.equal(parsedSnap.entries.validGoogle.resolver, "google_8888");
+    assert.equal(parsedSnap.entries.validGoogle.status, "unknown");
+    assert.equal(parsedSnap.entries.validGoogle.dns_status, null);
+
+    // parseVendorDohJson RRSIG filtering, ttl_min, slow degraded, NXDOMAIN major_outage, malformed JSON
+    const dohOk = parseVendorDohJson(
+      "github",
+      "api.github.com",
+      "cf_1111",
+      JSON.stringify({
+        Status: 0,
+        AD: true,
+        Answer: [
+          { type: 46, TTL: 10 },
+          { type: 1, TTL: 300 },
+          { type: 1, TTL: 60 },
+        ],
+      }),
+      1800,
+      NOW_MS,
+    );
+    assert.equal(dohOk.status, "degraded");
+    assert.equal(dohOk.answer_count, 2);
+    assert.equal(dohOk.ttl_min, 60);
+
+    const dohFail = parseVendorDohJson("github", "api.github.com", "google_8888", JSON.stringify({ Status: 3, Answer: [] }), 40, NOW_MS);
+    assert.equal(dohFail.status, "major_outage");
+    const dohBad = parseVendorDohJson("github", "api.github.com", "cf_1111", "{bad", 40, NOW_MS);
+    assert.equal(dohBad.status, "degraded");
+
+    // probeDueVendorDnsBatch: all-fresh no-op, fetch error -> unknown, invalid dns_cert_targets skipped
+    const gh = SERVICES_BY_SLUG.get("github")!;
+    const badHostSvc: ServiceConfig = {
+      ...gh,
+      slug: "bad-dns-svc",
+      network: { ...gh.network, dns_cert_targets: ["not_a_host"] },
+    };
+    const freshMeta = {
+      meta_key: VENDOR_DNS_META_KEY,
+      payload_json: JSON.stringify({
+        updated_at_ms: NOW_MS,
+        cursor: 0,
+        entries: {
+          github: {
+            slug: "github",
+            host: "api.github.com",
+            resolver: "cf_1111",
+            status: "operational",
+            dns_status: 0,
+            dnssec_ad: true,
+            answer_count: 1,
+            ttl_min: 60,
+            latency_ms: 20,
+            checked_at_ms: NOW_MS,
+          },
+        },
+      }),
+      updated_at_ms: NOW_MS,
+    };
+    const noneDue = await probeDueVendorDnsBatch(freshMeta, NOW_MS + 60_000, undefined, [gh, badHostSvc], VENDOR_DOH_BATCH_SIZE);
+    assert.equal(noneDue.fetchedCount, 0);
+    assert.equal(noneDue.updatedMeta, null);
+
+    const errBatch = await probeDueVendorDnsBatch(
+      undefined,
+      NOW_MS,
+      async () => {
+        throw new Error("DoH timeout");
+      },
+      [gh],
+      1,
+    );
+    assert.equal(errBatch.fetchedCount, 1);
+    assert.equal(errBatch.snapshot.entries.github.status, "unknown");
+  });
 });

@@ -279,7 +279,11 @@ EYEEH_CSS_LINK_RE = re.compile(
     re.IGNORECASE,
 )
 EYEEH_CSS_VERSION_RE = re.compile(r"^/assets/css/eyeeh\.css\?v=(\d+)$")
-MIN_EYEEH_CSS_VERSION = 15
+MIN_EYEEH_CSS_VERSION = 16
+SITE_ASSET_REF_RE = re.compile(
+    r"""(?:href|src)\s*=\s*["'](/assets/(?:css|js)/[^"'?#]+(?:\?[^"']*)?)["']""",
+    re.IGNORECASE,
+)
 BREACH_INTAKE_E8_ALLOWED_ROUTES = frozenset(
     {
         "/",
@@ -964,6 +968,23 @@ def verify_breach_intake_worker_configs(repo_root: Path) -> None:
             raise AssertionError(
                 f"Missing token {token!r} in breach-intake 0003_receipt_privacy.sql"
             )
+    mig4_path = (
+        worker_dir / "migrations" / "0004_receipt_oracle_and_triage_hardening.sql"
+    )
+    if not mig4_path.is_file():
+        raise AssertionError(
+            "Missing workers/breach-intake/migrations/0004_receipt_oracle_and_triage_hardening.sql"
+        )
+    mig4_sql = mig4_path.read_text(encoding="utf-8")
+    for token in (
+        "status_updated_at TEXT NOT NULL",
+        "idx_breach_tips_active_fingerprint",
+        "WHERE status IN ('staged', 'reviewing', 'verified')",
+    ):
+        if token not in mig4_sql:
+            raise AssertionError(
+                f"Missing token {token!r} in breach-intake 0004_receipt_oracle_and_triage_hardening.sql"
+            )
 
     index_path = worker_dir / "src" / "index.ts"
     if not index_path.is_file():
@@ -1182,6 +1203,20 @@ def verify_d1_migration(repo_root: Path) -> None:
         raise AssertionError(
             "0012_drop_duplicate_ai_triggers.sql must not drop 0010 trg_quota_ledger_ai_calls_* triggers"
         )
+    mig13_path = repo_root / "migrations" / "d1" / "0013_audit_breach_index_and_verification.sql"
+    if not mig13_path.is_file():
+        raise AssertionError(
+            "Missing migrations/d1/0013_audit_breach_index_and_verification.sql"
+        )
+    mig13 = mig13_path.read_text(encoding="utf-8")
+    for token in (
+        "idx_breaches_reported_id",
+        "verification = 'news_report'",
+    ):
+        if token not in mig13:
+            raise AssertionError(
+                f"Missing token {token!r} in 0013_audit_breach_index_and_verification.sql"
+            )
 
     ent1_path = repo_root / "migrations" / "entities" / "0001_init.sql"
     if not ent1_path.is_file():
@@ -1210,6 +1245,25 @@ def verify_d1_migration(repo_root: Path) -> None:
         raise AssertionError(
             "Missing idx_entity_identifiers_entity in migrations/entities/0002_entity_identifiers_index.sql"
         )
+    ent3_path = (
+        repo_root
+        / "migrations"
+        / "entities"
+        / "0003_entity_identifiers_composite_pk.sql"
+    )
+    if not ent3_path.is_file():
+        raise AssertionError(
+            "Missing migrations/entities/0003_entity_identifiers_composite_pk.sql"
+        )
+    ent3 = ent3_path.read_text(encoding="utf-8")
+    for token in (
+        "PRIMARY KEY (entity_id, id_type, id_value)",
+        "idx_entity_identifiers_type_value",
+    ):
+        if token not in ent3:
+            raise AssertionError(
+                f"Missing token {token!r} in migrations/entities/0003_entity_identifiers_composite_pk.sql"
+            )
 
 
 def verify_canadian_networks_config(repo_root: Path) -> dict:
@@ -1868,8 +1922,10 @@ def verify_site(repo_root: Path, services_config: dict | None = None) -> None:
         if NEW_FUNCTION_RE.search(text):
             raise AssertionError(f"Unsafe new Function call found in {path}")
 
-    # Verify unified eyeeh.css cache-buster version (>= v15) and GovData (CA) / Privacy footer parity across static HTML pages.
+    # Verify unified eyeeh.css cache-buster version (>= v16), uniform ?v= across EVERY
+    # /assets/{css,js}/* file referenced in site/**/*.html, and GovData (CA) / Privacy footer parity.
     eyeeh_css_hrefs: dict[str, list[str]] = {}
+    asset_versions_by_path: dict[str, dict[str, list[str]]] = {}
     missing_govdata_pages: list[str] = []
     missing_privacy_pages: list[str] = []
     for html_path in sorted(site_dir.rglob("*.html")):
@@ -1880,6 +1936,11 @@ def verify_site(repo_root: Path, services_config: dict | None = None) -> None:
             raise AssertionError(f"Missing eyeeh.css stylesheet link in site/{rel_html}")
         for href in css_matches:
             eyeeh_css_hrefs.setdefault(href, []).append(rel_html)
+        for full_ref in SITE_ASSET_REF_RE.findall(html_text):
+            base_path = full_ref.split("?", 1)[0]
+            asset_versions_by_path.setdefault(base_path, {}).setdefault(
+                full_ref, []
+            ).append(rel_html)
         if rel_html not in NON_PRIMARY_FOOTER_HTML_REL_PATHS:
             if "https://govdata.eyeeh.ca" not in html_text:
                 missing_govdata_pages.append(rel_html)
@@ -1895,6 +1956,15 @@ def verify_site(repo_root: Path, services_config: dict | None = None) -> None:
     if not css_ver_match or int(css_ver_match.group(1)) < MIN_EYEEH_CSS_VERSION:
         raise AssertionError(
             f"eyeeh.css href must be versioned >= ?v={MIN_EYEEH_CSS_VERSION}, got {sole_css_href!r}"
+        )
+    split_assets = {
+        base: {ref: len(pages) for ref, pages in sorted(variants.items())}
+        for base, variants in sorted(asset_versions_by_path.items())
+        if len(variants) > 1
+    }
+    if split_assets:
+        raise AssertionError(
+            f"Inconsistent asset cache-buster versions across site/**/*.html: {split_assets}"
         )
     if missing_govdata_pages:
         raise AssertionError(

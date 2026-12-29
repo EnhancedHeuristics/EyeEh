@@ -1464,4 +1464,374 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     );
     assert.equal(wsNonceRes.status, 201);
   });
+
+  it("Wave 3: enforces <50ms ReDoS bounds on 32KB pathological inputs, replays 0001->0004 on seeded SQLite, and validates write-cap, adaptive PoW, and fuzz boundaries", async () => {
+    const baseSub = validTipBase() as Parameters<typeof detectProhibitedPiiOrSecrets>[0];
+
+    // 1. 32 KB ReDoS timing assertions (<50ms each) across all privacy & sanitization regexes
+    const redosVectors: Array<[string, string]> = [
+      ["ohip 32KB spaces", "ohip" + " ".repeat(32_000) + "!"],
+      ["ramq 32KB spaces", "ramq" + " ".repeat(32_000) + "!"],
+      ["phn 32KB spaces", "phn" + " ".repeat(32_000) + "!"],
+      ["bearer 32KB spaces", "Authorization" + " ".repeat(32_000) + "!"],
+      ["pem 32KB spaces", "-----BEGIN " + " ".repeat(32_000) + "X"],
+      ["pem 32KB alternating", "-----BEGIN " + "A ".repeat(16_000) + "NOT A KEY"],
+      ["sin-like 32KB non-Luhn", "130-692-543 ".repeat(2_600)],
+      ["card-like 32KB non-Luhn", "4111-1111-1111-1112 ".repeat(1_600)],
+      ["url 32KB repeated scheme", "https://".repeat(4_000)],
+      ["url 32KB numeric path slugs", "https://example.ca/" + "130692544/".repeat(3_000)],
+      ["cred 32KB dotted domain", "a@" + "a.".repeat(15_000) + "!"],
+      ["cred 32KB leading spaces", " ".repeat(32_000) + "a@example.ca:secret123"],
+    ];
+    for (const [label, text] of redosVectors) {
+      const t0 = performance.now();
+      detectProhibitedPiiOrSecrets({ ...baseSub, summary: text });
+      const elapsed = performance.now() - t0;
+      assert.ok(elapsed < 50, `ReDoS regression on "${label}": took ${elapsed.toFixed(2)}ms (>=50ms)`);
+    }
+
+    for (const [label, htmlFuzz] of [
+      ["unclosed <a 32KB", "<a".repeat(16_000)],
+      ["nested <<<a>> 30KB", "<<<a>>".repeat(5_000)],
+      ["deep nested script", "<".repeat(12) + "<a>script>alert(1)<</</a>/script>"],
+    ] as Array<[string, string]>) {
+      const t0 = performance.now();
+      const cleaned = sanitizeText(htmlFuzz);
+      const elapsed = performance.now() - t0;
+      assert.ok(elapsed < 50, `sanitizeText slow on "${label}": ${elapsed.toFixed(2)}ms`);
+      assert.equal(/<script/i.test(cleaned), false, `Tag survived sanitizeText on "${label}"`);
+    }
+
+    // 2. Unicode confusable / \p{Mn} / Unicode dashes & spaces / Bidi / C1 fuzz vectors
+    for (const dash of ["\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212"]) {
+      const res = detectProhibitedPiiOrSecrets({
+        ...baseSub,
+        summary: `Leaked SIN 130${dash}692${dash}544 in report.`,
+      });
+      assert.equal(res.ok, false, `Expected block for dash U+${dash.charCodeAt(0).toString(16)}`);
+    }
+    for (const space of ["\u00A0", "\u2002", "\u2003", "\u2009", "\u3000"]) {
+      const res = detectProhibitedPiiOrSecrets({
+        ...baseSub,
+        summary: `Leaked SIN 130${space}692${space}544 in report.`,
+      });
+      assert.equal(res.ok, false, `Expected block for space U+${space.charCodeAt(0).toString(16)}`);
+    }
+    for (const invis of ["\u034F", "\uFE0E", "\uFE0F", "\u200B", "\u200C", "\u200D", "\uFEFF"]) {
+      const res = detectProhibitedPiiOrSecrets({
+        ...baseSub,
+        summary: `Leaked SIN 130${invis}-692${invis}-544 in report.`,
+      });
+      assert.equal(res.ok, false, `Expected block for invisible U+${invis.charCodeAt(0).toString(16)}`);
+    }
+    const strippedCtrl = sanitizeText(
+      "Safe\u0080\u009b31m\u009d0;title\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069Text",
+    );
+    assert.equal(strippedCtrl, "Safe31m0;titleText");
+
+    // 3. Real SQLite end-to-end 0001 -> 0002 -> 0003 -> 0004 migration replay on realistic seeded data
+    if (typeof DatabaseSync === "function") {
+      const replaySqlite = new DatabaseSync(":memory:");
+      replaySqlite.exec("PRAGMA foreign_keys = ON;");
+      replaySqlite.exec(readFileSync(MIGRATION_PATH, "utf8"));
+      replaySqlite.exec(readFileSync(MIGRATION_0002_PATH, "utf8"));
+      replaySqlite.exec(readFileSync(MIGRATION_0003_PATH, "utf8"));
+
+      const nowReplayMs = Date.parse("2026-12-23T12:00:00Z");
+      const makeFp = async (entity: string, domain: string | null) =>
+        computeTipFingerprint(
+          {
+            ...baseSub,
+            entity_name: entity,
+            entity_domain: domain,
+          },
+          nowReplayMs,
+        );
+
+      const seededTips: Array<[string, string, string, string, string, string]> = [
+        ["tip_aaaa1111aaaa1111", "Staged Seed Corp", "stagedseed.ca", "staged", "private_triage", "2026-12-20T10:00:00.000Z"],
+        ["tip_bbbb2222bbbb2222", "Rejected Seed Corp", "rejectedseed.ca", "rejected", "private_triage", "2026-12-20T11:00:00.000Z"],
+        ["tip_cccc3333cccc3333", "Duplicate Seed Corp", "dupseed.ca", "duplicate", "private_triage", "2026-12-20T12:00:00.000Z"],
+        ["tip_dddd4444dddd4444", "Published Seed Corp", "pubseed.ca", "published", "private_triage", "2026-12-20T13:00:00.000Z"],
+        ["tip_eeee5555eeee5555", "Sensitive Seed Corp", "sensitiveseed.ca", "staged", "private_sensitive", "2026-12-20T14:00:00.000Z"],
+      ];
+      for (const [tipId, entity, domain, status, channel, ts] of seededTips) {
+        const fp = await makeFp(entity, domain);
+        replaySqlite
+          .prepare(
+            `INSERT INTO breach_tips (
+              id, fingerprint, entity_name, entity_domain, sector_slug, jurisdiction,
+              incident_category, severity, summary, reporter_role, channel,
+              status, corroborations, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, 'healthcare', 'ON', 'suspected_exposure', 'high',
+              'Pre-migration seeded tip summary for migration replay verification.',
+              'public_observer', ?, ?, 2, ?, ?)`,
+          )
+          .run(tipId, fp, entity, domain, channel, status, ts, ts);
+      }
+      replaySqlite
+        .prepare(
+          `INSERT INTO tip_corroborations (tip_id, receipt_id, reporter_role, summary_note, created_at)
+           VALUES ('tip_aaaa1111aaaa1111', 'tip_1111aaaa1111aaaa', 'journalist', 'Pre-migration corr note', '2026-12-21T09:00:00.000Z')`,
+        )
+        .run();
+
+      // Replay migration 0004 inside a single D1-like transaction with foreign keys ON
+      replaySqlite.exec("BEGIN");
+      replaySqlite.exec(readFileSync(MIGRATION_0004_PATH, "utf8"));
+      replaySqlite.exec("COMMIT");
+      assert.deepEqual(replaySqlite.prepare("PRAGMA foreign_key_check").all(), []);
+
+      const makeReplayStmt = (query: string, values: unknown[] = []): D1PreparedStatement => ({
+        bind(...next: unknown[]) {
+          return makeReplayStmt(query, next);
+        },
+        async first<T = Record<string, unknown>>() {
+          const row = replaySqlite.prepare(query).get(...(values as Array<string | number | null>));
+          return (row ?? null) as T | null;
+        },
+        async run<T = Record<string, unknown>>() {
+          const info = replaySqlite.prepare(query).run(...(values as Array<string | number | null>));
+          return { success: true, results: [] as T[], meta: { changes: Number(info.changes ?? 0) } };
+        },
+        async all<T = Record<string, unknown>>() {
+          const rows = replaySqlite.prepare(query).all(...(values as Array<string | number | null>));
+          return { success: true, results: rows as T[], meta: {} };
+        },
+      });
+      const replayDb: D1Database = {
+        prepare: (q) => makeReplayStmt(q),
+        async batch<T = Record<string, unknown>>(stmts: D1PreparedStatement[]) {
+          replaySqlite.exec("BEGIN");
+          try {
+            const out = [];
+            for (const s of stmts) out.push(await s.run<T>());
+            replaySqlite.exec("COMMIT");
+            return out;
+          } catch (err) {
+            replaySqlite.exec("ROLLBACK");
+            throw err;
+          }
+        },
+      };
+      let replayNow = nowReplayMs;
+      const replayEnv: Env = {
+        DB: replayDb,
+        POW_SECRET: TEST_POW_SECRET,
+        ADMIN_TOKEN: TEST_ADMIN_TOKEN,
+        POW_DIFFICULTY_BITS: "8",
+        POW_TTL_SECONDS: "600",
+        MAX_BODY_BYTES: "32768",
+        ALLOWED_ORIGIN: "https://eyeeh.ca",
+      };
+      const replayWorker = createWorkerHandler({ nowMs: () => replayNow });
+
+      const replaySubmit = async (overrides: Record<string, unknown>) => {
+        const ch = (await (
+          await replayWorker.fetch(new Request("https://intake.eyeeh.ca/v1/challenge"), replayEnv)
+        ).json()) as { challenge_token: string; difficulty_bits: number };
+        const n = await solvePow(ch.challenge_token, ch.difficulty_bits);
+        return replayWorker.fetch(
+          new Request("https://intake.eyeeh.ca/v1/tips", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...validTipBase(overrides),
+              pow: { challenge_token: ch.challenge_token, nonce: n },
+            }),
+          }),
+          replayEnv,
+        );
+      };
+
+      // (a) Active staged tip deduplicates, escalates to private_sensitive, AND leaves status_updated_at immutable!
+      const stagedCorrRes = await replaySubmit({
+        entity_name: "Staged Seed Corp",
+        entity_domain: "stagedseed.ca",
+        reporter_role: "employee_whistleblower",
+      });
+      assert.equal(stagedCorrRes.status, 201);
+      const stagedCorrJson = (await stagedCorrRes.json()) as { id: string };
+      const stagedReceiptAfter = (await (
+        await replayWorker.fetch(new Request("https://intake.eyeeh.ca/v1/tips/tip_aaaa1111aaaa1111"), replayEnv)
+      ).json()) as { status: string; updated_at: string };
+      assert.equal(stagedReceiptAfter.status, "staged");
+      assert.equal(stagedReceiptAfter.updated_at, "2026-12-20T10:00:00.000Z");
+
+      // (b) Rejected, duplicate, and published tips allow fresh re-submission without sinkholing!
+      for (const [entity, domain, oldId] of [
+        ["Rejected Seed Corp", "rejectedseed.ca", "tip_bbbb2222bbbb2222"],
+        ["Duplicate Seed Corp", "dupseed.ca", "tip_cccc3333cccc3333"],
+        ["Published Seed Corp", "pubseed.ca", "tip_dddd4444dddd4444"],
+      ]) {
+        const freshRes = await replaySubmit({ entity_name: entity, entity_domain: domain });
+        assert.equal(freshRes.status, 201);
+        const freshJson = (await freshRes.json()) as { id: string };
+        assert.notEqual(freshJson.id, oldId);
+        const freshDetail = await replayWorker.fetch(
+          new Request(`https://intake.eyeeh.ca/v1/admin/tips/${freshJson.id}`, {
+            headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+          }),
+          replayEnv,
+        );
+        assert.equal(freshDetail.status, 200);
+        const freshDetailJson = (await freshDetail.json()) as { id: string; status: string };
+        assert.equal(freshDetailJson.id, freshJson.id);
+        assert.equal(freshDetailJson.status, "staged");
+      }
+
+      // (c) Atomic SQL CASE channel escalation: private_sensitive never downgraded by public_observer
+      const noDowngradeRes = await replaySubmit({
+        entity_name: "Sensitive Seed Corp",
+        entity_domain: "sensitiveseed.ca",
+        reporter_role: "public_observer",
+      });
+      assert.equal(noDowngradeRes.status, 201);
+      const sensDetail = (await (
+        await replayWorker.fetch(new Request("https://intake.eyeeh.ca/v1/admin/tips/tip_eeee5555eeee5555"), {
+          ...replayEnv,
+        })
+      ).json()) as { error: string };
+      assert.equal(sensDetail.error, "unauthorized");
+      const sensAuthDetail = (await (
+        await replayWorker.fetch(
+          new Request("https://intake.eyeeh.ca/v1/admin/tips/tip_eeee5555eeee5555", {
+            headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+          }),
+          replayEnv,
+        )
+      ).json()) as { channel: string; corroborations: number };
+      assert.equal(sensAuthDetail.channel, "private_sensitive");
+      assert.equal(sensAuthDetail.corroborations, 3);
+
+      // (d) DELETE corroboration removes only that receipt; DELETE primary tip cascades remaining corroborations
+      const delSingleCorr = await replayWorker.fetch(
+        new Request(`https://intake.eyeeh.ca/v1/admin/tips/${stagedCorrJson.id}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+        }),
+        replayEnv,
+      );
+      assert.equal(delSingleCorr.status, 200);
+      const preMigCorrStillExists = replaySqlite
+        .prepare("SELECT COUNT(*) AS c FROM tip_corroborations WHERE tip_id = 'tip_aaaa1111aaaa1111'")
+        .get() as { c: number };
+      assert.equal(preMigCorrStillExists.c, 1);
+
+      const delPrimary = await replayWorker.fetch(
+        new Request("https://intake.eyeeh.ca/v1/admin/tips/tip_aaaa1111aaaa1111", {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+        }),
+        replayEnv,
+      );
+      assert.equal(delPrimary.status, 200);
+      const afterCascade = replaySqlite
+        .prepare("SELECT COUNT(*) AS c FROM tip_corroborations WHERE tip_id = 'tip_aaaa1111aaaa1111'")
+        .get() as { c: number };
+      assert.equal(afterCascade.c, 0);
+      replayNow += 1000;
+    }
+
+    // 4. D1 write-cap non-overshoot boundary tests (2482 accepts w/ 0 cleanup & <=2500; 2483/2485/2499/2500 -> 503 w/ 0 writes)
+    const capNowMs = Date.parse("2026-12-23T12:00:00Z");
+    const capNowSec = Math.floor(capNowMs / 1000);
+    for (const [startWrites, expectedStatus] of [
+      [2482, 201],
+      [2483, 503],
+      [2485, 503],
+      [2499, 503],
+      [2500, 503],
+    ] as Array<[number, number]>) {
+      const capEnv = makeEnv({ rowsWrittenPerChange: 4 });
+      const capWorker = createWorkerHandler({ nowMs: () => capNowMs });
+      for (let i = 0; i < 30; i += 1) {
+        await capEnv.DB.prepare("INSERT INTO used_nonces (challenge_id, expires_at) VALUES (?, ?)")
+          .bind(`exp_cap_${i}`, capNowSec - 100 - i)
+          .run();
+      }
+      await capEnv.DB.prepare(
+        "INSERT INTO intake_quota_ledger (utc_day, submissions, d1_writes, updated_at) VALUES (?, 50, ?, ?)",
+      )
+        .bind("2026-12-23", startWrites, new Date(capNowMs).toISOString())
+        .run();
+
+      const ch = (await (
+        await capWorker.fetch(new Request("https://intake.eyeeh.ca/v1/challenge"), capEnv)
+      ).json()) as { challenge_token: string; difficulty_bits: number };
+      const n = await solvePow(ch.challenge_token, ch.difficulty_bits);
+      const res = await capWorker.fetch(
+        new Request("https://intake.eyeeh.ca/v1/tips", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...validTipBase({ entity_name: `Boundary ${startWrites} Corp` }),
+            pow: { challenge_token: ch.challenge_token, nonce: n },
+          }),
+        }),
+        capEnv,
+      );
+      assert.equal(res.status, expectedStatus, `Unexpected status for startWrites=${startWrites}`);
+      const expiredLeft = await capEnv.DB.prepare(
+        "SELECT COUNT(*) AS c FROM used_nonces WHERE expires_at < ?",
+      )
+        .bind(capNowSec)
+        .first<{ c: number }>();
+      // Headroom is < 50 in every case, so ZERO expired nonces may be deleted!
+      assert.equal(expiredLeft?.c, 30);
+      const finalLedger = await capEnv.DB.prepare(
+        "SELECT d1_writes FROM intake_quota_ledger WHERE utc_day = ?",
+      )
+        .bind("2026-12-23")
+        .first<{ d1_writes: number }>();
+      assert.ok(
+        (finalLedger?.d1_writes ?? 0) <= 2500,
+        `D1 write cap overshot for startWrites=${startWrites}: got ${finalLedger?.d1_writes}`,
+      );
+    }
+
+    // 5. Adaptive PoW difficulty boundary matrix across REST & MCP (0, 49, 50, 149, 150, 249)
+    const expectedAdaptive: Array<[number, number]> = [
+      [0, 18],
+      [49, 18],
+      [50, 20],
+      [149, 20],
+      [150, 22],
+      [249, 22],
+    ];
+    for (const [dailyCount, expectedBits] of expectedAdaptive) {
+      assert.equal(computeEffectiveDifficultyBits(18, dailyCount), expectedBits);
+      const adaptEnv = makeEnv({ powBits: "18" });
+      const adaptWorker = createWorkerHandler({ nowMs: () => capNowMs });
+      if (dailyCount > 0) {
+        await adaptEnv.DB.prepare(
+          "INSERT INTO intake_quota_ledger (utc_day, submissions, d1_writes, updated_at) VALUES (?, ?, 500, ?)",
+        )
+          .bind("2026-12-23", dailyCount, new Date(capNowMs).toISOString())
+          .run();
+      }
+      const restCh = (await (
+        await adaptWorker.fetch(new Request("https://intake.eyeeh.ca/v1/challenge"), adaptEnv)
+      ).json()) as { difficulty_bits: number };
+      assert.equal(restCh.difficulty_bits, expectedBits);
+
+      const mcpChRes = (await (
+        await adaptWorker.fetch(
+          new Request("https://intake.eyeeh.ca/mcp", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: dailyCount + 1,
+              method: "tools/call",
+              params: { name: "get_pow_challenge", arguments: {} },
+            }),
+          }),
+          adaptEnv,
+        )
+      ).json()) as { result: { content: Array<{ text: string }> } };
+      const mcpCh = JSON.parse(mcpChRes.result.content[0].text) as { difficulty_bits: number };
+      assert.equal(mcpCh.difficulty_bits, expectedBits);
+    }
+  });
 });

@@ -17,7 +17,7 @@ def _write_utf8_lf(path: Path, text: str) -> None:
 
 def _populate_valid_site(root: Path, config: dict) -> None:
     site_dir = root / "site"
-    css_link = '<link rel="stylesheet" href="/assets/css/eyeeh.css?v=15">'
+    css_link = '<link rel="stylesheet" href="/assets/css/eyeeh.css?v=16">'
     footer_links = (
         '<footer><a href="https://govdata.eyeeh.ca">GovData (CA)</a>'
         '<a href="/privacy/">Privacy</a></footer>'
@@ -1168,17 +1168,51 @@ class TestRepoInvariants(unittest.TestCase):
     def test_wave2_css_footer_bare_cr_e8_and_live_probe_invariants(self) -> None:
         config, _ = verify_repo.verify_services_config(REPO_ROOT)
 
-        # 1. verify_site rejects inconsistent eyeeh.css versions and missing GovData (CA) / Privacy footer links.
+        # 1. verify_site rejects inconsistent eyeeh.css versions, split asset ?v= versions, and missing GovData (CA) / Privacy footer links.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _populate_valid_site(root, config)
             p = root / "site" / "network" / "index.html"
             _write_utf8_lf(
-                p, p.read_text(encoding="utf-8").replace("eyeeh.css?v=15", "eyeeh.css?v=14")
+                p, p.read_text(encoding="utf-8").replace("eyeeh.css?v=16", "eyeeh.css?v=15")
             )
             with self.assertRaises(AssertionError) as ctx:
                 verify_repo.verify_site(root, services_config=config)
             self.assertIn("Inconsistent eyeeh.css", str(ctx.exception))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _populate_valid_site(root, config)
+            p1 = root / "site" / "sectors" / "index.html"
+            p2 = root / "site" / "sectors" / "healthcare" / "index.html"
+            _write_utf8_lf(
+                p1,
+                p1.read_text(encoding="utf-8").replace(
+                    "</head>", '<link rel="stylesheet" href="/assets/css/editions.css?v=4"></head>'
+                ),
+            )
+            _write_utf8_lf(
+                p2,
+                p2.read_text(encoding="utf-8").replace(
+                    "</head>", '<link rel="stylesheet" href="/assets/css/editions.css?v=3"></head>'
+                ),
+            )
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_site(root, services_config=config)
+            self.assertIn("Inconsistent asset cache-buster", str(ctx.exception))
+            self.assertIn("editions.css", str(ctx.exception))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _populate_valid_site(root, config)
+            p = root / "site" / "sectors" / "healthcare" / "index.html"
+            _write_utf8_lf(
+                p, p.read_text(encoding="utf-8").replace("sector.js?v=1", "sector.js?v=2")
+            )
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_site(root, services_config=config)
+            self.assertIn("Inconsistent asset cache-buster", str(ctx.exception))
+            self.assertIn("sector.js", str(ctx.exception))
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1244,6 +1278,12 @@ class TestRepoInvariants(unittest.TestCase):
                 "ALTER TABLE tip_corroborations ADD COLUMN receipt_id TEXT;\n"
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_tip_corroborations_receipt_id ON tip_corroborations(receipt_id);\n",
             )
+            _write_utf8_lf(
+                wdir / "migrations" / "0004_receipt_oracle_and_triage_hardening.sql",
+                "CREATE TABLE breach_tips_v4 (status_updated_at TEXT NOT NULL);\n"
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_breach_tips_active_fingerprint "
+                "ON breach_tips (fingerprint) WHERE status IN ('staged', 'reviewing', 'verified');\n",
+            )
             _write_utf8_lf(wdir / "src" / "index.ts", index_src)
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1269,7 +1309,7 @@ class TestRepoInvariants(unittest.TestCase):
                 verify_repo.verify_breach_intake_worker_configs(root)
             self.assertIn("/v1/debug", str(ctx.exception))
 
-        # 4. verify_live dry-run includes HEAD /health, eyeeh.css?v=15, and HIBP/XposedOrNot warning helper.
+        # 4. verify_live dry-run includes HEAD /health, eyeeh.css?v=16, and HIBP/XposedOrNot warning helper.
         ok, dry_results = verify_live.run_probes(
             site_origin="https://eyeeh.ca",
             data_origin="https://data.eyeeh.ca",
@@ -1283,8 +1323,12 @@ class TestRepoInvariants(unittest.TestCase):
         self.assertEqual(dry_by_name["intake_health_head"]["method"], "HEAD")
         self.assertEqual(
             dry_by_name["region_notice_css"]["url"],
-            "https://eyeeh.ca/assets/css/eyeeh.css?v=15",
+            "https://eyeeh.ca/assets/css/eyeeh.css?v=16",
         )
+        tle_spec = next(
+            p for p in verify_live.build_probe_matrix() if p.name == "satellites_tle_json"
+        )
+        self.assertGreaterEqual(tle_spec.max_bytes, 8_388_608)
 
         head_spec = verify_live.ProbeSpec(
             "intake_health_head", "HEAD", "https://intake.eyeeh.ca/health", "ua", "HEAD"

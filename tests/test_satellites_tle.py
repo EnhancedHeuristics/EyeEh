@@ -117,6 +117,11 @@ class TestSatellitesTle(unittest.TestCase):
         doc = json.loads(json_path.read_text(encoding="utf-8"))
         self.assertGreaterEqual(doc["counts"]["total"], 100)
         self.assertGreaterEqual(doc["counts"]["canadian_sovereign"], 15)
+        rows = doc["spacecraft"]
+        self.assertEqual([r for r in rows if tle.NON_PAYLOAD_RE.search(str(r[2]))], [])
+        self.assertEqual([r for r in rows if tle.NON_OPERATIONAL_MARKER_RE.search(str(r[2]))], [])
+        self.assertEqual([r for r in rows if str(r[7]) < "2026-01-01"], [])
+        self.assertGreater(len([r for r in rows if r[3] == "sat-echostar-fleet"]), 0)
 
     def test_cycle11_epoch_bounds_hughes_rules_http_hardening_and_orphan_check(self) -> None:
         # DOY bounds [1.0, 367.0)

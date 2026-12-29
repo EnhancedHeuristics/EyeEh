@@ -28,14 +28,20 @@ import {
   adjustQuotaDelta,
   loadAllServiceStates,
   loadArtifactDigests,
+  loadPollCache,
   persistShardResults,
   pruneRetentionTick,
+  reconcileVanishedRadarEvents,
   refreshDailyRollups,
+  reserveAiQuota,
   reserveQuota,
   toHourBucketMs,
   toUtcDay,
+  updateIncidentCorroboration,
+  updateTransitionConfidenceScores,
   upsertArtifactDigests,
   upsertNetworkIspStates,
+  utcDayToStartMs,
 } from "../../src/d1-ledger.ts";
 import worker, { computeR2Key, runPollTick } from "../../src/index.ts";
 import { CANADIAN_NETWORKS } from "../../src/network-registry.ts";
@@ -2839,5 +2845,145 @@ describe("Cycle 4 artifact determinism, deduplication & timestamp/XML safety (E4
       buildBreachesRssXml({ breaches: sampleBreaches, deduplicated: deduped, generatedAtMs: now }),
       buildBreachesRssXml({ breaches: sampleBreaches, generatedAtMs: now }),
     );
+  });
+
+  it("Wave 3: covers d1-ledger guards, atom/rss origin trimming & fallbacks, and empty short-circuits", async () => {
+    const now = Date.parse("2026-12-22T12:00:00.000Z");
+    const db = new MockD1Database();
+
+    // d1-ledger defensive guards
+    assert.throws(() => utcDayToStartMs("not-a-day"), /Invalid UTC day/);
+    assert.equal((await reserveQuota(db, "2026-12-22", QUOTA_LIMITS.D1_READS + 1, 1, 1, now)).allowed, false);
+    assert.equal((await reserveAiQuota(db, "2026-12-22", 0, now)).allowed, false);
+    assert.equal((await reserveAiQuota(db, "2026-12-22", QUOTA_LIMITS.AI_CALLS + 1, now)).allowed, false);
+    assert.deepEqual(await updateIncidentCorroboration(db, []), { rowsRead: 0, rowsWritten: 0 });
+    assert.deepEqual(await updateTransitionConfidenceScores(db, []), { rowsRead: 0, rowsWritten: 0 });
+    assert.deepEqual(await reconcileVanishedRadarEvents(db, [], new Map(), now), { rowsRead: 0, rowsWritten: 0 });
+    const tooManyIds = Array.from({ length: 85 }, (_, i) => `radar:h:${i}`);
+    assert.deepEqual(
+      await reconcileVanishedRadarEvents(db, ["radar_bgp_hijack"], new Map([["radar_bgp_hijack", tooManyIds]]), now),
+      { rowsRead: 0, rowsWritten: 0 },
+    );
+
+    // loadPollCache graceful no-such-table fallback & unexpected error rethrow
+    const noTableDb = {
+      prepare() {
+        return {
+          bind() { return this; },
+          async all() { throw new Error("no such table: poll_cache"); },
+        };
+      },
+    };
+    const noTableRes = await loadPollCache(noTableDb as never, "k");
+    assert.equal(noTableRes.available, false);
+    assert.equal(noTableRes.row, null);
+
+    const fatalDb = {
+      prepare() {
+        return {
+          bind() { return this; },
+          async all() { throw new Error("disk I/O error"); },
+        };
+      },
+    };
+    await assert.rejects(() => loadPollCache(fatalDb as never, "k"), /disk I\/O error/);
+
+    // atom.ts & rss.ts trailing slash trimming, unknown slug fallback, empty summary fallback, tie-break sort
+    const tieIncidents: IncidentRow[] = [
+      {
+        incident_id: "unknown-svc:2",
+        slug: "unknown-svc",
+        vendor_incident_id: "2",
+        title: "Second",
+        summary: "",
+        impact: "degraded",
+        status: "",
+        vendor_url: "https://example.invalid/x",
+        regions_json: "[]",
+        started_at_ms: now,
+        updated_at_ms: now,
+        resolved_at_ms: null,
+        source: "platform_probe",
+        ai_analysis_json: null,
+        ai_analyzed_at_ms: null,
+      },
+      {
+        incident_id: "unknown-svc:1",
+        slug: "unknown-svc",
+        vendor_incident_id: "1",
+        title: "First",
+        summary: "",
+        impact: "degraded",
+        status: "investigating",
+        vendor_url: "https://example.invalid/y",
+        regions_json: "[]",
+        started_at_ms: now,
+        updated_at_ms: now,
+        resolved_at_ms: null,
+        source: "vendor_advisory",
+        ai_analysis_json: null,
+        ai_analyzed_at_ms: null,
+      },
+    ];
+    const atomXml = buildAtomFeedXml({
+      catalog: CATALOG,
+      incidents: tieIncidents,
+      dataOrigin: "https://data.eyeeh.ca///",
+      siteOrigin: "https://eyeeh.ca///",
+    });
+    assert.ok(atomXml.includes('href="https://data.eyeeh.ca/feed.xml"'));
+    assert.ok(atomXml.includes('href="https://eyeeh.ca/"'));
+    assert.ok(atomXml.includes("unknown-svc (updated)"));
+    assert.ok(atomXml.indexOf("First") < atomXml.indexOf("Second"));
+
+    const rssXml = buildStatusRssXml({
+      catalog: CATALOG,
+      incidents: tieIncidents,
+      dataOrigin: "https://data.eyeeh.ca///",
+      siteOrigin: "https://eyeeh.ca///",
+    });
+    assert.ok(rssXml.includes('href="https://data.eyeeh.ca/rss.xml"'));
+    assert.ok(rssXml.includes("<link>https://eyeeh.ca/</link>"));
+
+    const netRss = buildNetworkRssXml({
+      events: [
+        {
+          event_id: "ev:b",
+          source: "ioda",
+          entity_type: "asn",
+          entity_code: "812",
+          entity_name: "AS812",
+          datasource: "bgp",
+          title: "Event B",
+          summary: "",
+          severity: "high",
+          score: 100,
+          started_at_ms: now,
+          ended_at_ms: null,
+          reference_url: "http://bad.invalid/",
+          updated_at_ms: now,
+        },
+        {
+          event_id: "ev:a",
+          source: "ioda",
+          entity_type: "asn",
+          entity_code: "577",
+          entity_name: "AS577",
+          datasource: "bgp",
+          title: "Event A",
+          summary: "Detail A",
+          severity: "high",
+          score: 100,
+          started_at_ms: now,
+          ended_at_ms: null,
+          reference_url: "https://ioda.inetintel.cc.gatech.edu/asn/577",
+          updated_at_ms: now,
+        },
+      ],
+      dataOrigin: "https://data.eyeeh.ca/",
+      siteOrigin: "https://eyeeh.ca/",
+    });
+    assert.ok(netRss.indexOf("Event A") < netRss.indexOf("Event B"));
+    assert.ok(netRss.includes("<link>https://eyeeh.ca/network/</link>"));
   });
 });

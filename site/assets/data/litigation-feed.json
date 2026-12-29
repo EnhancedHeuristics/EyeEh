@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "snapshot_date": "2026-12-25",
+  "snapshot_date": "2026-12-29",
   "canlii_api_enabled": false,
   "compliance_note": "Metadata and official source/CanLII links only. EyeEh never scrapes or mirrors full-text court or tribunal judgments.",
   "summary": {
     "total_cases": 216,
-    "matched_cases": 1,
-    "sources_active": 26,
+    "matched_cases": 3,
+    "sources_active": 28,
     "sources_total": 30,
     "by_topic": {
       "ai_automated_decision": 9,
@@ -35,17 +35,17 @@
       "source_key": "arin_rdap",
       "name": "ARIN RDAP ASN Ownership Enrichment",
       "kind": "entity_enrichment",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 12,
-      "matched_count": 12,
+      "matched_count": 10,
       "attribution": "ARIN RDAP Public Registry"
     },
     {
       "source_key": "bc_orgbook",
       "name": "BC OrgBook Verified Organization Enrichment",
       "kind": "entity_enrichment",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 15,
       "matched_count": 3,
@@ -55,7 +55,7 @@
       "source_key": "boc_rpaa",
       "name": "Bank of Canada RPAA Payment Service Providers Registry",
       "kind": "entity_registry",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 2464,
       "matched_count": 2464,
@@ -65,7 +65,7 @@
       "source_key": "canlii_abca",
       "name": "Alberta Court of Appeal (CanLII)",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 20,
       "matched_count": 0,
@@ -75,7 +75,7 @@
       "source_key": "canlii_api_v1",
       "name": "CanLII REST API v1 (metadata-only, optional)",
       "kind": "legal_api",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 0,
       "item_count": 0,
       "matched_count": 0,
@@ -85,7 +85,7 @@
       "source_key": "canlii_bcca",
       "name": "BC Court of Appeal (CanLII)",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 20,
       "matched_count": 0,
@@ -95,7 +95,7 @@
       "source_key": "canlii_fca",
       "name": "Federal Court of Appeal (CanLII)",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 20,
       "matched_count": 0,
@@ -105,7 +105,7 @@
       "source_key": "canlii_onca",
       "name": "Ontario Court of Appeal (CanLII)",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 20,
       "matched_count": 1,
@@ -115,7 +115,7 @@
       "source_key": "canlii_onsc",
       "name": "Ontario Superior Court (CanLII)",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 20,
       "matched_count": 0,
@@ -125,7 +125,7 @@
       "source_key": "canlii_pcc",
       "name": "OPC Canada Findings (via CanLII)",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 20,
       "matched_count": 20,
@@ -135,7 +135,7 @@
       "source_key": "canlii_qcca",
       "name": "Quebec Court of Appeal (CanLII)",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 20,
       "matched_count": 0,
@@ -145,7 +145,7 @@
       "source_key": "canlii_qccai",
       "name": "CAI Québec (via CanLII)",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 20,
       "matched_count": 20,
@@ -155,17 +155,17 @@
       "source_key": "cira_rdap",
       "name": "CIRA .CA RDAP Domain & DNSSEC Enrichment",
       "kind": "entity_enrichment",
-      "last_synced_at": "2026-12-25",
-      "last_status": 0,
-      "item_count": 6,
-      "matched_count": 0,
+      "last_synced_at": "2026-12-29",
+      "last_status": 200,
+      "item_count": 15,
+      "matched_count": 14,
       "attribution": "CIRA .CA RDAP Public Directory"
     },
     {
       "source_key": "cra_charities",
       "name": "CRA Registered Charities (Hospitals & Universities)",
       "kind": "entity_registry",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 160,
       "matched_count": 160,
@@ -175,7 +175,7 @@
       "source_key": "donnees_qc_rena",
       "name": "Données Québec — AMP RENA (Ineligible Public Contractors)",
       "kind": "entity_registry",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 250,
       "matched_count": 250,
@@ -185,17 +185,17 @@
       "source_key": "eyeeh_breaches",
       "name": "EyeEh Live Breaches & Cyber Advisories",
       "kind": "impact_feed",
-      "last_synced_at": "2026-12-25",
-      "last_status": 0,
-      "item_count": 0,
-      "matched_count": 0,
+      "last_synced_at": "2026-12-29",
+      "last_status": 200,
+      "item_count": 160,
+      "matched_count": 160,
       "attribution": "EyeEh aggregated public sources (see individual attributions)"
     },
     {
       "source_key": "fct_decisions",
       "name": "Federal Court of Canada",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 100,
       "matched_count": 0,
@@ -205,17 +205,17 @@
       "source_key": "first_epss",
       "name": "FIRST EPSS Vulnerability Exploitation Probability",
       "kind": "threat_enrichment",
-      "last_synced_at": "2026-12-25",
-      "last_status": 0,
-      "item_count": 0,
-      "matched_count": 0,
+      "last_synced_at": "2026-12-29",
+      "last_status": 200,
+      "item_count": 29,
+      "matched_count": 29,
       "attribution": "FIRST EPSS Public API"
     },
     {
       "source_key": "gleif_lei",
       "name": "GLEIF Legal Entity Identifier (LEI) Enrichment",
       "kind": "entity_enrichment",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 25,
       "matched_count": 2,
@@ -225,7 +225,7 @@
       "source_key": "ipc_on_orders",
       "name": "IPC Ontario (Orders)",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 100,
       "matched_count": 1,
@@ -235,7 +235,7 @@
       "source_key": "ipc_on_phipa",
       "name": "IPC Ontario (PHIPA Decisions)",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 100,
       "matched_count": 40,
@@ -245,7 +245,7 @@
       "source_key": "ipc_on_privacy",
       "name": "IPC Ontario (Privacy Decisions)",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 100,
       "matched_count": 40,
@@ -255,7 +255,7 @@
       "source_key": "oipc_ab",
       "name": "OIPC Alberta",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 10,
       "matched_count": 10,
@@ -265,7 +265,7 @@
       "source_key": "oipc_bc",
       "name": "OIPC British Columbia",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 50,
       "matched_count": 40,
@@ -275,17 +275,17 @@
       "source_key": "opc_news",
       "name": "OPC Canada (Newsroom & Findings)",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
-      "last_status": 200,
-      "item_count": 681,
-      "matched_count": 40,
+      "last_synced_at": "2026-12-29",
+      "last_status": 0,
+      "item_count": 0,
+      "matched_count": 0,
       "attribution": "Office of the Privacy Commissioner of Canada (priv.gc.ca)"
     },
     {
       "source_key": "open_canada_contracts",
       "name": "Open Canada Proactive Disclosure — Contracts",
       "kind": "entity_enrichment",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 100,
       "matched_count": 1,
@@ -295,7 +295,7 @@
       "source_key": "osfi_frfi",
       "name": "OSFI Federally Regulated Financial Institutions",
       "kind": "entity_registry",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 345,
       "matched_count": 345,
@@ -305,7 +305,7 @@
       "source_key": "parl_legisinfo",
       "name": "Parliament of Canada (LEGISinfo Bills)",
       "kind": "legislation_api",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 211,
       "matched_count": 4,
@@ -315,7 +315,7 @@
       "source_key": "scc_decisions",
       "name": "Supreme Court of Canada",
       "kind": "legal_rss",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 100,
       "matched_count": 0,
@@ -325,14 +325,218 @@
       "source_key": "sec_edgar_ca",
       "name": "U.S. SEC EDGAR (Dual-Listed Canadian Issuers)",
       "kind": "entity_registry",
-      "last_synced_at": "2026-12-25",
+      "last_synced_at": "2026-12-29",
       "last_status": 200,
       "item_count": 14,
       "matched_count": 0,
       "attribution": "U.S. SEC EDGAR Public Filings (Dual-Listed Canadian Issuers)"
     }
   ],
-  "cve_epss": [],
+  "cve_epss": [
+    {
+      "cve": "CVE-2017-10271",
+      "epss": 0.99997,
+      "percentile": 0.9999,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2017-10271"
+    },
+    {
+      "cve": "CVE-2026-125615",
+      "epss": 0.8246,
+      "percentile": 0.9968,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-125615"
+    },
+    {
+      "cve": "CVE-2026-154269",
+      "epss": 0.23955,
+      "percentile": 0.9795,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-154269"
+    },
+    {
+      "cve": "CVE-2026-151754",
+      "epss": 0.07256,
+      "percentile": 0.9466,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-151754"
+    },
+    {
+      "cve": "CVE-2026-146859",
+      "epss": 0.0556,
+      "percentile": 0.9328,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-146859"
+    },
+    {
+      "cve": "CVE-2026-146888",
+      "epss": 0.03843,
+      "percentile": 0.9073,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-146888"
+    },
+    {
+      "cve": "CVE-2026-138442",
+      "epss": 0.03327,
+      "percentile": 0.8931,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-138442"
+    },
+    {
+      "cve": "CVE-2026-152079",
+      "epss": 0.03171,
+      "percentile": 0.8878,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-152079"
+    },
+    {
+      "cve": "CVE-2026-155112",
+      "epss": 0.03128,
+      "percentile": 0.8862,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-155112"
+    },
+    {
+      "cve": "CVE-2026-156441",
+      "epss": 0.03033,
+      "percentile": 0.8828,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-156441"
+    },
+    {
+      "cve": "CVE-2026-133146",
+      "epss": 0.02874,
+      "percentile": 0.8763,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-133146"
+    },
+    {
+      "cve": "CVE-2022-26771",
+      "epss": 0.028,
+      "percentile": 0.8729,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2022-26771"
+    },
+    {
+      "cve": "CVE-2026-146868",
+      "epss": 0.02451,
+      "percentile": 0.8534,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-146868"
+    },
+    {
+      "cve": "CVE-2022-32793",
+      "epss": 0.02247,
+      "percentile": 0.8394,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2022-32793"
+    },
+    {
+      "cve": "CVE-2026-139968",
+      "epss": 0.02231,
+      "percentile": 0.8383,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-139968"
+    },
+    {
+      "cve": "CVE-2026-156442",
+      "epss": 0.02174,
+      "percentile": 0.834,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-156442"
+    },
+    {
+      "cve": "CVE-2026-152654",
+      "epss": 0.01991,
+      "percentile": 0.8186,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-152654"
+    },
+    {
+      "cve": "CVE-2026-145459",
+      "epss": 0.01835,
+      "percentile": 0.8022,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-145459"
+    },
+    {
+      "cve": "CVE-2026-155111",
+      "epss": 0.01739,
+      "percentile": 0.7909,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-155111"
+    },
+    {
+      "cve": "CVE-2026-146857",
+      "epss": 0.01634,
+      "percentile": 0.7776,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-146857"
+    },
+    {
+      "cve": "CVE-2026-58073",
+      "epss": 0.0163,
+      "percentile": 0.7768,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-58073"
+    },
+    {
+      "cve": "CVE-2026-58072",
+      "epss": 0.01444,
+      "percentile": 0.7484,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-58072"
+    },
+    {
+      "cve": "CVE-2026-125632",
+      "epss": 0.01389,
+      "percentile": 0.7394,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-125632"
+    },
+    {
+      "cve": "CVE-2026-146879",
+      "epss": 0.01376,
+      "percentile": 0.7369,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-146879"
+    },
+    {
+      "cve": "CVE-2026-144980",
+      "epss": 0.01298,
+      "percentile": 0.721,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-144980"
+    },
+    {
+      "cve": "CVE-2025-33021",
+      "epss": 0.01244,
+      "percentile": 0.7097,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2025-33021"
+    },
+    {
+      "cve": "CVE-2026-152070",
+      "epss": 0.00916,
+      "percentile": 0.6206,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-152070"
+    },
+    {
+      "cve": "CVE-2026-155261",
+      "epss": 0.00584,
+      "percentile": 0.4925,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-155261"
+    },
+    {
+      "cve": "CVE-2026-155117",
+      "epss": 0.0057,
+      "percentile": 0.4844,
+      "date": "2026-12-28",
+      "nvd_url": "https://nvd.nist.gov/vuln/detail/CVE-2026-155117"
+    }
+  ],
   "cases": [
     {
       "id": "case_legisinfo-45-1-s-5_78142d9e2b62",
@@ -344,7 +548,7 @@
       "title": "S-5: Connected Care for Canadians Act",
       "summary": "An Act respecting the interoperability of health information technology and to prohibit data blocking by health information technology vendors — Status: At consideration in committee in the House of Commons",
       "decision_date": null,
-      "published_at": "2026-12-25",
+      "published_at": "2026-12-29",
       "topic_tags": [
         "legislation"
       ],
@@ -363,7 +567,7 @@
       "title": "C-8: An Act respecting cyber security, amending the Telecommunications Act and making consequential amendments to other Acts",
       "summary": "An Act respecting cyber security, amending the Telecommunications Act and making consequential amendments to other Acts — Status: Royal assent received",
       "decision_date": null,
-      "published_at": "2026-12-25",
+      "published_at": "2026-12-29",
       "topic_tags": [
         "legislation",
         "telecom_network_casl"
@@ -383,7 +587,7 @@
       "title": "C-41: Medical Assistance in Dying Safeguards Act",
       "summary": "An Act to amend the Criminal Code and An Act to amend the Criminal Code (medical assistance in dying) and to make related amendments to other Acts — Status: At consideration in committee in the House of Commons",
       "decision_date": null,
-      "published_at": "2026-12-25",
+      "published_at": "2026-12-29",
       "topic_tags": [
         "legislation",
         "privacy_statute"
@@ -403,7 +607,7 @@
       "title": "C-36: An Act to enact the Protecting Privacy and Consumer Data Act, to amend the Personal Information Protection and Electronic Documents Act and to make amendments to other Acts",
       "summary": "An Act to enact the Protecting Privacy and Consumer Data Act, to amend the Personal Information Protection and Electronic Documents Act and to make amendments to other Acts — Status: At second reading in the House of Commons",
       "decision_date": null,
-      "published_at": "2026-12-25",
+      "published_at": "2026-12-29",
       "topic_tags": [
         "legislation"
       ],
@@ -426,7 +630,12 @@
       "topic_tags": [
         "telecom_network_casl"
       ],
-      "matched_entities": [],
+      "matched_entities": [
+        {
+          "id": "ent_rpaa-investors_15f8d799436c",
+          "name": "THE INVESTORS LTD."
+        }
+      ],
       "source_url": "https://www.canlii.org/en/on/onca/doc/2026/2026onca973/2026onca973.html",
       "canlii_url": "https://www.canlii.org/en/on/onca/doc/2026/2026onca973/2026onca973.html",
       "attribution": "CanLII metadata & link — Court of Appeal for Ontario (canlii.org)"
@@ -3520,7 +3729,12 @@
       "topic_tags": [
         "privacy_statute"
       ],
-      "matched_entities": [],
+      "matched_entities": [
+        {
+          "id": "ent_rpaa-google_c811e510b3d9",
+          "name": "Google LLC"
+        }
+      ],
       "source_url": "https://www.canlii.org/en/ca/pcc/doc/2025/2025canlii142722/2025canlii142722.html",
       "canlii_url": "https://www.canlii.org/en/ca/pcc/doc/2025/2025canlii142722/2025canlii142722.html",
       "attribution": "CanLII metadata & link — Office of the Privacy Commissioner of Canada (canlii.org)"

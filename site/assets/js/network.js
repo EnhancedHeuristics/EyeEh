@@ -705,7 +705,7 @@
     });
   }
 
-  function renderIspTable(focusSortCol) {
+  function renderIspTable() {
     clearNode(refs.ispTableWrap);
     var rowsData = filteredNetworks();
     var total = (state.payload && Array.isArray(state.payload.networks)) ? state.payload.networks.length : 0;
@@ -1223,7 +1223,7 @@
         state.sortCol = col;
         state.sortDir = col === "ioda" || col === "atlas" ? "desc" : "asc";
       }
-      renderIspTable(col);
+      renderIspTable();
       var nextBtn = refs.ispTableWrap.querySelector('[data-sort-col="' + col + '"]');
       if (nextBtn && typeof nextBtn.focus === "function") nextBtn.focus();
       announce(t("Sorted Canadian networks by " + col + " (" + state.sortDir + ").", "Réseaux triés par " + col + "."));

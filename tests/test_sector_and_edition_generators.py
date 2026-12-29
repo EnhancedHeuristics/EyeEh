@@ -552,7 +552,9 @@ class TestGenerateEditionCli(unittest.TestCase):
             '<a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>',
             custom_html,
         )
-        self.assertIn('href="/assets/css/eyeeh.css?v=15"', custom_html)
+        self.assertIn('href="/assets/css/eyeeh.css?v=16"', custom_html)
+        self.assertIn('href="/assets/css/editions.css?v=4"', custom_html)
+        self.assertIn('src="/assets/js/sector.js?v=3"', custom_html)
         self.assertNotIn('aria-labelledby="callout-heading"', custom_html)
         self.assertNotIn('aria-labelledby="region-detail-title"', custom_html)
         self.assertIn('data-i18n-aria="callout_impact_heading"', custom_html)
@@ -562,7 +564,7 @@ class TestGenerateEditionCli(unittest.TestCase):
         self.assertEqual(hub_html.count('aria-labelledby="page-title"'), 1)
         self.assertIn('<h2 id="sector-grid-heading" class="visually-hidden" data-i18n="hub_grid_heading">', hub_html)
         self.assertIn('id="footer-govdata-link"', hub_html)
-        self.assertIn('href="/assets/css/eyeeh.css?v=15"', hub_html)
+        self.assertIn('href="/assets/css/eyeeh.css?v=16"', hub_html)
 
         hc_html = (REPO_ROOT / "site" / "sectors" / "healthcare" / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="sector-kb-cta-heading" data-label-en="', hc_html)
@@ -599,6 +601,14 @@ class TestGenerateEditionCli(unittest.TestCase):
                 self.assertEqual([s["slug"] for s in bundle["services_json"]["services"]], ["cloudflare"])
                 self.assertIn(
                     "Content-Security-Policy-Report-Only: require-trusted-types-for 'script'; trusted-types 'none'",
+                    bundle["headers_txt"],
+                )
+                self.assertIn(
+                    "/assets/css/*\n  ! Cache-Control\n  Cache-Control: public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400",
+                    bundle["headers_txt"],
+                )
+                self.assertIn(
+                    "/assets/js/*\n  ! Cache-Control\n  Cache-Control: public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400",
                     bundle["headers_txt"],
                 )
 

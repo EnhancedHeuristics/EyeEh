@@ -489,4 +489,252 @@ describe("EyeEh /atlas/ frontend", () => {
     assert.equal(code.includes('el("nav", { class: "atlas-pager"'), true);
     assert.equal(code.includes("updateKpiCounters"), true);
   });
+
+  it("verifies WCAG 2.1.4 #shortcuts-toggle-btn persistence, '/' gating, cartogram tile focus restoration, and TLE pagination focus restoration", async () => {
+    const code = readFileSync(JS_PATH, "utf8");
+
+    class AtlasNode {
+      tagName: string;
+      attrs: Record<string, string> = {};
+      children: AtlasNode[] = [];
+      textContent = "";
+      value = "";
+      checked = false;
+      disabled = false;
+      hidden = false;
+      open = false;
+      listeners: Record<string, Array<(ev: Record<string, unknown>) => void>> = {};
+      private onFocus: (n: AtlasNode) => void;
+      private onId: (id: string, n: AtlasNode) => void;
+
+      constructor(tag: string, onFocus: (n: AtlasNode) => void, onId: (id: string, n: AtlasNode) => void, id?: string) {
+        this.tagName = tag.toUpperCase();
+        this.onFocus = onFocus;
+        this.onId = onId;
+        if (id) {
+          this.attrs.id = id;
+          onId(id, this);
+        }
+      }
+
+      get id(): string {
+        return this.attrs.id || "";
+      }
+
+      get firstChild(): AtlasNode | null {
+        return this.children[0] ?? null;
+      }
+
+      setAttribute(k: string, v: string) {
+        this.attrs[k] = String(v);
+        if (k === "id" && v) this.onId(String(v), this);
+      }
+
+      getAttribute(k: string): string | null {
+        return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null;
+      }
+
+      removeAttribute(k: string) {
+        delete this.attrs[k];
+      }
+
+      appendChild(c: AtlasNode): AtlasNode {
+        this.children.push(c);
+        return c;
+      }
+
+      removeChild(c: AtlasNode): AtlasNode {
+        const i = this.children.indexOf(c);
+        if (i !== -1) this.children.splice(i, 1);
+        return c;
+      }
+
+      addEventListener(ev: string, fn: (e: Record<string, unknown>) => void) {
+        this.listeners[ev] = this.listeners[ev] || [];
+        this.listeners[ev].push(fn);
+      }
+
+      focus() {
+        this.onFocus(this);
+      }
+
+      fire(evName: string) {
+        const ev = { target: this, currentTarget: this, preventDefault: () => {} };
+        for (const fn of this.listeners[evName] || []) fn(ev);
+      }
+    }
+
+    const collect = (root: AtlasNode): AtlasNode[] => {
+      const out: AtlasNode[] = [root];
+      for (const ch of root.children) out.push(...collect(ch));
+      return out;
+    };
+
+    const atlasPayload = {
+      snapshot_date: "2026-12-28",
+      summary: { facilities: 2, physical_networks: 1, satellites: 1, corridors: 0 },
+      facilities: [
+        { id: "f1", operator: "UDCS", name: "DC1", province: "ON", city: "Richmond Hill", metro: "GTA", address: "Barker", category: "wholesale_hyperscale", status: "operating", canadian_owned: true, power_note: "10 MW", cooling_energy: "Kyoto", highlights_en: "Lithium-ion", highlights_fr: "Lithium-ion", ixps: [], certifications: ["Tier IV"] },
+        { id: "f2", operator: "Equinix", name: "CL1", province: "AB", city: "Calgary", metro: "Calgary", address: "315 8th", category: "carrier_hotel", status: "operating", canadian_owned: false, power_note: "2 kVA", cooling_energy: "Air", highlights_en: "IBX", highlights_fr: "IBX", ixps: ["YYCIX"], certifications: ["ISO 27001"] },
+      ],
+      physical_networks: [
+        { id: "n1", name: "MVFL", operator: "GNWT", category: "terrestrial_backbone", provinces: ["NT"], asns: [6058], status: "operating", capacity_or_scale: "1200 km", route_or_endpoints_en: "Wrigley-Inuvik", route_or_endpoints_fr: "Wrigley-Inuvik", resilience_role_en: "Arctic", resilience_role_fr: "Arctique" },
+      ],
+      satellites: [
+        { id: "sat-telesat", name: "Telesat Lightspeed", operator: "Telesat", ownership: "canadian_sovereign", orbit: "LEO", orbit_detail: "Polar LEO", mission_category: "broadband_backhaul", ised_status: "canadian_licensed", status: "operating", frequency_bands: ["Ka-band"], coverage_regions: ["ON", "NU"], arctic_capable: true, canadian_sectors: ["telecom-msp"], canadian_partners: ["MDA Space"], business_use_en: "Arctic SLA", business_use_fr: "SLA Arctique" },
+      ],
+      grid_profiles: [],
+      corridors: [],
+      external_resources: [],
+    };
+
+    const tleRows = Array.from({ length: 55 }, (_, i) => [
+      30000 + i, `2026-001${String.fromCharCode(65 + (i % 26))}`, `CANADA-SAT-${i + 1}`, "sat-telesat", "CA", "canadian_sovereign", "LEO",
+      "2026-12-28T00:00:00Z", 97.4, 96.1, 550, 545,
+      `1 ${30000 + i}U 26001A   26362.00000000  .00000100  00000-0  00000-0 0  9995`,
+      `2 ${30000 + i}  97.4000 100.0000 0001500  90.0000 270.0000 15.05000000 10001`,
+    ]);
+    const tlePayload = {
+      generated_at: "2026-12-28T00:00:00Z",
+      counts: { total: 55, canadian_sovereign: 55, non_starlink: 55 },
+      bundles: [],
+      spacecraft: tleRows,
+    };
+
+    const bootAtlas = (opts?: { hash?: string; initialStorage?: Record<string, string> }) => {
+      const storage = new Map<string, string>(Object.entries(opts?.initialStorage || {}));
+      const byId = new Map<string, AtlasNode>();
+      const docListeners: Record<string, Array<(ev: Record<string, unknown>) => void>> = {};
+      let focused: AtlasNode | null = null;
+      const make = (tag: string, id?: string) => new AtlasNode(tag, (n) => { focused = n; }, (k, n) => { byId.set(k, n); }, id);
+      const footerHost = make("div");
+      footerHost.setAttribute("class", "footer-disclosures");
+      const cartogram = make("div", "atlas-cartogram");
+      const facInner = make("div", "panel-facilities-inner");
+      const satInner = make("div", "panel-satellites-inner");
+      const explicitNull = new Set(["shortcuts-toggle-btn"]);
+
+      const doc = {
+        readyState: "complete",
+        body: make("body"),
+        documentElement: make("html"),
+        get activeElement() {
+          return focused;
+        },
+        getElementById(id: string) {
+          if (byId.has(id)) return byId.get(id)!;
+          if (explicitNull.has(id)) return null;
+          return make("div", id);
+        },
+        querySelector: (sel: string) => (sel === ".footer-disclosures" || sel === ".footer-meta" ? footerHost : null),
+        querySelectorAll: () => [],
+        createElement: (tag: string) => make(tag),
+        createTextNode: (txt: string) => {
+          const t = make("#text");
+          t.textContent = txt;
+          return t;
+        },
+        addEventListener: (ev: string, fn: (e: Record<string, unknown>) => void) => {
+          docListeners[ev] = docListeners[ev] || [];
+          docListeners[ev].push(fn);
+        },
+      };
+
+      const localStorageMock = {
+        getItem: (k: string) => (storage.has(k) ? storage.get(k)! : null),
+        setItem: (k: string, v: string) => {
+          storage.set(k, String(v));
+        },
+      };
+
+      const fetchImpl = async (url: string) => {
+        if (url.includes("satellites-tle.json")) return { ok: true, json: async () => tlePayload };
+        return { ok: true, json: async () => atlasPayload };
+      };
+
+      const sandbox: Record<string, unknown> = {
+        URL, URLSearchParams, AbortSignal, Date, Number, Math, String, Array, Object, Boolean, RegExp, Error, JSON, Promise, encodeURIComponent,
+        setTimeout: (fn: () => void) => { fn(); return 1; },
+        clearTimeout: () => {},
+        fetch: fetchImpl,
+        localStorage: localStorageMock,
+        navigator: {},
+        window: {
+          location: { hash: opts?.hash || "" },
+          history: { replaceState: () => {} },
+          addEventListener: () => {},
+        },
+        document: doc,
+      };
+      sandbox.globalThis = sandbox;
+      vm.runInNewContext(code, sandbox, { filename: "atlas.js" });
+
+      const pressSlash = () => {
+        let prevented = false;
+        const ev = {
+          key: "/",
+          ctrlKey: false,
+          metaKey: false,
+          altKey: false,
+          target: doc.body,
+          preventDefault: () => {
+            prevented = true;
+          },
+        };
+        for (const fn of docListeners.keydown || []) fn(ev);
+        return prevented;
+      };
+
+      return { byId, storage, cartogram, facInner, satInner, getFocused: () => focused, setFocused: (n: AtlasNode | null) => { focused = n; }, pressSlash };
+    };
+
+    const flush = () => new Promise((r) => setTimeout(r, 25));
+
+    // 1. Shortcuts toggle persistence & '/' gating + cartogram tile focus restoration
+    const env = bootAtlas();
+    await flush();
+
+    const toggleBtn = env.byId.get("shortcuts-toggle-btn");
+    assert.ok(toggleBtn, "atlas.js must mount #shortcuts-toggle-btn");
+    assert.equal(toggleBtn.getAttribute("aria-pressed"), "true");
+
+    // Disable shortcuts -> persists "1" and suppresses '/'
+    toggleBtn.fire("click");
+    assert.equal(env.storage.get("eyeeh.shortcuts.disabled"), "1");
+    assert.equal(toggleBtn.getAttribute("aria-pressed"), "false");
+    env.setFocused(null);
+    assert.equal(env.pressSlash(), false);
+    assert.equal(env.getFocused(), null);
+
+    // Re-enable shortcuts -> persists "0" and '/' focuses #atlas-fac-search
+    toggleBtn.fire("click");
+    assert.equal(env.storage.get("eyeeh.shortcuts.disabled"), "0");
+    assert.equal(toggleBtn.getAttribute("aria-pressed"), "true");
+    assert.equal(env.pressSlash(), true);
+    assert.equal(env.getFocused()?.id, "atlas-fac-search");
+
+    // Cartogram tile focus restoration after clearNode(#atlas-cartogram)
+    const oldOnBtn = collect(env.cartogram).find((n) => n.attrs["data-pt"] === "ON");
+    assert.ok(oldOnBtn, "Expected ON tile in #atlas-cartogram");
+    oldOnBtn.fire("click");
+    const newOnBtn = env.getFocused();
+    assert.ok(newOnBtn && newOnBtn !== oldOnBtn && newOnBtn.attrs["data-pt"] === "ON");
+    assert.equal(newOnBtn.attrs["aria-pressed"], "true");
+
+    // Reload persistence: pre-seeded "1" keeps '/' suppressed on boot
+    const reloaded = bootAtlas({ initialStorage: { "eyeeh.shortcuts.disabled": "1" } });
+    await flush();
+    assert.equal(reloaded.byId.get("shortcuts-toggle-btn")?.getAttribute("aria-pressed"), "false");
+    assert.equal(reloaded.pressSlash(), false);
+
+    // 2. TLE pagination focus restoration (55 rows -> 2 pages; clicking Next focuses active Prev button on Page 2)
+    const tleEnv = bootAtlas({ hash: "#tab=satellites&mode=spacecraft" });
+    await flush();
+    await flush();
+    const oldNextBtn = collect(tleEnv.satInner).find((n) => n.attrs["data-tle-dir"] === "next");
+    assert.ok(oldNextBtn && !oldNextBtn.disabled, "Expected active Next button in TLE pager");
+    oldNextBtn.fire("click");
+    const focusedPagerBtn = tleEnv.getFocused();
+    assert.ok(focusedPagerBtn && focusedPagerBtn !== oldNextBtn && focusedPagerBtn.attrs["data-tle-dir"] === "prev" && !focusedPagerBtn.disabled);
+  });
 });

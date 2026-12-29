@@ -1174,9 +1174,12 @@ class TestIntelligencePipeline(unittest.TestCase):
             self.assertIn("ent_osfi_prior_1", {e["id"] for e in merged_ent["entities"]})
             self.assertIn("case_prior_phipa_1", {c["id"] for c in merged_lit["cases"]})
 
-        # 7. build_intelligence.py emits ?v=15, GovData (CA), split #footer-privacy, alternate feeds, and enforces E11/E12
+        # 7. build_intelligence.py emits ?v=16, bumped CSS/JS, GovData (CA), split #footer-privacy, alternate feeds, and enforces E11/E12
         intel_html = (REPO_ROOT / "site" / "intelligence" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('href="/assets/css/eyeeh.css?v=15"', intel_html)
+        self.assertIn('href="/assets/css/eyeeh.css?v=16"', intel_html)
+        self.assertIn('href="/assets/css/editions.css?v=4"', intel_html)
+        self.assertIn('href="/assets/css/knowledge.css?v=4"', intel_html)
+        self.assertIn('src="/assets/js/intelligence.js?v=3"', intel_html)
         self.assertIn('id="footer-govdata-link" href="https://govdata.eyeeh.ca"', intel_html)
         self.assertIn('<strong data-i18n="footer_privacy_label">Privacy:</strong> <span data-i18n="footer_privacy">', intel_html)
         self.assertIn('rel="alternate" type="application/atom+xml"', intel_html)
@@ -1193,6 +1196,58 @@ class TestIntelligencePipeline(unittest.TestCase):
             bi._validate_rendered_html("Lead " + "Eng" + "ineer")
         with self.assertRaises(ValueError):
             bi._validate_rendered_html("11111111" + "-2222-3333-4444-" + "555555555555")
+
+        # 8. Wave 3 live fixes: Open Canada Azure CDN allowlist, Lexum link + unique fallback case_key, and 2048-char EPSS URL
+        self.assertTrue(
+            si._host_matches_allowlist("opencanada.blob.core.windows.net", si.OPEN_CANADA_ALLOWED_HOSTS)
+        )
+        self.assertFalse(
+            si._host_matches_allowlist("evil.blob.core.windows.net", si.OPEN_CANADA_ALLOWED_HOSTS)
+        )
+        self.assertTrue(
+            si._host_matches_allowlist("norma.lexum.com", si.LEGAL_LINK_ALLOWED_HOSTS)
+        )
+
+        ipc_source = {
+            "key": "ipc_on_phipa",
+            "court_code": "onipc-phipa",
+            "jurisdiction": "ON",
+            "name": "IPC Ontario (PHIPA Decisions)",
+            "url": "https://decisions.ipc.on.ca/ipc-cipvp/phipa/en/rss.do",
+            "require_topic_match": False,
+            "attribution": "IPC Ontario",
+        }
+        ipc_xml = b"""<?xml version="1.0" encoding="utf-8"?>
+        <rss version="2.0"><channel>
+          <item>
+            <title>PHIPA DECISION 358 - 2026-11-27</title>
+            <link>https://norma.lexum.com/ipc-cipvp/phipa/en/item/522592/index.do</link>
+            <description>Decision - PHIPA</description>
+          </item>
+          <item>
+            <title>PHIPA DECISION 356 - 2026-11-20</title>
+            <link>https://untrusted.example/item/1</link>
+            <description>Decision - PHIPA</description>
+          </item>
+          <item>
+            <title>PHIPA DECISION 357 - 2026-11-23</title>
+            <link>https://untrusted.example/item/2</link>
+            <description>Decision - PHIPA</description>
+          </item>
+        </channel></rss>"""
+        ipc_cases, _ = si.parse_rss_or_atom_xml(ipc_xml, ipc_source, "2026-12-29T00:00:00Z")
+        self.assertEqual(len(ipc_cases), 3)
+        self.assertEqual(len({c["case_id"] for c in ipc_cases}), 3)
+        self.assertEqual(ipc_cases[0]["source_url"], "https://norma.lexum.com/ipc-cipvp/phipa/en/item/522592/index.do")
+        self.assertEqual(ipc_cases[1]["source_url"], ipc_source["url"])
+        self.assertEqual(ipc_cases[2]["source_url"], ipc_source["url"])
+
+        long_cves = ",".join(f"CVE-2026-{10000 + i}" for i in range(45))
+        epss_url = f"https://api.first.org/data/v1/epss?cve={urllib.parse.quote(long_cves, safe='')}"
+        self.assertGreater(len(epss_url), 512)
+        self.assertEqual(si.validate_https_url(epss_url), epss_url)
+        self.assertIsNone(si.validate_https_url("https://api.first.org/data/v1/epss?cve=" + "A" * 2048))
+        self.assertIsNone(si.validate_https_url("https://api.first.org/data/v1/epss?cve=CVE-2026-10000 bad"))
 
 
 if __name__ == "__main__":
