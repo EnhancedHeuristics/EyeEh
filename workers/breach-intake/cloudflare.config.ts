@@ -3,6 +3,7 @@ import { bindings, defineConfig } from "cf/config";
 // Standalone public breach-tip intake Worker ($0/mo Cloudflare Free tier):
 // - Zero cron triggers (does not consume the account's 5-cron Free-tier limit)
 // - Zero Durable Objects, zero R2, zero Workers AI
+// - Observability invocation logs disabled to minimize whistleblower metadata retention
 // - D1-backed staging queue isolated from public eyeeh-snapshots
 export default defineConfig({
   worker: {
@@ -12,12 +13,7 @@ export default defineConfig({
     workersDev: false,
     previewUrls: false,
     observability: {
-      enabled: true,
-      headSamplingRate: 1,
-      traces: {
-        enabled: true,
-        headSamplingRate: 0.05,
-      },
+      enabled: false,
     },
     domains: ["intake.eyeeh.ca"],
     env: {

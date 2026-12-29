@@ -318,6 +318,20 @@
   margin-block: 0.85rem 0;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .kb-myth-box {
+    border-color: #fb923c;
+    background-color: #361c0f;
+    color: #ffedd5;
+  }
+}
+
+html[data-theme="dark"] .kb-myth-box {
+  border-color: #fb923c;
+  background-color: #361c0f;
+  color: #ffedd5;
+}
+
 .kb-kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));

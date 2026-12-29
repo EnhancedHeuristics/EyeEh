@@ -1,4 +1,5 @@
 import type {
+  AdminDeleteOutcome,
   BreachTipSubmission,
   D1Database,
   D1Result,
@@ -20,10 +21,14 @@ export const VALID_TIP_STATUSES: ReadonlyArray<TipStatus> = [
   "published",
 ];
 
+// Accepts both legacy 16-hex (64-bit) and new 32-hex (128-bit) tip/receipt IDs.
+export const TIP_ID_RE = /^tip_[0-9a-f]{16}(?:[0-9a-f]{16})?$/;
+
 export const MAX_DAILY_SUBMISSIONS = 250;
 export const MAX_DAILY_D1_WRITES = 2500;
-export const INITIAL_ESTIMATED_D1_WRITES = 10;
-export const NONCE_CLEANUP_LIMIT = 50;
+export const INITIAL_ESTIMATED_D1_WRITES = 18;
+export const NONCE_CLEANUP_LIMIT = 3;
+export const MIN_HEADROOM_FOR_CLEANUP = 50;
 
 function extractD1WriteCount(res: D1Result<unknown> | undefined): {
   writes: number;
@@ -42,6 +47,19 @@ function extractD1WriteCount(res: D1Result<unknown> | undefined): {
   };
 }
 
+export async function getDailySubmissionCount(
+  db: D1Database,
+  utcDay: string,
+): Promise<number> {
+  const row = await db
+    .prepare("SELECT submissions FROM intake_quota_ledger WHERE utc_day = ? LIMIT 1")
+    .bind(utcDay)
+    .first<{ submissions: number }>();
+  return typeof row?.submissions === "number" && Number.isFinite(row.submissions)
+    ? Math.max(0, Math.trunc(row.submissions))
+    : 0;
+}
+
 export async function isIntakeQuotaAvailable(
   db: D1Database,
   utcDay: string,
@@ -57,34 +75,6 @@ export async function isIntakeQuotaAvailable(
     row.submissions + 1 <= MAX_DAILY_SUBMISSIONS &&
     row.d1_writes + safeWrites <= MAX_DAILY_D1_WRITES
   );
-}
-
-export async function reserveIntakeWriteQuota(
-  db: D1Database,
-  utcDay: string,
-  estimatedWrites: number,
-  nowIso: string,
-): Promise<{ allowed: boolean; writes: number; hasRowsWrittenMeta: boolean }> {
-  const safeWrites = Math.max(1, Math.trunc(estimatedWrites));
-  const res = await db
-    .prepare(
-      `INSERT INTO intake_quota_ledger (utc_day, submissions, d1_writes, updated_at)
-       VALUES (?, 1, ?, ?)
-       ON CONFLICT(utc_day) DO UPDATE SET
-         submissions = intake_quota_ledger.submissions + 1,
-         d1_writes = intake_quota_ledger.d1_writes + excluded.d1_writes,
-         updated_at = excluded.updated_at
-       WHERE intake_quota_ledger.submissions + 1 <= ?
-         AND intake_quota_ledger.d1_writes + excluded.d1_writes <= ?`,
-    )
-    .bind(utcDay, safeWrites, nowIso, MAX_DAILY_SUBMISSIONS, MAX_DAILY_D1_WRITES)
-    .run();
-  const metric = extractD1WriteCount(res);
-  return {
-    allowed: (res.meta?.changes ?? 0) === 1,
-    writes: metric.writes,
-    hasRowsWrittenMeta: metric.hasRowsWrittenMeta,
-  };
 }
 
 export async function reconcileIntakeWriteQuota(
@@ -136,27 +126,6 @@ async function cleanupExpiredNoncesBounded(
     .bind(nowSec)
     .run();
   return extractD1WriteCount(delRes);
-}
-
-export async function consumeNonce(
-  db: D1Database,
-  challengeId: string,
-  expiresAt: number,
-  nowSec: number,
-): Promise<boolean> {
-  // Insert first so replayed nonces trigger 0 extra DELETE writes.
-  // Let D1 errors propagate (HTTP 500) rather than masking outages as 409 replays.
-  const res = await db
-    .prepare("INSERT OR IGNORE INTO used_nonces (challenge_id, expires_at) VALUES (?, ?)")
-    .bind(challengeId, expiresAt)
-    .run();
-  const changes = res.meta?.changes ?? 0;
-  if (changes !== 1) {
-    return false;
-  }
-  // Opportunistic bounded cleanup of expired nonces only after accepting a fresh nonce.
-  await cleanupExpiredNoncesBounded(db, nowSec);
-  return true;
 }
 
 /**
@@ -222,8 +191,20 @@ export async function consumeNonceAndReserveQuotaAtomic(
 
   const nonceMetric = extractD1WriteCount(nonceRes);
   const quotaMetric = extractD1WriteCount(quotaRes);
-  // Run bounded expired-nonce cleanup ONLY after both atomic nonce insert and quota reservation succeed.
-  const cleanupMetric = await cleanupExpiredNoncesBounded(db, nowSec);
+
+  // Headroom-aware bounded expired-nonce cleanup: skip when remaining daily D1 write
+  // budget is below MIN_HEADROOM_FOR_CLEANUP so boundary bursts cannot overshoot 2,500/day.
+  const ledgerRow = await db
+    .prepare("SELECT d1_writes FROM intake_quota_ledger WHERE utc_day = ? LIMIT 1")
+    .bind(utcDay)
+    .first<{ d1_writes: number }>();
+  const currentD1Writes = ledgerRow?.d1_writes ?? safeWrites;
+  const remainingHeadroom = MAX_DAILY_D1_WRITES - currentD1Writes;
+  const cleanupMetric =
+    remainingHeadroom >= MIN_HEADROOM_FOR_CLEANUP
+      ? await cleanupExpiredNoncesBounded(db, nowSec)
+      : { writes: 0, hasRowsWrittenMeta: false };
+
   return {
     status: "ok",
     writes: nonceMetric.writes + quotaMetric.writes + cleanupMetric.writes,
@@ -252,7 +233,8 @@ export async function computeTipFingerprint(
 }
 
 function generateTipId(): string {
-  const bytes = new Uint8Array(8);
+  // 128-bit (16-byte) unguessable capability receipt ID: tip_<32-hex>
+  const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return `tip_${bytesToHex(bytes)}`;
 }
@@ -271,25 +253,35 @@ async function corroborateExistingTip(
     submission: BreachTipSubmission;
     observedClient: ObservedClientTelemetry;
     channel: TipChannel;
+    sensitivityReasons: string[];
   },
   nowIso: string,
 ): Promise<StoredTipOutcome> {
-  const escalatedChannel: TipChannel =
-    existing.channel === "private_sensitive" || input.channel === "private_sensitive"
-      ? "private_sensitive"
-      : "private_triage";
   const receiptId = generateTipId();
-  const batchRes = await db.batch<{ corroborations: number }>([
+  // Atomic monotonic channel escalation in SQL (never downgrades private_sensitive -> private_triage).
+  // Deliberately leaves status_updated_at untouched so primary submitters cannot observe
+  // corroboration timestamps via public receipt polling (eliminates whistleblower oracle).
+  const batchRes = await db.batch<{ corroborations: number; channel: TipChannel }>([
     db
       .prepare(
-        "UPDATE breach_tips SET corroborations = corroborations + 1, channel = ?, updated_at = ? WHERE id = ? RETURNING corroborations",
+        `UPDATE breach_tips
+         SET corroborations = corroborations + 1,
+             channel = CASE
+               WHEN channel = 'private_sensitive' OR ? = 'private_sensitive' THEN 'private_sensitive'
+               ELSE 'private_triage'
+             END,
+             updated_at = ?
+         WHERE id = ?
+         RETURNING corroborations, channel`,
       )
-      .bind(escalatedChannel, nowIso, existing.id),
+      .bind(input.channel, nowIso, existing.id),
     db
       .prepare(
         `INSERT INTO tip_corroborations
-          (tip_id, receipt_id, reporter_role, reporter_contact, evidence_urls_json, summary_note, observed_client_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          (tip_id, receipt_id, reporter_role, reporter_contact, evidence_urls_json,
+           summary_note, severity, incident_date, affected_data_types_json,
+           sensitivity_reasons_json, observed_client_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         existing.id,
@@ -297,7 +289,11 @@ async function corroborateExistingTip(
         input.submission.reporter_role,
         input.submission.reporter_contact,
         JSON.stringify(input.submission.evidence_urls),
-        input.submission.summary.slice(0, 500),
+        input.submission.summary.slice(0, 2000),
+        input.submission.severity,
+        input.submission.incident_date,
+        JSON.stringify(input.submission.affected_data_types),
+        JSON.stringify(input.sensitivityReasons),
         JSON.stringify(input.observedClient),
         nowIso,
       ),
@@ -306,16 +302,24 @@ async function corroborateExistingTip(
   const m1 = extractD1WriteCount(updateRes);
   const m2 = extractD1WriteCount(insertRes);
 
-  const returnedCount = updateRes?.results?.[0]?.corroborations;
+  const returnedRow = updateRes?.results?.[0];
+  const resolvedChannel: TipChannel =
+    returnedRow?.channel === "private_sensitive" ||
+    existing.channel === "private_sensitive" ||
+    input.channel === "private_sensitive"
+      ? "private_sensitive"
+      : "private_triage";
 
   return {
     id: existing.id,
     receipt_id: receiptId,
     status: existing.status,
-    channel: escalatedChannel,
+    channel: resolvedChannel,
     deduplicated: true,
     corroborations:
-      typeof returnedCount === "number" ? returnedCount : existing.corroborations + 1,
+      typeof returnedRow?.corroborations === "number"
+        ? returnedRow.corroborations
+        : existing.corroborations + 1,
     created_at: existing.created_at,
     updated_at: nowIso,
     d1_writes: m1.writes + m2.writes,
@@ -336,10 +340,16 @@ export async function storeOrCorroborateTip(
   const nowIso = new Date(nowMs).toISOString();
   const fingerprint = await computeTipFingerprint(input.submission, nowMs);
 
-  const selectExisting = () =>
+  // Only corroborate against active tips ('staged', 'reviewing', 'verified') so terminal
+  // rows ('rejected', 'duplicate', 'published') can never sinkhole new whistleblower reports.
+  const selectExistingActive = () =>
     db
       .prepare(
-        "SELECT id, status, channel, corroborations, created_at, updated_at FROM breach_tips WHERE fingerprint = ?",
+        `SELECT id, status, channel, corroborations, created_at, updated_at
+         FROM breach_tips
+         WHERE fingerprint = ?
+           AND status IN ('staged', 'reviewing', 'verified')
+         LIMIT 1`,
       )
       .bind(fingerprint)
       .first<{
@@ -351,7 +361,7 @@ export async function storeOrCorroborateTip(
         updated_at: string;
       }>();
 
-  const existing = await selectExisting();
+  const existing = await selectExistingActive();
   if (existing) {
     return corroborateExistingTip(db, existing, input, nowIso);
   }
@@ -367,8 +377,8 @@ export async function storeOrCorroborateTip(
           incident_category, severity, incident_date, summary,
           affected_data_types_json, evidence_urls_json, reporter_role, reporter_contact,
           channel, sensitivity_reasons_json, observed_client_json,
-          status, corroborations, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'staged', 1, ?, ?)`,
+          status, corroborations, created_at, updated_at, status_updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'staged', 1, ?, ?, ?)`,
       )
       .bind(
         id,
@@ -390,6 +400,7 @@ export async function storeOrCorroborateTip(
         JSON.stringify(input.observedClient),
         nowIso,
         nowIso,
+        nowIso,
       )
       .run();
     const metric = extractD1WriteCount(insertRes);
@@ -398,7 +409,7 @@ export async function storeOrCorroborateTip(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/UNIQUE constraint|SQLITE_CONSTRAINT/i.test(msg)) {
-      const raced = await selectExisting();
+      const raced = await selectExistingActive();
       if (raced) {
         return corroborateExistingTip(db, raced, input, nowIso);
       }
@@ -420,42 +431,38 @@ export async function storeOrCorroborateTip(
   };
 }
 
+/**
+ * Single-round-trip UNION ALL public receipt lookup:
+ * - Eliminates the 1-query vs 2-query D1 latency side-channel oracle.
+ * - Exposes only status_updated_at (mutated solely by maintainer status changes) so
+ *   corroborations never leak timestamps to prior submitters.
+ */
 export async function getPublicTipReceipt(
   db: D1Database,
   id: string,
 ): Promise<PublicTipReceipt | null> {
-  if (!/^tip_[0-9a-f]{16}$/.test(id)) {
+  if (!TIP_ID_RE.test(id)) {
     return null;
   }
-  const primary = await db
-    .prepare("SELECT id, status, created_at, updated_at FROM breach_tips WHERE id = ?")
-    .bind(id)
-    .first<PublicTipReceipt>();
-  if (primary) {
-    return {
-      id: primary.id,
-      status: primary.status,
-      created_at: primary.created_at,
-      updated_at: primary.updated_at,
-    };
-  }
-  const corroborated = await db
+  const row = await db
     .prepare(
-      `SELECT receipt_id AS id, created_at
+      `SELECT id, status, created_at, COALESCE(status_updated_at, created_at) AS updated_at
+       FROM breach_tips
+       WHERE id = ?1
+       UNION ALL
+       SELECT receipt_id AS id, 'staged' AS status, created_at, created_at AS updated_at
        FROM tip_corroborations
-       WHERE receipt_id = ?
+       WHERE receipt_id = ?1
        LIMIT 1`,
     )
     .bind(id)
-    .first<{ id: string; created_at: string }>();
-  if (!corroborated) return null;
-  // Never expose the original tip's triage status or updated_at on a corroboration receipt
-  // so submitters cannot infer whether another reporter already filed a matching tip.
+    .first<PublicTipReceipt>();
+  if (!row) return null;
   return {
-    id: corroborated.id,
-    status: "staged",
-    created_at: corroborated.created_at,
-    updated_at: corroborated.created_at,
+    id: row.id,
+    status: row.status,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
   };
 }
 
@@ -517,24 +524,57 @@ export async function getAdminTipDetail(
   db: D1Database,
   id: string,
 ): Promise<Record<string, unknown> | null> {
-  if (!/^tip_[0-9a-f]{16}$/.test(id)) return null;
-  const tip = await db
+  if (!TIP_ID_RE.test(id)) return null;
+  let tipId = id;
+  let matchedCorroborationReceiptId: string | null = null;
+
+  let tip = await db
     .prepare("SELECT * FROM breach_tips WHERE id = ?")
-    .bind(id)
+    .bind(tipId)
     .first<Record<string, unknown>>();
-  if (!tip) return null;
-  const corrs = await db
-    .prepare(
-      `SELECT id, receipt_id, reporter_role, reporter_contact, evidence_urls_json, summary_note, observed_client_json, created_at
-       FROM tip_corroborations
-       WHERE tip_id = ?
-       ORDER BY created_at DESC
-       LIMIT 50`,
-    )
-    .bind(id)
-    .all<Record<string, unknown>>();
+
+  // Support looking up corroboration receipt IDs so maintainers can honor PIPEDA / Law 25
+  // access, correction, and deletion requests for every issued receipt.
+  if (!tip) {
+    const corr = await db
+      .prepare("SELECT tip_id FROM tip_corroborations WHERE receipt_id = ? LIMIT 1")
+      .bind(id)
+      .first<{ tip_id: string }>();
+    if (!corr) return null;
+    tipId = corr.tip_id;
+    matchedCorroborationReceiptId = id;
+    tip = await db
+      .prepare("SELECT * FROM breach_tips WHERE id = ?")
+      .bind(tipId)
+      .first<Record<string, unknown>>();
+    if (!tip) return null;
+  }
+
+  const [corrs, corrCountRow] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, receipt_id, reporter_role, reporter_contact, evidence_urls_json,
+                summary_note, severity, incident_date, affected_data_types_json,
+                sensitivity_reasons_json, observed_client_json, created_at
+         FROM tip_corroborations
+         WHERE tip_id = ?
+         ORDER BY created_at DESC
+         LIMIT 50`,
+      )
+      .bind(tipId)
+      .all<Record<string, unknown>>(),
+    db
+      .prepare("SELECT COUNT(*) AS total FROM tip_corroborations WHERE tip_id = ?")
+      .bind(tipId)
+      .first<{ total: number }>(),
+  ]);
+
   return {
     ...tip,
+    ...(matchedCorroborationReceiptId
+      ? { matched_corroboration_receipt_id: matchedCorroborationReceiptId }
+      : {}),
+    corroborations_total: corrCountRow?.total ?? (corrs.results?.length ?? 0),
     corroborations_list: corrs.results ?? [],
   };
 }
@@ -545,11 +585,68 @@ export async function updateAdminTipStatus(
   nextStatus: string,
   updatedAtIso: string,
 ): Promise<boolean> {
-  if (!/^tip_[0-9a-f]{16}$/.test(id)) return false;
+  if (!TIP_ID_RE.test(id)) return false;
   if (!VALID_TIP_STATUSES.includes(nextStatus as TipStatus)) return false;
   const res = await db
-    .prepare("UPDATE breach_tips SET status = ?, updated_at = ? WHERE id = ?")
-    .bind(nextStatus, updatedAtIso, id)
+    .prepare(
+      "UPDATE breach_tips SET status = ?, updated_at = ?, status_updated_at = ? WHERE id = ?",
+    )
+    .bind(nextStatus, updatedAtIso, updatedAtIso, id)
     .run();
   return (res.meta?.changes ?? 0) === 1;
+}
+
+/**
+ * Authenticated PIPEDA / Quebec Law 25 deletion handler:
+ * - Deleting a primary tip ID cascades all child corroborations.
+ * - Deleting a corroboration receipt ID removes only that reporter's record and
+ *   decrements the parent tip's corroboration count atomically.
+ */
+export async function deleteAdminTipOrCorroboration(
+  db: D1Database,
+  id: string,
+  nowIso: string,
+): Promise<AdminDeleteOutcome> {
+  if (!TIP_ID_RE.test(id)) {
+    return { deleted: false };
+  }
+
+  const tipDel = await db
+    .prepare("DELETE FROM breach_tips WHERE id = ?")
+    .bind(id)
+    .run();
+  if ((tipDel.meta?.changes ?? 0) === 1) {
+    return { deleted: true, scope: "tip", id };
+  }
+
+  const corr = await db
+    .prepare("SELECT tip_id FROM tip_corroborations WHERE receipt_id = ? LIMIT 1")
+    .bind(id)
+    .first<{ tip_id: string }>();
+  if (!corr) {
+    return { deleted: false };
+  }
+
+  const [delCorrRes] = await db.batch([
+    db.prepare("DELETE FROM tip_corroborations WHERE receipt_id = ?").bind(id),
+    db
+      .prepare(
+        `UPDATE breach_tips
+         SET corroborations = MAX(1, corroborations - 1),
+             updated_at = ?
+         WHERE id = ? AND changes() = 1`,
+      )
+      .bind(nowIso, corr.tip_id),
+  ]);
+
+  if ((delCorrRes?.meta?.changes ?? 0) !== 1) {
+    return { deleted: false };
+  }
+
+  return {
+    deleted: true,
+    scope: "corroboration",
+    id,
+    parent_tip_id: corr.tip_id,
+  };
 }

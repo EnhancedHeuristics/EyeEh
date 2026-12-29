@@ -533,21 +533,120 @@ class TestGenerateEditionCli(unittest.TestCase):
         )
         self.assertEqual(
             custom_html.count('aria-current="page"'),
-            1,
-            "site/sectors/custom/index.html must keep aria-current='page' strictly on breadcrumb",
+            2,
+            "site/sectors/custom/index.html must mark breadcrumb and Custom Edition chip with aria-current='page'",
         )
         self.assertIn(
             '<a id="bc-sector" href="/sectors/custom/" aria-current="page">Custom Canadian Edition</a>',
             custom_html,
         )
         self.assertIn(
-            '<a class="edition-chip" href="/sectors/custom/" data-i18n="bc_custom">Custom Edition</a>',
+            '<a class="edition-chip" href="/sectors/custom/" aria-current="page" data-i18n="bc_custom">Custom Edition</a>',
             custom_html,
         )
         self.assertIn(
             '<a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>',
             custom_html,
         )
+        self.assertIn(
+            '<a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>',
+            custom_html,
+        )
+        self.assertIn('href="/assets/css/eyeeh.css?v=15"', custom_html)
+        self.assertNotIn('aria-labelledby="callout-heading"', custom_html)
+        self.assertNotIn('aria-labelledby="region-detail-title"', custom_html)
+        self.assertIn('data-i18n-aria="callout_impact_heading"', custom_html)
+        self.assertIn('data-i18n-aria="region_detail_aria"', custom_html)
+
+        hub_html = (REPO_ROOT / "site" / "sectors" / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(hub_html.count('aria-labelledby="page-title"'), 1)
+        self.assertIn('<h2 id="sector-grid-heading" class="visually-hidden" data-i18n="hub_grid_heading">', hub_html)
+        self.assertIn('id="footer-govdata-link"', hub_html)
+        self.assertIn('href="/assets/css/eyeeh.css?v=15"', hub_html)
+
+        hc_html = (REPO_ROOT / "site" / "sectors" / "healthcare" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="sector-kb-cta-heading" data-label-en="', hc_html)
+        self.assertIn('data-label-fr="', hc_html)
+        self.assertIn('id="sector-kb-cta-primary"', hc_html)
+        self.assertIn('data-i18n="kb_cta_registries"', hc_html)
+        self.assertIn('data-i18n="kb_cta_funding"', hc_html)
+
+        retail_html = (REPO_ROOT / "site" / "sectors" / "retail-hospitality" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="sector-kb-cta-heading" data-label-en="', retail_html)
+        self.assertIn('data-label-fr="', retail_html)
+        self.assertIn('data-i18n="kb_cta_registries"', retail_html)
+        self.assertIn('data-i18n="kb_cta_funding"', retail_html)
+
+    def test_wave2_byos_hardening_and_regions_asn_symmetry(self) -> None:
+        base_services = _load_base_services()
+        base_networks = _load_base_networks()
+        sectors_cfg = json.loads((REPO_ROOT / "config" / "sectors.json").read_text(encoding="utf-8"))
+
+        # Builder exported based_on placeholders ("", "blank", "all", "custom") succeed cleanly
+        for base_val in ("", "blank", "all", "custom"):
+            with self.subTest(based_on=base_val):
+                bundle = generate_edition.generate_edition_bundle(
+                    base_services_cfg=base_services,
+                    base_networks_cfg=base_networks,
+                    sectors_cfg=sectors_cfg,
+                    profile={
+                        "title": "Builder Export Test",
+                        "based_on": base_val,
+                        "services": [{"slug": "cloudflare", "tier": "critical"}],
+                    },
+                )
+                self.assertIsNone(bundle["edition_profile"]["based_on"])
+                self.assertEqual([s["slug"] for s in bundle["services_json"]["services"]], ["cloudflare"])
+                self.assertIn(
+                    "Content-Security-Policy-Report-Only: require-trusted-types-for 'script'; trusted-types 'none'",
+                    bundle["headers_txt"],
+                )
+
+        # Unknown sector slug still rejected
+        with self.assertRaises(generate_edition.EditionValidationError):
+            generate_edition.generate_edition_bundle(
+                base_services_cfg=base_services,
+                sectors_cfg=sectors_cfg,
+                profile={"based_on": "not-a-real-sector"},
+            )
+
+        # Reject single-label hosts, embedded whitespace, and non-origin site/data origins
+        for bad_url in (
+            "https://intranet/health",
+            "https://metadata/computeMetadata/v1/",
+            "https://api.example.ca/health bad",
+            "https://api.example.ca/health\tnow",
+        ):
+            with self.subTest(bad_url=bad_url):
+                with self.assertRaises(generate_edition.EditionValidationError):
+                    generate_edition.validate_https_url(bad_url, None, "test_url")
+
+        for bad_origin in (
+            "https://data.example.ca/subpath",
+            "https://data.example.ca/?foo=bar",
+            "https://data.example.ca/#frag",
+            "https://intranet",
+        ):
+            with self.subTest(bad_origin=bad_origin):
+                with self.assertRaises(generate_edition.EditionValidationError):
+                    generate_edition.generate_edition_bundle(
+                        base_services_cfg=base_services,
+                        data_origin=bad_origin,
+                    )
+
+        # Verify 0 ASN<->Province asymmetries between canadian-networks.json and regions-ca.json
+        regions_cfg = json.loads((REPO_ROOT / "config" / "regions-ca.json").read_text(encoding="utf-8"))
+        region_asns = {
+            r["code"]: set(r.get("primary_asns", [])) | set(r.get("ren_asns", []))
+            for r in regions_cfg["regions"]
+        }
+        missing = []
+        for net in base_networks["networks"]:
+            asn = net["asn"]
+            for pt in net["provinces"]:
+                if asn not in region_asns[pt]:
+                    missing.append((pt, asn, net["slug"]))
+        self.assertEqual(missing, [], f"ASN<->Province asymmetries found: {missing}")
 
 
 class TestPrimaryNavShell(unittest.TestCase):

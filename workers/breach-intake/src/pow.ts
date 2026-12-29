@@ -1,5 +1,13 @@
 const encoder = new TextEncoder();
 
+export const MIN_POW_SECRET_LEN = 16;
+export const MIN_POW_BITS = 8;
+export const MAX_POW_BITS = 28;
+export const MAX_ADAPTIVE_POW_BITS = 24;
+export const MIN_POW_TTL_SECONDS = 60;
+export const MAX_POW_TTL_SECONDS = 3600;
+export const EXPIRES_AT_SKEW_SECONDS = 60;
+
 export interface IssuedChallenge {
   challenge_token: string;
   challenge_id: string;
@@ -9,6 +17,11 @@ export interface IssuedChallenge {
   instructions: string;
 }
 
+export interface PowVerificationOptions {
+  minDifficultyBits?: number;
+  maxTtlSeconds?: number;
+}
+
 export interface PowVerificationResult {
   ok: boolean;
   challengeId?: string;
@@ -16,6 +29,12 @@ export interface PowVerificationResult {
   difficultyBits?: number;
   errorCode?: string;
   errorMessage?: string;
+}
+
+function assertValidSecret(secret: string): void {
+  if (typeof secret !== "string" || secret.trim().length < MIN_POW_SECRET_LEN) {
+    throw new Error("POW_SECRET must be a non-empty string of at least 16 non-whitespace characters.");
+  }
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -46,11 +65,29 @@ function fromBase64Url(input: string): Uint8Array | null {
 
 export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
+  const subtleWithTse = crypto.subtle as SubtleCrypto & {
+    timingSafeEqual?: (x: ArrayBufferView, y: ArrayBufferView) => boolean;
+  };
+  if (typeof subtleWithTse.timingSafeEqual === "function") {
+    return subtleWithTse.timingSafeEqual(a, b);
+  }
   let diff = 0;
   for (let i = 0; i < a.length; i += 1) {
     diff |= a[i] ^ b[i];
   }
   return diff === 0;
+}
+
+/**
+ * Constant-time string comparison using fixed-size SHA-256 digests so comparison
+ * duration does not leak secret length differences.
+ */
+export async function constantTimeEqualSecret(a: string, b: string): Promise<boolean> {
+  const [da, db] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(a)),
+    crypto.subtle.digest("SHA-256", encoder.encode(b)),
+  ]);
+  return constantTimeEqual(new Uint8Array(da), new Uint8Array(db));
 }
 
 export function constantTimeEqualString(a: string, b: string): boolean {
@@ -65,6 +102,7 @@ export function constantTimeEqualString(a: string, b: string): boolean {
 }
 
 async function hmacSha256(secret: string, message: string): Promise<Uint8Array> {
+  assertValidSecret(secret);
   const key = await crypto.subtle.importKey(
     "raw",
     encoder.encode(secret),
@@ -95,14 +133,40 @@ export function countLeadingZeroBits(bytes: Uint8Array): number {
   return count;
 }
 
+/**
+ * Scales PoW difficulty upward as daily submission volume rises, deterring bulk
+ * daily-quota exhaustion while keeping adaptive scaling capped at 24 bits unless
+ * operators explicitly configure a higher base difficulty (up to 28 bits).
+ */
+export function computeEffectiveDifficultyBits(
+  baseDifficultyBits: number,
+  dailySubmissions: number,
+): number {
+  const base = Math.max(MIN_POW_BITS, Math.min(MAX_POW_BITS, Math.floor(baseDifficultyBits)));
+  const count = Number.isFinite(dailySubmissions) ? Math.max(0, Math.floor(dailySubmissions)) : 0;
+  let bump = 0;
+  if (count >= 150) {
+    bump = 4;
+  } else if (count >= 50) {
+    bump = 2;
+  }
+  if (bump === 0) return base;
+  const adaptiveCap = Math.max(base, MAX_ADAPTIVE_POW_BITS);
+  return Math.min(MAX_POW_BITS, Math.min(adaptiveCap, base + bump));
+}
+
 export async function issueChallenge(
   secret: string,
   difficultyBits: number,
   ttlSeconds: number,
   nowMs = Date.now(),
 ): Promise<IssuedChallenge> {
-  const clampedBits = Math.max(8, Math.min(28, Math.floor(difficultyBits)));
-  const clampedTtl = Math.max(60, Math.min(3600, Math.floor(ttlSeconds)));
+  assertValidSecret(secret);
+  const clampedBits = Math.max(MIN_POW_BITS, Math.min(MAX_POW_BITS, Math.floor(difficultyBits)));
+  const clampedTtl = Math.max(
+    MIN_POW_TTL_SECONDS,
+    Math.min(MAX_POW_TTL_SECONDS, Math.floor(ttlSeconds)),
+  );
   const nowSec = Math.floor(nowMs / 1000);
   const expiresAt = nowSec + clampedTtl;
 
@@ -129,7 +193,16 @@ export async function verifyChallengeSolution(
   challengeToken: string,
   nonce: string,
   nowMs = Date.now(),
+  options?: PowVerificationOptions,
 ): Promise<PowVerificationResult> {
+  if (typeof secret !== "string" || secret.trim().length < MIN_POW_SECRET_LEN) {
+    return {
+      ok: false,
+      errorCode: "server_misconfigured",
+      errorMessage: "POW_SECRET is not configured.",
+    };
+  }
+
   if (!challengeToken || !nonce || nonce.length > 128) {
     return {
       ok: false,
@@ -173,7 +246,7 @@ export async function verifyChallengeSolution(
 
   const difficultyBits = Number.parseInt(bitsStr, 10);
   const expiresAt = Number.parseInt(expStr, 10);
-  if (!Number.isInteger(difficultyBits) || difficultyBits < 8 || difficultyBits > 28) {
+  if (!Number.isInteger(difficultyBits) || difficultyBits < MIN_POW_BITS || difficultyBits > MAX_POW_BITS) {
     return {
       ok: false,
       errorCode: "invalid_challenge_token",
@@ -188,8 +261,22 @@ export async function verifyChallengeSolution(
     };
   }
 
+  if (options?.minDifficultyBits !== undefined) {
+    const minBits = Math.max(
+      MIN_POW_BITS,
+      Math.min(MAX_POW_BITS, Math.floor(options.minDifficultyBits)),
+    );
+    if (difficultyBits < minBits) {
+      return {
+        ok: false,
+        errorCode: "insufficient_difficulty",
+        errorMessage: `Challenge difficulty (${difficultyBits} bits) is below required minimum (${minBits} bits).`,
+      };
+    }
+  }
+
   const providedSig = fromBase64Url(sigB64);
-  if (!providedSig || providedSig.length !== 32) {
+  if (!providedSig || providedSig.length !== 32 || sigB64.length !== 43) {
     return {
       ok: false,
       errorCode: "invalid_challenge_signature",
@@ -205,8 +292,15 @@ export async function verifyChallengeSolution(
       errorMessage: "Challenge token format is non-canonical.",
     };
   }
+
   const expectedSig = await hmacSha256(secret, payload);
-  if (!constantTimeEqual(providedSig, expectedSig)) {
+  const expectedSigB64 = toBase64Url(expectedSig);
+  // Verify both raw 32-byte HMAC digest AND exact canonical 43-char base64url encoding
+  // so non-canonical trailing 2-bit variants are rejected.
+  if (
+    !constantTimeEqual(providedSig, expectedSig) ||
+    !constantTimeEqual(encoder.encode(sigB64), encoder.encode(expectedSigB64))
+  ) {
     return {
       ok: false,
       errorCode: "invalid_challenge_signature",
@@ -220,6 +314,18 @@ export async function verifyChallengeSolution(
       ok: false,
       errorCode: "challenge_expired",
       errorMessage: "Challenge token has expired; request a new challenge.",
+    };
+  }
+
+  const maxTtl = Math.max(
+    MIN_POW_TTL_SECONDS,
+    Math.min(MAX_POW_TTL_SECONDS, Math.floor(options?.maxTtlSeconds ?? MAX_POW_TTL_SECONDS)),
+  );
+  if (expiresAt > nowSec + maxTtl + EXPIRES_AT_SKEW_SECONDS) {
+    return {
+      ok: false,
+      errorCode: "invalid_challenge_token",
+      errorMessage: "Challenge expiration exceeds maximum allowed TTL.",
     };
   }
 

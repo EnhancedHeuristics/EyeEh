@@ -271,6 +271,25 @@ class TestKnowledgebaseGenerator(unittest.TestCase):
             leftovers = list(target_out.parent.glob("*.tmp"))
             self.assertEqual(leftovers, [])
 
+    def test_wave2_updated_at_parity_govdata_footer_and_registries_copy(self) -> None:
+        kb_cfg = json.loads((REPO_ROOT / "config" / "knowledgebase.json").read_text(encoding="utf-8"))
+        bad_date_cfg = json.loads(json.dumps(kb_cfg))
+        bad_date_cfg["industries"][2]["updated_at"] = "2026-01-01"
+        with self.assertRaises(ValueError) as ctx_dt:
+            build_knowledgebase.validate_configs(bad_date_cfg, REPO_ROOT)
+        self.assertIn("updated_at mismatch", str(ctx_dt.exception))
+
+        rels = ["site/knowledge/index.html"] + [f"site/knowledge/{s}/index.html" for s in ACTIVE_SLUGS]
+        for rel in rels:
+            with self.subTest(page=rel):
+                text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+                self.assertIn('href="/assets/css/eyeeh.css?v=15"', text)
+                self.assertIn('id="footer-govdata-link" href="https://govdata.eyeeh.ca"', text)
+
+        reg_html = (REPO_ROOT / "site" / "knowledge" / "registries" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("2 official federal and 13 provincial/territorial corporate registries (15 total)", reg_html)
+        self.assertIn("Corporate Registries (2 Fed + 13 PT)", reg_html)
+
 
 if __name__ == "__main__":
     unittest.main()

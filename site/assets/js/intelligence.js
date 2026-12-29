@@ -12,7 +12,7 @@
 
   var ALLOWED_TAGS = {
     a: true, article: true, button: true, code: true, div: true, h2: true, h3: true,
-    input: true, label: true, li: true, option: true, p: true, section: true,
+    input: true, label: true, li: true, nav: true, option: true, p: true, section: true,
     select: true, span: true, strong: true, table: true, tbody: true, td: true,
     th: true, thead: true, tr: true, ul: true
   };
@@ -111,9 +111,10 @@
       "Impossible de charger les instantanés de renseignements pour le moment. Réessayez ou consultez les fichiers JSON directs ci-dessous."
     ],
     footer_updated: ["Intelligence snapshot:", "Instantané renseignements :"],
+    footer_privacy_label: ["Privacy:", "Confidentialité :"],
     footer_privacy: [
-      "Privacy: This dashboard uses cookieless Cloudflare Web Analytics. Zero full-text court judgments are mirrored; all legal links direct to official sources or CanLII.",
-      "Confidentialité : Ce tableau utilise Cloudflare Web Analytics sans témoins. Aucun jugement intégral n'est reproduit."
+      "This dashboard uses cookieless Cloudflare Web Analytics. Zero full-text court judgments are mirrored; all legal links direct to official sources or CanLII.",
+      "Ce tableau utilise Cloudflare Web Analytics sans témoins. Aucun jugement intégral n'est reproduit."
     ]
   };
 
@@ -154,18 +155,11 @@
 
   function isBlockedHost(hostname) {
     var h = String(hostname || "").toLowerCase();
-    if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".")) return true;
+    if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".localdomain") || h.endsWith(".arpa") || h.endsWith(".lan") || h.endsWith(".corp") || h.endsWith(".")) return true;
     if (h.indexOf(":") !== -1 || h.indexOf("[") !== -1) return true;
+    if (h.indexOf(".") === -1) return true;
     if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h)) return true;
-    var parts = h.split(".");
-    if (parts.length === 4 && parts.every(function (p) { return /^\d+$/.test(p); })) {
-      var a = Number(parts[0]);
-      var b = Number(parts[1]);
-      if (a === 10 || a === 127 || a === 0) return true;
-      if (a === 169 && b === 254) return true;
-      if (a === 172 && b >= 16 && b <= 31) return true;
-      if (a === 192 && b === 168) return true;
-    }
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(h)) return true;
     return false;
   }
 
@@ -396,24 +390,34 @@
   }
 
   function renderKpis() {
-    if (state.loadFailed) {
+    if (state.loadFailed && !state.entitiesData && !state.litigationData) {
       clearKpisToPlaceholder();
       return;
     }
-    if (!state.entitiesData || !state.litigationData) return;
     var locale = state.lang === "fr" ? "fr-CA" : "en-CA";
-    var eSum = state.entitiesData.summary || {};
-    var lSum = state.litigationData.summary || {};
     var kE = document.getElementById("intel-kpi-entities");
     var kI = document.getElementById("intel-kpi-impacted");
     var kC = document.getElementById("intel-kpi-cases");
     var kS = document.getElementById("intel-kpi-sources");
     var upd = document.getElementById("intel-updated");
-    if (kE) kE.textContent = Number(eSum.total_entities || 0).toLocaleString(locale);
-    if (kI) kI.textContent = Number(eSum.impacted_entities || 0).toLocaleString(locale);
-    if (kC) kC.textContent = Number(lSum.total_cases || 0).toLocaleString(locale);
-    if (kS) kS.textContent = String(lSum.sources_active || 0) + " / " + String(lSum.sources_total || 0);
-    if (upd && state.entitiesData.snapshot_date) upd.textContent = state.entitiesData.snapshot_date;
+    if (state.entitiesData) {
+      var eSum = state.entitiesData.summary || {};
+      if (kE) kE.textContent = Number(eSum.total_entities || 0).toLocaleString(locale);
+      if (kI) kI.textContent = Number(eSum.impacted_entities || 0).toLocaleString(locale);
+      if (upd && state.entitiesData.snapshot_date) upd.textContent = state.entitiesData.snapshot_date;
+    } else if (state.loadFailed) {
+      if (kE) kE.textContent = "\u2014";
+      if (kI) kI.textContent = "\u2014";
+      if (upd) upd.textContent = "\u2014";
+    }
+    if (state.litigationData) {
+      var lSum = state.litigationData.summary || {};
+      if (kC) kC.textContent = Number(lSum.total_cases || 0).toLocaleString(locale);
+      if (kS) kS.textContent = String(lSum.sources_active || 0) + " / " + String(lSum.sources_total || 0);
+    } else if (state.loadFailed) {
+      if (kC) kC.textContent = "\u2014";
+      if (kS) kS.textContent = "\u2014";
+    }
   }
 
   function renderLoadedPanels() {
@@ -437,7 +441,13 @@
 
   function applyLang(choice) {
     state.lang = choice === "fr" ? "fr" : "en";
-    document.documentElement.setAttribute("lang", state.lang);
+    document.documentElement.setAttribute("lang", state.lang === "fr" ? "fr-CA" : "en");
+    if (typeof document.title === "string") {
+      document.title = t(
+        "EyeEh — Canadian Entity Impact & Legal Intelligence",
+        "EyeEh — Renseignements canadiens sur les entités et les litiges"
+      );
+    }
     document.querySelectorAll("[data-i18n]").forEach(function (node) {
       var k = node.getAttribute("data-i18n");
       if (I18N[k]) node.textContent = tr(k);
@@ -560,7 +570,7 @@
 
     var meta = el("p", { class: "results-count", "aria-live": "polite" });
     var wrap = el("div", { class: "kb-table-wrap", tabindex: "0", role: "region", "aria-labelledby": "ent-h" });
-    var pager = el("div", { class: "kb-pagination" });
+    var pager = el("nav", { class: "kb-pagination", "aria-label": t("Entities pagination", "Pagination des entités") });
     sec.appendChild(meta);
     sec.appendChild(wrap);
     sec.appendChild(pager);
@@ -628,7 +638,10 @@
               el("div", { class: "kb-q-note" }, standingLabel(ent.standing) + (ent.registry_id ? " \u00b7 " + ent.registry_id : ""))
             ]),
             el("td", null, impNodes),
-            el("td", null, safeHttpsUrl(ent.verification_url) ? el("a", { href: ent.verification_url, rel: "noopener noreferrer" }, t("Official \u2197", "Officiel \u2197")) : "\u2014")
+            el("td", null, safeHttpsUrl(ent.verification_url) ? el("a", { href: ent.verification_url, rel: "noopener noreferrer" }, [
+              t("Official \u2197", "Officiel \u2197"),
+              el("span", { class: "visually-hidden" }, " \u2014 " + ent.name)
+            ]) : "\u2014")
           ]));
         });
         tbl.appendChild(tb);
@@ -715,7 +728,7 @@
 
     var meta = el("p", { class: "results-count", "aria-live": "polite" });
     var grid = el("div", { class: "kb-grid" });
-    var pager = el("div", { class: "kb-pagination" });
+    var pager = el("nav", { class: "kb-pagination", "aria-label": t("Litigation pagination", "Pagination des décisions juridiques") });
     sec.appendChild(meta);
     sec.appendChild(grid);
     sec.appendChild(pager);
@@ -744,10 +757,16 @@
           });
           var actions = el("div", { class: "kb-card-actions" });
           if (safeHttpsUrl(c.source_url)) {
-            actions.appendChild(el("a", { class: "btn btn-small btn-primary", href: c.source_url, rel: "noopener noreferrer" }, t("Official Source \u2197", "Source officielle \u2197")));
+            actions.appendChild(el("a", { class: "btn btn-small btn-primary", href: c.source_url, rel: "noopener noreferrer" }, [
+              t("Official Source \u2197", "Source officielle \u2197"),
+              el("span", { class: "visually-hidden" }, " \u2014 " + c.title)
+            ]));
           }
           if (safeHttpsUrl(c.canlii_url) && c.canlii_url !== c.source_url) {
-            actions.appendChild(el("a", { class: "btn btn-small btn-secondary", href: c.canlii_url, rel: "noopener noreferrer" }, t("Find on CanLII \u2197", "Voir sur CanLII \u2197")));
+            actions.appendChild(el("a", { class: "btn btn-small btn-secondary", href: c.canlii_url, rel: "noopener noreferrer" }, [
+              t("Find on CanLII \u2197", "Voir sur CanLII \u2197"),
+              el("span", { class: "visually-hidden" }, " \u2014 " + c.title)
+            ]));
           }
           var kids = [
             el("div", { class: "kb-module-head" }, [
@@ -888,7 +907,10 @@
           el("td", null, probPct),
           el("td", null, pctRank),
           el("td", null, String(item.date || "")),
-          el("td", null, safeHttpsUrl(item.nvd_url) ? el("a", { href: item.nvd_url, rel: "noopener noreferrer" }, "NVD \u2197") : "\u2014")
+          el("td", null, safeHttpsUrl(item.nvd_url) ? el("a", { href: item.nvd_url, rel: "noopener noreferrer" }, [
+            "NVD \u2197",
+            el("span", { class: "visually-hidden" }, " \u2014 " + String(item.cve || ""))
+          ]) : "\u2014")
         ]));
       });
       eTbl.appendChild(eTb);
@@ -969,25 +991,42 @@
 
     activateTab(state.tab, false);
 
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("hashchange", function () {
+        var next = parseHash(window.location.hash);
+        state.tab = next.tab;
+        if (next.tab === "entities") {
+          state.entSector = next.sector;
+          state.entPt = next.pt === "ALL" ? "all" : next.pt;
+          state.entQuery = next.q;
+          state.entPage = 1;
+        } else if (next.tab === "litigation") {
+          state.litTopic = next.topic;
+          state.litPt = next.pt === "ALL" ? "all" : next.pt;
+          state.litQuery = next.q;
+          state.litPage = 1;
+        }
+        activateTab(state.tab, false);
+        renderLoadedPanels();
+      });
+    }
+
     var entitiesUrl = resolveEntitiesUrl();
     var litigationUrl = resolveLitigationUrl();
 
-    return Promise.all([
+    return Promise.allSettled([
       fetch(entitiesUrl, makeFetchOptions()).then(function (r) { if (!r.ok) throw new Error("ent"); return r.json(); }),
       fetch(litigationUrl, makeFetchOptions()).then(function (r) { if (!r.ok) throw new Error("lit"); return r.json(); })
     ]).then(function (results) {
-      state.entitiesData = results[0];
-      state.litigationData = results[1];
-      state.loadFailed = false;
+      var entOk = results[0] && results[0].status === "fulfilled" && results[0].value;
+      var litOk = results[1] && results[1].status === "fulfilled" && results[1].value;
+      state.entitiesData = entOk ? results[0].value : null;
+      state.litigationData = litOk ? results[1].value : null;
+      state.loadFailed = !entOk || !litOk;
       var err = document.getElementById("intel-error");
-      if (err) err.hidden = true;
+      if (err) err.hidden = !state.loadFailed;
       renderKpis();
       renderLoadedPanels();
-    }).catch(function () {
-      state.loadFailed = true;
-      clearKpisToPlaceholder();
-      var err = document.getElementById("intel-error");
-      if (err) err.hidden = false;
     });
   }
 

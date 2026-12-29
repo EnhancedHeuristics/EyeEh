@@ -22,7 +22,7 @@
   <link rel="alternate" type="application/rss+xml" title="EyeEh Service Status RSS 2.0" href="https://data.eyeeh.ca/rss.xml">
   <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Network &amp; BGP Health RSS 2.0" href="https://data.eyeeh.ca/network.xml">
   <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Breaches &amp; Advisories RSS 2.0" href="https://data.eyeeh.ca/breaches.xml">
-  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=14">
+  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=15">
   <link rel="stylesheet" href="/assets/css/editions.css?v=3">
   <script src="/assets/js/builder.js?v=3" defer></script>
 </head>
@@ -429,7 +429,7 @@
             <h3 data-i18n="preview_heading">Live Readiness Preview</h3>
             <div id="preview-readiness-card" class="readiness-card" data-band="insufficient_data">
               <div class="readiness-head">
-                <h4 id="preview-readiness-title" class="readiness-title">Preview readiness</h4>
+                <h4 id="preview-readiness-title" class="readiness-title" data-i18n="preview_readiness_title">Preview readiness</h4>
               </div>
               <p class="readiness-score">
                 <span id="preview-readiness-value" class="readiness-value">&mdash;</span><span class="readiness-unit">/100</span>
@@ -505,7 +505,7 @@
 
     <noscript>
       <div class="card noscript-card">
-        <h3>JavaScript Required for Interactive Builder</h3>
+        <h2>JavaScript Required for Interactive Builder</h2>
         <p>You can still generate a complete custom EyeEh deployment offline using the zero-dependency CLI:</p>
         <p><code>python3 scripts/generate_edition.py --sector financial-services --out-dir ./my-eyeeh</code></p>
       </div>
@@ -525,7 +525,8 @@
       </div>
       <div class="footer-disclosures">
         <p id="footer-non-affiliation">
-          <strong>Non-affiliation:</strong> EyeEh is an independent status aggregator operated by TitanHold and is not affiliated with, endorsed by, or sponsored by any monitored vendor. Trademarks belong to their respective owners.
+          <strong data-i18n="footer_non_affiliation_label">Non-affiliation:</strong>
+          <span data-i18n="footer_non_affiliation_body">EyeEh is an independent status aggregator operated by TitanHold and is not affiliated with, endorsed by, or sponsored by any monitored vendor. Trademarks belong to their respective owners.</span>
         </p>
         <p>
           <strong data-i18n="footer_privacy_label">Privacy:</strong>
@@ -543,6 +544,10 @@
           <a href="/breaches/" data-i18n="nav_breaches">Breaches</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>
           <span aria-hidden="true">&middot;</span>
           <a href="mailto:security@titanhold.ca">security@titanhold.ca</a>
           <span aria-hidden="true">&middot;</span>

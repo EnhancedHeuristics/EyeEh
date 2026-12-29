@@ -2,7 +2,7 @@
  * Staggered idle-window DoH resolution & DNSSEC checks across each monitored
  * service's primary hostname (config/services.json network.dns_cert_targets[0]).
  *
- * Runs strictly during idle minutes (:06-:11) in small batches (<= 4 fetches/tick)
+ * Runs strictly during idle network-window ticks (:12-:58 non-quarter-hour) in small batches (<= 4 fetches/tick)
  * rotating between Cloudflare 1.1.1.1 DoH JSON and Google 8.8.8.8 DoH JSON,
  * coalescing all 33 service results into a single network_meta row ("vendor_dns_health").
  */

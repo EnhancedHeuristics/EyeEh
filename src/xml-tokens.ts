@@ -67,10 +67,24 @@ function decodeXmlEntities(text: string): string {
   });
 }
 
-function localTagName(rawName: string): string {
-  const colon = rawName.indexOf(":");
-  const name = colon === -1 ? rawName : rawName.slice(colon + 1);
-  return name.toLowerCase();
+const ALLOWED_FIELD_PREFIXES: ReadonlySet<string> = new Set([
+  "",
+  "atom",
+  "dc",
+  "dcterms",
+]);
+
+function splitTagName(rawName: string): { prefix: string; name: string; fullLower: string } {
+  const lower = rawName.toLowerCase();
+  const colon = lower.indexOf(":");
+  if (colon === -1) {
+    return { prefix: "", name: lower, fullLower: lower };
+  }
+  return {
+    prefix: lower.slice(0, colon),
+    name: lower.slice(colon + 1),
+    fullLower: lower,
+  };
 }
 
 function isWhitespace(ch: string): boolean {
@@ -78,7 +92,9 @@ function isWhitespace(ch: string): boolean {
 }
 
 interface ParsedTag {
+  prefix: string;
   name: string;
+  fullLower: string;
   attrs: Record<string, string>;
   selfClosing: boolean;
   isEnd: boolean;
@@ -130,8 +146,11 @@ function readTag(xml: string, start: number): ParsedTag | "eof" | null {
     }
     const ch = xml[pos];
     if (ch === ">") {
+      const split = splitTagName(rawName);
       return {
-        name: localTagName(rawName),
+        prefix: split.prefix,
+        name: split.name,
+        fullLower: split.fullLower,
         attrs,
         selfClosing,
         isEnd,
@@ -140,8 +159,11 @@ function readTag(xml: string, start: number): ParsedTag | "eof" | null {
     }
     if (ch === "/" && xml[pos + 1] === ">") {
       selfClosing = true;
+      const split = splitTagName(rawName);
       return {
-        name: localTagName(rawName),
+        prefix: split.prefix,
+        name: split.name,
+        fullLower: split.fullLower,
         attrs,
         selfClosing,
         isEnd,
@@ -232,6 +254,7 @@ interface EntryDraft {
   linkPriority: number;
   updated: string;
   published: string;
+  sealedFields: Set<FieldName>;
 }
 
 function emptyDraft(): EntryDraft {
@@ -244,6 +267,7 @@ function emptyDraft(): EntryDraft {
     linkPriority: -1,
     updated: "",
     published: "",
+    sealedFields: new Set<FieldName>(),
   };
 }
 
@@ -273,9 +297,10 @@ function atomLinkPriority(attrs: Record<string, string>): number {
  * Throws XmlPolicyError if <!DOCTYPE or <!ENTITY is present or payload exceeds 512 KB.
  */
 export function parseFeedXml(xmlText: string, maxEntries = MAX_FEED_ENTRIES): ParsedFeed {
+  const safeMax = Number.isFinite(maxEntries) ? Math.trunc(maxEntries) : MAX_FEED_ENTRIES;
   const effectiveMax = Math.max(
     1,
-    Math.min(MAX_FEED_ENTRIES_HARD_CAP, Math.trunc(maxEntries)),
+    Math.min(MAX_FEED_ENTRIES_HARD_CAP, safeMax),
   );
   if (typeof xmlText !== "string") {
     throw new XmlPolicyError("INVALID_INPUT", "Feed XML must be a string");
@@ -400,7 +425,7 @@ export function parseFeedXml(xmlText: string, maxEntries = MAX_FEED_ENTRIES): Pa
 
     // Inside an <item> or <entry>.
     if (skipDepth > 0) {
-      if (tag.name === skipTagName) {
+      if (tag.fullLower === skipTagName) {
         if (tag.isEnd) {
           skipDepth -= 1;
           if (skipDepth <= 0) {
@@ -414,19 +439,36 @@ export function parseFeedXml(xmlText: string, maxEntries = MAX_FEED_ENTRIES): Pa
       continue;
     }
 
-    if (!tag.isEnd && activeField === null && (tag.name === "author" || tag.name === "source")) {
+    if (
+      !tag.isEnd &&
+      activeField === null &&
+      (tag.name === "author" ||
+        tag.name === "source" ||
+        (tag.prefix !== "" && !ALLOWED_FIELD_PREFIXES.has(tag.prefix)))
+    ) {
       if (!tag.selfClosing) {
         skipDepth = 1;
-        skipTagName = tag.name;
+        skipTagName = tag.fullLower;
       }
       continue;
     }
 
     if (activeField !== null) {
-      if (tag.name === activeFieldTagName) {
+      if (tag.fullLower === activeFieldTagName) {
         if (tag.isEnd) {
           activeFieldDepth -= 1;
           if (activeFieldDepth <= 0) {
+            if (
+              activeField === "id" ||
+              activeField === "title" ||
+              activeField === "updated" ||
+              activeField === "published"
+            ) {
+              const val = current[activeField];
+              if (val.trim().length > 0) {
+                current.sealedFields.add(activeField);
+              }
+            }
             activeField = null;
             activeFieldTagName = null;
             activeFieldDepth = 0;
@@ -438,6 +480,9 @@ export function parseFeedXml(xmlText: string, maxEntries = MAX_FEED_ENTRIES): Pa
       continue;
     }
 
+    if (tag.prefix !== "" && !ALLOWED_FIELD_PREFIXES.has(tag.prefix)) {
+      continue;
+    }
     const field = mapEntryField(tag.name);
     if (field === null) {
       continue;
@@ -446,13 +491,23 @@ export function parseFeedXml(xmlText: string, maxEntries = MAX_FEED_ENTRIES): Pa
       const priority = atomLinkPriority(tag.attrs);
       if (priority > current.linkPriority) {
         current.link = tag.attrs.href;
-        current.linkPriority = Math.max(priority, 1);
+        current.linkPriority = priority;
       }
       continue;
     }
     if (!tag.isEnd && !tag.selfClosing) {
+      if (field === "link") {
+        if (current.linkPriority >= 1) {
+          continue;
+        }
+        // RSS text <link> overrides an earlier rel="self" (priority 0) atom:link.
+        current.link = "";
+        current.linkPriority = 1;
+      } else if (current.sealedFields.has(field)) {
+        continue;
+      }
       activeField = field;
-      activeFieldTagName = tag.name;
+      activeFieldTagName = tag.fullLower;
       activeFieldDepth = 1;
     }
   }
@@ -482,9 +537,7 @@ function appendFieldText(draft: EntryDraft, field: FieldName, text: string): voi
       draft.content += text;
       break;
     case "link":
-      if (draft.linkPriority < 1) {
-        draft.link += text;
-      }
+      draft.link += text;
       break;
     case "updated":
       draft.updated += text;

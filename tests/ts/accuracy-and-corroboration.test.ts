@@ -28,7 +28,9 @@ import {
   PEER_FRESH_MAX_AGE_S,
   evaluateServiceConfidence,
 } from "../../src/accuracy/confidence.ts";
-import { CATALOG, validateCatalog } from "../../src/catalog.ts";
+import { pollPlatformProbe, reconcileTickLatencyModels } from "../../src/adapters/platform-probe.ts";
+import { CATALOG, SERVICES_BY_SLUG, validateCatalog } from "../../src/catalog.ts";
+import type { ServiceStateRow } from "../../src/types.ts";
 import {
   SUBREQUEST_SOFT_CAP,
   attributeSuspectedCause,
@@ -491,10 +493,10 @@ describe("src/accuracy/correlation.ts (budget, vantage hold, clustering, CA acce
     for (let minute = 0; minute < 60; minute += 2) {
       const shard = (minute / 2) % 3;
       const prof = shardProfile[shard];
-      const needBreaches = minute <= 9 || (minute >= 30 && minute <= 39);
+      const needBreaches = (minute >= 2 && minute <= 9) || (minute >= 32 && minute <= 39);
       const isQuarterHour = minute % 15 <= 1;
       const isNetworkWindow = !needBreaches && minute >= 12 && !isQuarterHour;
-      const breachSubrequests = needBreaches ? (minute % 30 === 0 ? 10 : 12) : 0;
+      const breachSubrequests = needBreaches ? (minute % 30 <= 1 ? 10 : 12) : 0;
       const networkSubrequests = isNetworkWindow ? 8 : 0;
 
       const calc = computeExtraSubrequestBudget({
@@ -514,8 +516,12 @@ describe("src/accuracy/correlation.ts (budget, vantage hold, clustering, CA acce
         assert.equal(calc.extra, 0);
       }
       if (minute === 0 && shard === 0) {
-        assert.equal(calc.reserved, 38);
-        assert.equal(calc.extra, 2);
+        assert.equal(calc.reserved, 28);
+        assert.equal(calc.extra, 6);
+      }
+      if (minute === 46 && shard === 2) {
+        assert.equal(calc.reserved, 25);
+        assert.equal(calc.extra, 6);
       }
     }
 
@@ -891,6 +897,7 @@ describe("src/accuracy/correlation.ts (budget, vantage hold, clustering, CA acce
       services: [
         {
           ...validAuthSvc,
+          official_status_url: "https://byos.example.ca/status",
           probe_endpoint: "https://byos.example.ca/auth",
           allowed_hosts: ["byos.example.ca"],
           advisory_config: null,
@@ -1036,5 +1043,206 @@ describe("src/accuracy/correlation.ts (budget, vantage hold, clustering, CA acce
     ]);
     assert.equal(nonVantage.suspect, false);
     assert.equal(nonVantage.decisionsBySlug.get("svc-a")?.next_vantage_holds, 0);
+  });
+
+  it("Wave 2: reconciles non-CF colo shifts, isolates ISP peer ASNs, and tightens suspect confirmation & held retries", async () => {
+    // P2-11: 1st-tick suspect timeout retry (attempts=2) stays unconfirmed (<=75), while http_5xx attempts=2 is confirmed.
+    const suspectTimeout = evaluateServiceConfidence({
+      nowMs: NOW_MS,
+      probeStatus: "degraded",
+      probePhase: "suspect",
+      failureClass: "timeout",
+      consecutiveFailures: 1,
+      probeAttempts: 2,
+      hasAdvisoryFeed: false,
+      activeAdvisories: [],
+    });
+    assert.equal(suspectTimeout.probe.confirmed, false);
+    assert.ok(suspectTimeout.confidence.score <= 75);
+
+    const suspect5xx = evaluateServiceConfidence({
+      nowMs: NOW_MS,
+      probeStatus: "degraded",
+      probePhase: "suspect",
+      failureClass: "http_5xx",
+      consecutiveFailures: 1,
+      probeAttempts: 2,
+      hasAdvisoryFeed: false,
+      activeAdvisories: [],
+    });
+    assert.equal(suspect5xx.probe.confirmed, true);
+
+    // P2-11: prevPhase="held" remains eligible for budgeted in-tick retry.
+    const gh = SERVICES_BY_SLUG.get("github")!;
+    let attempts = 0;
+    const heldRetryRes = await pollPlatformProbe(gh, {
+      nowMs: NOW_MS,
+      prevState: {
+        slug: "github",
+        shard: 0,
+        status: "operational",
+        status_detail: "held",
+        region_summary_json: "{}",
+        etag: null,
+        last_modified: null,
+        content_sha256: null,
+        last_checked_at_ms: NOW_MS - 360_000,
+        last_changed_at_ms: NOW_MS - 360_000,
+        consecutive_failures: 0,
+        backoff_until_ms: 0,
+        last_latency_ms: null,
+        last_http_status: null,
+        probe_phase: "held",
+        failure_class: "vantage_hold",
+      },
+      budget: createSubrequestBudget(34),
+      retryDelayMs: 0,
+      fetchImpl: async () => {
+        attempts += 1;
+        if (attempts === 1) {
+          return new Response("upstream error", { status: 503 });
+        }
+        return new Response(JSON.stringify({ keys: [{ kty: "RSA", kid: "k1" }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    assert.equal(attempts, 2);
+    assert.equal(heldRetryRes.status, "operational");
+
+    // P2-10: TELUS (AS13335 edge + AS852 backbone) does not mix Cloudflare AS13335 peers into AS852 network detail.
+    const multiAsnServices: SnapshotServiceInput[] = [
+      {
+        slug: "telus",
+        display_name: "Telus",
+        adapter: "platform_probe",
+        has_advisory_feed: false,
+        asns: [
+          { asn: 13335, holder: "Cloudflare, Inc.", role: "edge" },
+          { asn: 852, holder: "TELUS Communications Inc.", role: "backbone" },
+        ],
+      },
+      {
+        slug: "cloudflare",
+        display_name: "Cloudflare",
+        adapter: "platform_probe",
+        has_advisory_feed: true,
+        asns: [{ asn: 13335, holder: "Cloudflare, Inc.", role: "origin" }],
+      },
+      {
+        slug: "square",
+        display_name: "Square POS",
+        adapter: "platform_probe",
+        has_advisory_feed: true,
+        asns: [{ asn: 13335, holder: "Cloudflare, Inc.", role: "edge" }],
+      },
+    ];
+    const multiStates = new Map<string, EnrichedServiceStateRow>([
+      ["telus", makeStateRow("telus", { status: "operational" })],
+      ["cloudflare", makeStateRow("cloudflare", { status: "major_outage", probe_phase: "outage", consecutive_failures: 3 })],
+      ["square", makeStateRow("square", { status: "major_outage", probe_phase: "outage", consecutive_failures: 3 })],
+    ]);
+    const snap = buildAccuracySnapshot({
+      nowMs: NOW_MS,
+      services: multiAsnServices,
+      states: multiStates,
+      networkIsps: [
+        {
+          asn: 852,
+          name: "TELUS",
+          tier: "national",
+          status: "operational",
+          provinces: ["BC", "AB"],
+          updated_at_ms: NOW_MS - 60_000,
+        },
+      ],
+    });
+    const telusAssessment = snap.assessmentsBySlug.get("telus")!;
+    assert.equal(telusAssessment.network.asn, 852);
+    assert.equal(telusAssessment.network.peers_total, 0);
+    assert.equal(telusAssessment.network.peers_impaired, 0);
+    assert.equal(telusAssessment.confidence.signals[3].state, "ok");
+
+    // P1-5: reconcileTickLatencyModels widens z-threshold to 4.0 when inferred tickColo shifts for non-CF services.
+    let warm: LatencyModelState = createInitialLatencyState();
+    for (let i = 0; i < LATENCY_WARM_SAMPLES + 5; i += 1) {
+      warm = updateLatencyModel(warm, { latencyMs: 300, probeOk: true }).nextState;
+    }
+    const prevNonCf: ServiceStateRow = {
+      slug: "github",
+      shard: 0,
+      status: "operational",
+      status_detail: "OK",
+      region_summary_json: "{}",
+      etag: null,
+      last_modified: null,
+      content_sha256: null,
+      last_checked_at_ms: NOW_MS - 360_000,
+      last_changed_at_ms: NOW_MS - 360_000,
+      consecutive_failures: 0,
+      backoff_until_ms: 0,
+      last_latency_ms: 300,
+      last_http_status: 200,
+      lat_ewma_mu: warm.ewma_ln,
+      lat_ewma_var: warm.ewmv_ln,
+      lat_ewma_fast: warm.fast_ln,
+      lat_samples: warm.samples,
+      lat_anomaly_streak: 1,
+      lat_last_colo: "YYZ",
+    };
+    // 1500ms against 300ms warm baseline yields fast ~= 486ms (+186ms >= 150ms) and z ~= 3.22 (between 3.0 and 4.0).
+    const beforeReconcile = updateLatencyModel(warm, { latencyMs: 1500, probeOk: true, coloChanged: false });
+    assert.equal(beforeReconcile.sampleAnomalous, true);
+    const pollItem = {
+      slug: "github",
+      shard: 0 as const,
+      status: "operational" as const,
+      status_detail: "OK",
+      region_summary: {},
+      incidents: [],
+      etag: null,
+      last_modified: null,
+      content_sha256: null,
+      checked_at_ms: NOW_MS,
+      latency_ms: 1500,
+      http_status: 200,
+      not_modified: false,
+      failed: false,
+      consecutive_failures: 0,
+      backoff_until_ms: 0,
+      colo: null,
+      latency_model: beforeReconcile.nextState,
+      latency_anomalous: beforeReconcile.sustainedAnomaly,
+      relearned_latency: false,
+    };
+    reconcileTickLatencyModels(
+      [pollItem],
+      new Map([["github", prevNonCf]]),
+      SERVICES_BY_SLUG,
+      new Set(),
+      "YUL",
+    );
+    assert.equal(pollItem.colo, "YUL");
+    assert.equal(pollItem.latency_model?.anomaly_streak, 0);
+    assert.equal(pollItem.latency_anomalous, false);
+
+    // P1-5: real isOutage prevents 240-tick re-learn while an impaired vendor advisory is active.
+    const almostRelearnPrev: ServiceStateRow = {
+      ...prevNonCf,
+      lat_ewma_fast: Math.log(1200),
+      lat_anomaly_streak: 239,
+    };
+    const advisoryOutageProbe = await pollPlatformProbe(gh, {
+      nowMs: NOW_MS,
+      prevState: almostRelearnPrev,
+      activeAdvisoryImpaired: true,
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ keys: [{ kty: "RSA", kid: "k1" }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    });
+    assert.equal(advisoryOutageProbe.relearned_latency, false);
   });
 });

@@ -21,7 +21,7 @@
   <link rel="alternate" type="application/rss+xml" title="EyeEh Service Status RSS 2.0" href="https://data.eyeeh.ca/rss.xml">
   <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Network &amp; BGP Health RSS 2.0" href="https://data.eyeeh.ca/network.xml">
   <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Breaches &amp; Advisories RSS 2.0" href="https://data.eyeeh.ca/breaches.xml">
-  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=14">
+  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=15">
   <link rel="stylesheet" href="/assets/css/editions.css?v=3">
   <script src="/assets/js/sector.js?v=2" defer></script>
 </head>
@@ -89,7 +89,7 @@
           <li><a class="edition-chip" href="/sectors/education-research/" data-sector="education-research"><span class="edition-chip-code" aria-hidden="true">ER</span><span class="edition-chip-name">Education &amp; Research</span><span class="edition-chip-state" data-band="unknown"><span aria-hidden="true">?</span><span class="visually-hidden">: status pending</span></span></a></li>
           <li><a class="edition-chip" href="/sectors/energy-utilities/" data-sector="energy-utilities"><span class="edition-chip-code" aria-hidden="true">EU</span><span class="edition-chip-name">Energy, Resources &amp; Utilities</span><span class="edition-chip-state" data-band="unknown"><span aria-hidden="true">?</span><span class="visually-hidden">: status pending</span></span></a></li>
           <li><a class="edition-chip" href="/sectors/saas-digital-commerce/" data-sector="saas-digital-commerce"><span class="edition-chip-code" aria-hidden="true">SD</span><span class="edition-chip-name">SaaS, Cloud &amp; Digital Commerce</span><span class="edition-chip-state" data-band="unknown"><span aria-hidden="true">?</span><span class="visually-hidden">: status pending</span></span></a></li>
-          <li><a class="edition-chip" href="/sectors/custom/" data-i18n="bc_custom">Custom Edition</a></li>
+          <li><a class="edition-chip" href="/sectors/custom/" aria-current="page" data-i18n="bc_custom">Custom Edition</a></li>
           <li><a class="edition-chip edition-chip--custom" href="/builder/" data-i18n="edition_custom_cta">+ Custom</a></li>
       </ul>
     </div>
@@ -154,7 +154,7 @@
         </div>
       </div>
 
-      <aside id="sector-callout" class="ed-callout" aria-labelledby="callout-heading"></aside>
+      <aside id="sector-callout" class="ed-callout" aria-label="Why outages matter in this sector" data-i18n-aria="callout_impact_heading"></aside>
 
 
       <section class="kpi-section" aria-labelledby="sector-kpi-heading">
@@ -187,7 +187,7 @@
           <ul id="region-matrix" class="region-matrix" role="list"></ul>
         </div>
         <div id="region-table-wrap" class="region-table-wrap" tabindex="0" role="region" aria-labelledby="region-heading" hidden></div>
-        <section id="region-detail" class="region-detail" aria-labelledby="region-detail-title" aria-live="polite" tabindex="-1" hidden></section>
+        <section id="region-detail" class="region-detail" aria-label="Province and territory details" data-i18n-aria="region_detail_aria" aria-live="polite" tabindex="-1" hidden></section>
       </section>
 
       <div class="two-col">
@@ -273,6 +273,8 @@
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>

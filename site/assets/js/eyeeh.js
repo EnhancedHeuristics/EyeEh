@@ -17,6 +17,7 @@
   var THEME_STORAGE_KEY = "eyeeh-theme";
   var LANG_STORAGE_KEY = "eyeeh-lang";
   var PINS_STORAGE_KEY = "eyeeh-pins";
+  var SHORTCUTS_STORAGE_KEY = "eyeeh.shortcuts.disabled";
 
   var DEFAULT_TABLE_SLUGS = [
     "cloudflare",
@@ -1299,6 +1300,9 @@
     inFlight: false,
     lastBannerSignature: "",
     networkPulseData: null,
+    lastNetworkPulseFetchMs: 0,
+    lastHistory90dFetchMs: 0,
+    lastIncidentsArchiveFetchMs: 0,
     selectedBadgeSlug: "cloudflare",
     openDetailSlug: null,
     wallboard: {
@@ -1490,7 +1494,7 @@
     return state.pinned.indexOf(slug) !== -1;
   }
 
-  function togglePin(slug) {
+  function togglePin(slug, fromPinnedSection) {
     if (!slug || !SLUG_RE.test(slug)) {
       return;
     }
@@ -1508,6 +1512,16 @@
     updateTableSnippets();
     renderPinnedSection();
     renderServiceGrid();
+    var targetBtn = null;
+    if (fromPinnedSection && refs.pinnedList && state.pinned.length > 0) {
+      targetBtn = refs.pinnedList.querySelector('[data-pin-slug]');
+    }
+    if (!targetBtn && refs.serviceGrid) {
+      targetBtn = refs.serviceGrid.querySelector('[data-pin-slug="' + slug + '"]');
+    }
+    if (targetBtn && typeof targetBtn.focus === "function") {
+      targetBtn.focus();
+    }
   }
 
   function applyTheme(choice, announceChange) {
@@ -1527,8 +1541,54 @@
     }
   }
 
+  function isShortcutsDisabled() {
+    return readStorage(SHORTCUTS_STORAGE_KEY) === "1";
+  }
+
+  function updateShortcutsToggleBtn() {
+    var btn = getEl("shortcuts-toggle-btn");
+    if (!btn) return;
+    var off = isShortcutsDisabled();
+    btn.setAttribute("aria-pressed", off ? "false" : "true");
+    btn.textContent = off
+      ? t("Keyboard shortcuts: Off", "Raccourcis clavier : désactivés")
+      : t("Keyboard shortcuts: On", "Raccourcis clavier : activés");
+  }
+
+  function mountShortcutsToggle() {
+    if (getEl("shortcuts-toggle-btn")) {
+      updateShortcutsToggleBtn();
+      return;
+    }
+    var host = document.querySelector && (document.querySelector(".footer-meta") || document.querySelector(".footer-disclosures"));
+    if (!host) return;
+    var btn = el("button", {
+      type: "button",
+      id: "shortcuts-toggle-btn",
+      class: "btn btn-small btn-secondary",
+      "aria-pressed": isShortcutsDisabled() ? "false" : "true"
+    }, "");
+    btn.addEventListener("click", function () {
+      var nextDisabled = !isShortcutsDisabled();
+      writeStorage(SHORTCUTS_STORAGE_KEY, nextDisabled ? "1" : "0");
+      updateShortcutsToggleBtn();
+      announce(nextDisabled
+        ? t("Single-key keyboard shortcuts disabled.", "Raccourcis clavier à touche unique désactivés.")
+        : t("Single-key keyboard shortcuts enabled.", "Raccourcis clavier à touche unique activés."));
+    });
+    host.appendChild(el("p", { class: "footer-note" }, btn));
+    updateShortcutsToggleBtn();
+  }
+
   function applyStaticTranslations() {
     document.documentElement.lang = isFr() ? "fr-CA" : "en";
+    if (document.querySelectorAll) {
+      var origBtns = document.querySelectorAll("[data-orig-label]");
+      for (var ob = 0; ob < origBtns.length; ob += 1) {
+        origBtns[ob].removeAttribute("data-orig-label");
+      }
+    }
+    updateShortcutsToggleBtn();
     for (var i = 0; i < refs.langBtns.length; i += 1) {
       var btn = refs.langBtns[i];
       btn.setAttribute("aria-pressed", btn.getAttribute("data-lang-choice") === state.lang ? "true" : "false");
@@ -1613,9 +1673,11 @@
     setText("last-updated-label", "Last updated:", "Dernière mise à jour :");
     setText("footer-sectors-link", "Sectors", "Secteurs");
     setText("footer-network-link", "Network (CA)", "Réseau (CA)");
+    setText("footer-atlas-link", "Atlas", "Atlas");
     setText("footer-breaches-link", "Breaches", "Fuites");
     setText("footer-knowledge-link", "Knowledge", "Guides");
     setText("footer-intelligence-link", "Intelligence", "Renseignements");
+    setText("footer-govdata-link", "GovData (CA)", "GovData (CA)");
     setText("footer-builder-link", "Custom Builder", "Concepteur");
 
     if (refs.searchInput) {
@@ -3336,9 +3398,13 @@
     ]);
   }
 
-  function renderWallboardHud() {
+  function renderWallboardHud(focusAction) {
     if (!refs.wallboardHud) {
       return;
+    }
+    var activeAction = focusAction || null;
+    if (!activeAction && document.activeElement && refs.wallboardHud.contains && refs.wallboardHud.contains(document.activeElement)) {
+      activeAction = document.activeElement.getAttribute("data-wb-action");
     }
     clearNode(refs.wallboardHud);
     if (!state.wallboard.active) {
@@ -3349,6 +3415,7 @@
     var studioBtn = el("button", {
       type: "button",
       class: "btn btn-small btn-secondary",
+      "data-wb-action": "studio",
       "aria-expanded": state.wallboard.studioOpen ? "true" : "false"
     }, state.wallboard.studioOpen ? t("Hide Studio", "Masquer studio") : t("Customize", "Personnaliser"));
     studioBtn.addEventListener("click", function () {
@@ -3357,7 +3424,7 @@
       }
       state.wallboard.studioOpen = !state.wallboard.studioOpen;
       applyWallboardDomAttributes();
-      renderWallboardHud();
+      renderWallboardHud("studio");
       if (state.wallboard.studioOpen) {
         renderWallboardStudio();
       }
@@ -3366,30 +3433,36 @@
     var nocBtn = el("button", {
       type: "button",
       class: "btn btn-small btn-secondary",
+      "data-wb-action": "noc",
       "aria-pressed": cfg.noc ? "true" : "false"
     }, t("NOC Dark", "Mode NOC"));
     nocBtn.addEventListener("click", function () {
       updateWallboardConfig({ noc: !cfg.noc }, true);
+      renderWallboardHud("noc");
     });
 
     var kioskBtn = el("button", {
       type: "button",
       class: "btn btn-small btn-secondary",
+      "data-wb-action": "kiosk",
       "aria-pressed": cfg.kiosk ? "true" : "false"
     }, t("Kiosk (K)", "Kiosque (K)"));
     kioskBtn.addEventListener("click", function () {
       updateWallboardConfig({ kiosk: !cfg.kiosk }, true);
+      if (!state.wallboard.config.kiosk) renderWallboardHud("kiosk");
     });
 
     var fsBtn = el("button", {
       type: "button",
-      class: "btn btn-small btn-secondary"
+      class: "btn btn-small btn-secondary",
+      "data-wb-action": "fs"
     }, t("Fullscreen (F)", "Plein écran (F)"));
     fsBtn.addEventListener("click", toggleWallboardFullscreen);
 
     var copyBtn = el("button", {
       type: "button",
-      class: "btn btn-small btn-secondary"
+      class: "btn btn-small btn-secondary",
+      "data-wb-action": "copy"
     }, t("Copy Link", "Copier lien"));
     copyBtn.addEventListener("click", function (event) {
       var shareUrl = window.location.origin + window.location.pathname + buildWallboardHash(state.wallboard.config);
@@ -3398,7 +3471,8 @@
 
     var exitBtn = el("button", {
       type: "button",
-      class: "btn btn-small btn-primary"
+      class: "btn btn-small btn-primary",
+      "data-wb-action": "exit"
     }, t("Exit (W)", "Quitter (W)"));
     exitBtn.addEventListener("click", function () {
       toggleWallboardMode(false);
@@ -3446,11 +3520,23 @@
         exitBtn
       ])
     );
+    if (activeAction && refs.wallboardHud.querySelector) {
+      var restoredHudBtn = refs.wallboardHud.querySelector('[data-wb-action="' + activeAction + '"]');
+      if (restoredHudBtn && typeof restoredHudBtn.focus === "function") {
+        restoredHudBtn.focus();
+      }
+    }
   }
 
   function renderWallboardStudio() {
     if (!refs.wallboardStudioActions || !refs.wallboardStudioBody) {
       return;
+    }
+    var prevStudioFocusId = null;
+    var prevStudioPreset = null;
+    if (document.activeElement && refs.wallboardStudio && refs.wallboardStudio.contains && refs.wallboardStudio.contains(document.activeElement)) {
+      prevStudioFocusId = document.activeElement.id || null;
+      prevStudioPreset = document.activeElement.getAttribute ? document.activeElement.getAttribute("data-wb-preset") : null;
     }
     clearNode(refs.wallboardStudioActions);
     clearNode(refs.wallboardStudioBody);
@@ -3499,6 +3585,7 @@
         var chip = el("button", {
           type: "button",
           class: "btn btn-small " + (isCurr ? "btn-primary" : "btn-secondary"),
+          "data-wb-preset": preset.id,
           "aria-pressed": isCurr ? "true" : "false",
           title: isFr() ? preset.descriptionFr : preset.description
         }, isFr() ? preset.nameFr : preset.name);
@@ -3715,16 +3802,30 @@
         ])
       );
     }
+    if (prevStudioFocusId) {
+      var restoredControl = getEl(prevStudioFocusId);
+      if (restoredControl && typeof restoredControl.focus === "function") {
+        restoredControl.focus();
+      }
+    } else if (prevStudioPreset && refs.wallboardStudioBody.querySelector) {
+      var restoredPreset = refs.wallboardStudioBody.querySelector('[data-wb-preset="' + prevStudioPreset + '"]');
+      if (restoredPreset && typeof restoredPreset.focus === "function") {
+        restoredPreset.focus();
+      }
+    }
   }
 
-  function ensureWallboardBreachesLoaded() {
+  function ensureWallboardBreachesLoaded(force) {
     var now = Date.now();
-    if (state.wbBreaches.loading || (state.wbBreaches.loaded && now - state.wbBreaches.lastFetchMs < 300000)) {
+    if (state.wbBreaches.loading || (!force && state.wbBreaches.loaded && now - state.wbBreaches.lastFetchMs < 300000)) {
       return;
     }
     state.wbBreaches.loading = true;
     state.wbBreaches.error = false;
-    window.fetch(DATA_ORIGIN + "/v1/breaches.json", { method: "GET" })
+    var wbOpts = { method: "GET" };
+    var wbSig = createPollTimeoutSignal(10000);
+    if (wbSig) wbOpts.signal = wbSig;
+    window.fetch(DATA_ORIGIN + "/v1/breaches.json", wbOpts)
       .then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
         return res.json();
@@ -4068,7 +4169,10 @@
     });
 
     if (refs.incidentsCount) {
-      refs.incidentsCount.textContent = visible.length + (visible.length === 1 ? t(" incident", " incident") : t(" incidents", " incidents"));
+      var incSuffix = isFr()
+        ? (visible.length <= 1 ? " incident" : " incidents")
+        : (visible.length === 1 ? " incident" : " incidents");
+      refs.incidentsCount.textContent = visible.length + incSuffix;
     }
 
     if (state.incScope === "all" && state.incidentsArchiveError) {
@@ -4529,13 +4633,17 @@
     });
   }
 
-  function ensureHistory90dLoaded() {
-    if (state.history90d || state.history90dLoading) {
+  function ensureHistory90dLoaded(force) {
+    var now = Date.now();
+    if (state.history90dLoading || (!force && state.history90d && now - state.lastHistory90dFetchMs < 300000)) {
       return;
     }
     state.history90dLoading = true;
     state.history90dError = false;
-    window.fetch(HISTORY_90D_URL, { method: "GET" })
+    var h90Opts = { method: "GET" };
+    var h90Sig = createPollTimeoutSignal(10000);
+    if (h90Sig) h90Opts.signal = h90Sig;
+    window.fetch(HISTORY_90D_URL, h90Opts)
       .then(function (res) {
         if (!res.ok) {
           throw new Error("HTTP " + res.status);
@@ -4545,6 +4653,7 @@
       .then(function (data) {
         if (data && typeof data === "object" && data.services) {
           state.history90d = data;
+          state.lastHistory90dFetchMs = Date.now();
         } else {
           state.history90dError = true;
         }
@@ -4558,13 +4667,17 @@
       });
   }
 
-  function ensureIncidentsArchiveLoaded() {
-    if (state.incidentsArchive || state.incidentsArchiveLoading) {
+  function ensureIncidentsArchiveLoaded(force) {
+    var now = Date.now();
+    if (state.incidentsArchiveLoading || (!force && state.incidentsArchive && now - state.lastIncidentsArchiveFetchMs < 300000)) {
       return;
     }
     state.incidentsArchiveLoading = true;
     state.incidentsArchiveError = false;
-    window.fetch(INCIDENTS_ARCHIVE_URL, { method: "GET" })
+    var incOpts = { method: "GET" };
+    var incSig = createPollTimeoutSignal(10000);
+    if (incSig) incOpts.signal = incSig;
+    window.fetch(INCIDENTS_ARCHIVE_URL, incOpts)
       .then(function (res) {
         if (!res.ok) {
           throw new Error("HTTP " + res.status);
@@ -4587,6 +4700,7 @@
             }
           }
           state.incidentsArchive = out;
+          state.lastIncidentsArchiveFetchMs = Date.now();
         } else {
           state.incidentsArchiveError = true;
         }
@@ -4695,6 +4809,16 @@
         state.consecutiveErrors = 0;
         state.nextAllowedPollAtMs = 0;
         applySnapshot(data, false);
+        loadNetworkPulse(Boolean(manual));
+        if (state.historyRange === "90d") {
+          ensureHistory90dLoaded(Boolean(manual));
+        }
+        if (state.incScope === "all") {
+          ensureIncidentsArchiveLoaded(Boolean(manual));
+        }
+        if (state.wallboard.active && state.wallboard.config.widgets.breaches) {
+          ensureWallboardBreachesLoaded(Boolean(manual));
+        }
         if (manual) {
           announce(t("Status snapshot refreshed.", "Instantané d'état actualisé."));
         }
@@ -4993,7 +5117,7 @@
         }
         var pinBtn = target.closest("[data-pin-slug]");
         if (pinBtn) {
-          togglePin(pinBtn.getAttribute("data-pin-slug"));
+          togglePin(pinBtn.getAttribute("data-pin-slug"), true);
           return;
         }
         var detailsBtn = target.closest("[data-details-slug]");
@@ -5018,11 +5142,15 @@
           state.sortDir = col === "uptime" ? "desc" : "asc";
         }
         renderServiceGrid();
+        var nextSortBtn = refs.serviceGrid.querySelector('[data-sort-col="' + col + '"]');
+        if (nextSortBtn && typeof nextSortBtn.focus === "function") {
+          nextSortBtn.focus();
+        }
         return;
       }
       var pinBtn = target.closest("[data-pin-slug]");
       if (pinBtn) {
-        togglePin(pinBtn.getAttribute("data-pin-slug"));
+        togglePin(pinBtn.getAttribute("data-pin-slug"), false);
         return;
       }
       var detailsBtn = target.closest("[data-details-slug]");
@@ -5107,7 +5235,7 @@
         announce(t("Exited kiosk lock.", "Mode kiosque désactivé."));
         return;
       }
-      if (event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target)) {
+      if (event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target) || isShortcutsDisabled()) {
         return;
       }
       if (event.key === "/" && !state.wallboard.active) {
@@ -5227,11 +5355,18 @@
     summaryEl.textContent = parts.join(" \u00B7 ");
   }
 
-  function loadNetworkPulse() {
+  function loadNetworkPulse(force) {
     if (!getEl("network-pulse-summary") || typeof window.fetch !== "function") {
       return;
     }
-    window.fetch(NETWORK_CA_URL, { method: "GET" })
+    var now = Date.now();
+    if (!force && state.networkPulseData && now - state.lastNetworkPulseFetchMs < 300000) {
+      return;
+    }
+    var netOpts = { method: "GET" };
+    var netSig = createPollTimeoutSignal(10000);
+    if (netSig) netOpts.signal = netSig;
+    window.fetch(NETWORK_CA_URL, netOpts)
       .then(function (res) {
         if (!res.ok) {
           return null;
@@ -5241,6 +5376,7 @@
       .then(function (data) {
         if (data && typeof data === "object" && data.summary) {
           state.networkPulseData = data;
+          state.lastNetworkPulseFetchMs = Date.now();
           renderNetworkPulse();
         }
       })
@@ -5353,6 +5489,7 @@
 
     applyTheme(readStoredTheme(), false);
     applyWallboardDomAttributes();
+    mountShortcutsToggle();
     applyStaticTranslations();
     setupDialogs();
     bindEvents();

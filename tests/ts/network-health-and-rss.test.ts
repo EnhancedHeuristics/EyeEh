@@ -14,6 +14,7 @@ import {
 } from "../../src/adapters/breach-feeds.ts";
 import {
   IODA_BASELINE_FREEZE_MAX_MS,
+  MAX_NETWORK_FETCHES_PER_TICK,
   deriveIspStatus,
   fetchDueCanadianNetworkHealth,
   parseDnsWireHeader,
@@ -23,10 +24,12 @@ import {
   parseIodaSignalsJson,
   parsePeeringDbIxpsJson,
   parseRipeAtlasProbesJson,
+  parseRipestatAnnouncedPrefixesJson,
   parseRipestatCountryStatsJson,
   parseRipestatRoutingStatusJson,
 } from "../../src/adapters/network-health.ts";
 import { fetchRadarCaSummary, parseRadarOutageEvents } from "../../src/adapters/radar-ca.ts";
+import { reconcileVanishedRadarEvents } from "../../src/d1-ledger.ts";
 import { buildNetworkCaJson } from "../../src/artifacts/json.ts";
 import {
   buildBreachesRssXml,
@@ -705,5 +708,217 @@ describe("Cycle 3 network-health & breach-feeds regressions", () => {
       unenrichedRansomLookReportedMs(Date.parse("2026-12-01T00:00:00.000Z")),
       unenrichedRansomLookReportedMs(Date.parse("2026-12-31T23:59:59.999Z")),
     );
+  });
+
+  it("Wave 2: falls back from RIPEstat routing-status to announced-prefixes within <=4 fetches (Live P2-2)", async () => {
+    const parsedAp = parseRipestatAnnouncedPrefixesJson(
+      JSON.stringify({
+        data: {
+          prefixes: [
+            { prefix: "198.51.100.0/24" },
+            { prefix: "198.51.100.0/24" }, // duplicate ignored
+            { prefix: "203.0.113.0/25" },
+            { prefix: "2001:db8::/32" },
+          ],
+        },
+      }),
+    );
+    assert.deepEqual(parsedAp, { v4_prefixes_ris: 2, v6_prefixes_ris: 1, v4_ips: 384 });
+
+    const now = Date.parse("2026-12-22T12:22:00.000Z");
+    const freshSync = new Map<string, FeedSyncStateRow>(
+      ["net_doh_ca", "net_ioda_ca", "net_atlas_ca", "net_ripestat_ca", "net_peeringdb_ixps"].map((k) => [
+        k,
+        { feed_key: k, etag: null, last_modified: null, content_sha256: null, last_synced_at_ms: now, last_status: 200 },
+      ]),
+    );
+    // All ASNs already fresh except AS852 (TELUS, missing v4_prefixes_ris) and AS577/AS812.
+    const existingIsps = new Map<number, NetworkIspStateRow>(
+      CANADIAN_NETWORKS.map((n) => [
+        n.asn,
+        {
+          asn: n.asn,
+          slug: n.slug,
+          name: n.name,
+          tier: n.tier,
+          region: n.region,
+          announced: 1,
+          holder: n.name,
+          v4_prefixes_ris: n.asn === 852 ? null : 100,
+          v6_prefixes_ris: n.asn === 852 ? null : 10,
+          v4_ips: n.asn === 852 ? null : 10000,
+          v6_48s: null,
+          ris_peers_v4_seeing: 100,
+          ris_peers_v4_total: 100,
+          ris_peers_v6_seeing: 80,
+          ris_peers_v6_total: 80,
+          observed_neighbours: 10,
+          ioda_bgp_latest: 100,
+          ioda_bgp_baseline: 100,
+          ioda_ping_latest: 500,
+          atlas_probes_connected: 10,
+          atlas_probes_disconnected: 0,
+          atlas_anchors: 1,
+          last_ripestat_at_ms: n.asn === 852 || n.asn === 577 || n.asn === 812 ? 0 : now,
+          last_ioda_at_ms: now,
+          last_atlas_at_ms: now,
+          status: "operational",
+          status_detail: "ok",
+          updated_at_ms: now,
+        },
+      ]),
+    );
+
+    const calledUrls: string[] = [];
+    const res = await fetchDueCanadianNetworkHealth(freshSync, existingIsps, now, async (url) => {
+      calledUrls.push(url);
+      if (url.includes("/routing-status/")) {
+        throw new DOMException("Timed out", "TimeoutError");
+      }
+      if (url.includes("/announced-prefixes/")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              prefixes: [
+                { prefix: "142.35.0.0/16" },
+                { prefix: "207.194.224.0/22" },
+                { prefix: "2001:568::/32" },
+              ],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ data: { announced: true, holder: "TELUS Communications Inc." } }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    assert.ok(res.fetchCount <= MAX_NETWORK_FETCHES_PER_TICK);
+    assert.ok(calledUrls.some((u) => u.includes("/announced-prefixes/data.json?resource=AS852")));
+    const telusRow = res.ispUpdates.find((r) => r.asn === 852)!;
+    assert.equal(telusRow.v4_prefixes_ris, 2);
+    assert.equal(telusRow.v6_prefixes_ris, 1);
+    assert.equal(telusRow.v4_ips, 66560);
+  });
+
+  it("Wave 2: Radar ends stale/finished hijacks, parses route leaks, reports error status, and reconciles vanished events (Live P2-3)", async () => {
+    const now = Date.parse("2026-12-22T18:00:00.000Z");
+    const radarOk = await fetchRadarCaSummary("test-token", now, async (url) => {
+      if (url.includes("/annotations/outages")) {
+        return new Response(JSON.stringify({ success: true, result: { annotations: [] } }), { status: 200 });
+      }
+      if (url.includes("/dns/summary/dnssec")) {
+        return new Response(JSON.stringify({ success: true, result: { summary_0: { SECURE: "42.5" } } }), { status: 200 });
+      }
+      if (url.includes("/dns/summary/response_code")) {
+        return new Response(JSON.stringify({ success: true, result: { summary_0: { NOERROR: "91.2", NXDOMAIN: "6.4" } } }), { status: 200 });
+      }
+      if (url.includes("/bgp/hijacks/events")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            result: {
+              result_info: { total_count: 3 },
+              events: [
+                {
+                  id: "h-stale",
+                  hijacker_asn: 64512,
+                  confidence_score: 7,
+                  min_hijack_ts: "2026-12-20T10:00:00Z",
+                  max_hijack_ts: "2026-12-20T10:15:00Z",
+                  is_stale: true,
+                },
+                {
+                  id: "h-aged",
+                  hijacker_asn: 64513,
+                  confidence_score: 6,
+                  min_hijack_ts: "2026-12-21T08:00:00Z",
+                  max_hijack_ts: "2026-12-21T08:30:00Z",
+                  is_stale: false,
+                },
+                {
+                  id: "h-active",
+                  hijacker_asn: 64514,
+                  confidence_score: 8,
+                  min_hijack_ts: "2026-12-22T17:30:00Z",
+                  max_hijack_ts: "2026-12-22T17:55:00Z",
+                  is_stale: false,
+                },
+              ],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          result: {
+            result_info: { total_count: 1 },
+            events: [
+              {
+                id: "lk-1",
+                leak_asn: 64515,
+                detected_ts: "2026-12-22T16:00:00Z",
+                max_ts: "2026-12-22T16:10:00Z",
+                finished: true,
+              },
+            ],
+          },
+        }),
+        { status: 200 },
+      );
+    });
+
+    assert.equal(radarOk.summary.status, "active");
+    assert.deepEqual(radarOk.succeededDatasources, ["radar_outage", "radar_bgp_hijack", "radar_bgp_leak"]);
+    const staleHijack = radarOk.events.find((e) => e.entity_code === "64512")!;
+    const agedHijack = radarOk.events.find((e) => e.entity_code === "64513")!;
+    const activeHijack = radarOk.events.find((e) => e.entity_code === "64514")!;
+    const finishedLeak = radarOk.events.find((e) => e.datasource === "radar_bgp_leak")!;
+    assert.equal(staleHijack.ended_at_ms, Date.parse("2026-12-20T10:15:00Z"));
+    assert.equal(agedHijack.ended_at_ms, Date.parse("2026-12-21T08:30:00Z"));
+    assert.equal(activeHijack.ended_at_ms, null);
+    assert.equal(finishedLeak.ended_at_ms, Date.parse("2026-12-22T16:10:00Z"));
+
+    // All 5 endpoints failing returns status="error" and empty succeededDatasources.
+    const radarErr = await fetchRadarCaSummary("test-token", now, async () => new Response("err", { status: 503 }));
+    assert.equal(radarErr.summary.status, "error");
+    assert.deepEqual(radarErr.succeededDatasources, []);
+
+    // reconcileVanishedRadarEvents builds scoped UPDATE statements for succeeded datasources.
+    const executedSql: Array<{ sql: string; params: unknown[] }> = [];
+    const fakeDb = {
+      prepare(sql: string) {
+        let bound: unknown[] = [];
+        const stmt = {
+          bind(...vals: unknown[]) {
+            bound = vals;
+            return stmt;
+          },
+          async first() { return null; },
+          async all() { return { results: [], success: true, meta: { rows_read: 0, rows_written: 0 } }; },
+          async run() {
+            executedSql.push({ sql: sql.replace(/\s+/g, " ").trim(), params: bound });
+            return { results: [], success: true, meta: { rows_read: 1, rows_written: 1, changes: 1 } };
+          },
+        };
+        return stmt;
+      },
+      async batch(stmts: Array<{ run: () => Promise<unknown> }>) {
+        return Promise.all(stmts.map((s) => s.run()));
+      },
+    };
+    await reconcileVanishedRadarEvents(
+      fakeDb as never,
+      ["radar_outage", "radar_bgp_hijack"],
+      new Map([["radar_bgp_hijack", [activeHijack.event_id]]]),
+      now,
+    );
+    assert.equal(executedSql.length, 2);
+    assert.match(executedSql[0].sql, /source = 'radar' AND datasource = \?2 AND ended_at_ms IS NULL$/);
+    assert.match(executedSql[1].sql, /event_id NOT IN \(\?3\)/);
   });
 });

@@ -3,6 +3,7 @@
 
   var THEME_STORAGE_KEY = "eyeeh-theme";
   var LANG_STORAGE_KEY = "eyeeh-lang";
+  var SHORTCUTS_STORAGE_KEY = "eyeeh.shortcuts.disabled";
   var ATLAS_DATA_URL = "/assets/data/atlas.json?v=2";
   var ATLAS_DATA_URL_RE = /^\/assets\/data\/atlas\.json(?:\?v=[a-z0-9_-]{1,16})?$/i;
   var SATELLITES_TLE_URL = "/assets/data/satellites-tle.json?v=1";
@@ -106,7 +107,7 @@
   var ALLOWED_TAGS = {
     a: true, article: true, button: true, code: true, dd: true, div: true, dl: true,
     dt: true, caption: true, h2: true, h3: true, input: true, kbd: true, label: true,
-    li: true, option: true, p: true, pre: true, section: true, select: true, span: true,
+    li: true, nav: true, option: true, p: true, pre: true, section: true, select: true, span: true,
     strong: true, table: true, tbody: true, td: true, th: true, thead: true, tr: true,
     ul: true
   };
@@ -172,26 +173,20 @@
     dialog_default_title: ["Infrastructure Details", "Détails de l'infrastructure"],
     btn_close: ["Close", "Fermer"],
     footer_updated: ["Atlas snapshot:", "Instantané de l'atlas :"],
+    footer_privacy_label: ["Privacy:", "Confidentialité :"],
     footer_privacy: [
-      "Privacy: This dashboard uses cookieless Cloudflare Web Analytics. Static atlas data runs with zero Worker invocations; external mapping portals are linked directly and attributed.",
-      "Confidentialité : Ce tableau utilise Cloudflare Web Analytics sans témoins. L'atlas statique n'invoque aucun Worker; les portails externes sont liés directement."
+      "This dashboard uses cookieless Cloudflare Web Analytics. Static atlas data runs with zero Worker invocations; external mapping portals are linked directly and attributed.",
+      "Ce tableau utilise Cloudflare Web Analytics sans témoins. L'atlas statique n'invoque aucun Worker; les portails externes sont liés directement."
     ]
   };
 
   function isBlockedHost(hostname) {
     var h = String(hostname || "").toLowerCase();
-    if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".")) return true;
+    if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".localdomain") || h.endsWith(".arpa") || h.endsWith(".lan") || h.endsWith(".corp") || h.endsWith(".")) return true;
     if (h.indexOf(":") !== -1 || h.indexOf("[") !== -1) return true;
+    if (h.indexOf(".") === -1) return true;
     if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h)) return true;
-    var parts = h.split(".");
-    if (parts.length === 4 && parts.every(function (p) { return /^\d+$/.test(p); })) {
-      var a = Number(parts[0]);
-      var b = Number(parts[1]);
-      if (a === 10 || a === 127 || a === 0) return true;
-      if (a === 169 && b === 254) return true;
-      if (a === 172 && b >= 16 && b <= 31) return true;
-      if (a === 192 && b === 168) return true;
-    }
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(h)) return true;
     return false;
   }
 
@@ -282,6 +277,8 @@
       orbit: (orbit === "LEO" || orbit === "MEO" || orbit === "GEO" || orbit === "HEO") ? orbit : "all",
       arctic: params.get("arctic") === "1",
       mode: mode === "programs" ? "programs" : "spacecraft",
+      prog: String(params.get("prog") || "all").toLowerCase().slice(0, 80),
+      nosl: params.get("nosl") === "1",
       view: view === "cards" ? "cards" : "table",
       q: String(params.get("q") || "").slice(0, 120)
     };
@@ -299,6 +296,8 @@
     if (st.orbit && (st.orbit === "LEO" || st.orbit === "MEO" || st.orbit === "GEO" || st.orbit === "HEO")) params.set("orbit", st.orbit);
     if (st.arctic) params.set("arctic", "1");
     if (st.mode === "programs") params.set("mode", "programs");
+    if (st.prog && st.prog !== "all") params.set("prog", String(st.prog).slice(0, 80));
+    if (st.nosl) params.set("nosl", "1");
     if (st.view === "cards") params.set("view", "cards");
     if (st.q && String(st.q).trim()) params.set("q", String(st.q).trim().slice(0, 120));
     return "#" + params.toString();
@@ -550,12 +549,13 @@
     }
   }
 
-  function extLink(url, label, className) {
+  function extLink(url, label, className, srContext) {
     var attrs = { href: url, target: "_blank", rel: "noopener noreferrer" };
     if (className) attrs.class = className;
+    var hint = (srContext ? " — " + srContext : "") + t(" (opens in new tab)", " (s'ouvre dans un nouvel onglet)");
     return el("a", attrs, [
       label,
-      el("span", { class: "visually-hidden" }, t(" (opens in new tab)", " (s'ouvre dans un nouvel onglet)"))
+      el("span", { class: "visually-hidden" }, hint)
     ]);
   }
 
@@ -565,13 +565,69 @@
       closeBtn.setAttribute("autofocus", "");
     }
     if (typeof dialog.showModal === "function") {
-      dialog.showModal();
+      if (!dialog.open) {
+        dialog.showModal();
+      }
     } else {
       dialog.setAttribute("open", "");
     }
     if (closeBtn && typeof closeBtn.focus === "function") {
       closeBtn.focus();
     }
+  }
+
+  function closeDetailDialog(dialog) {
+    if (!dialog) return;
+    if (typeof dialog.close === "function") {
+      if (dialog.open) {
+        dialog.close();
+      }
+    } else if (typeof dialog.removeAttribute === "function") {
+      dialog.removeAttribute("open");
+    }
+  }
+
+  function isShortcutsDisabled() {
+    try { return localStorage.getItem(SHORTCUTS_STORAGE_KEY) === "1"; } catch (_e) { return false; }
+  }
+
+  function setShortcutsDisabled(disabled) {
+    try { localStorage.setItem(SHORTCUTS_STORAGE_KEY, disabled ? "1" : "0"); } catch (_e) {}
+  }
+
+  function updateShortcutsToggleBtn() {
+    var btn = document.getElementById("shortcuts-toggle-btn");
+    if (!btn) return;
+    var off = isShortcutsDisabled();
+    btn.setAttribute("aria-pressed", off ? "false" : "true");
+    btn.textContent = off
+      ? t("Keyboard shortcuts: Off", "Raccourcis clavier : désactivés")
+      : t("Keyboard shortcuts: On", "Raccourcis clavier : activés");
+  }
+
+  function mountShortcutsToggle() {
+    if (document.getElementById("shortcuts-toggle-btn")) {
+      updateShortcutsToggleBtn();
+      return;
+    }
+    var host = (document.querySelector && (document.querySelector(".footer-meta") || document.querySelector(".footer-disclosures"))) || null;
+    if (!host) return;
+    var btn = el("button", {
+      type: "button",
+      id: "shortcuts-toggle-btn",
+      class: "btn btn-small btn-secondary",
+      "aria-pressed": isShortcutsDisabled() ? "false" : "true"
+    }, "");
+    btn.addEventListener("click", function () {
+      var nextDisabled = !isShortcutsDisabled();
+      setShortcutsDisabled(nextDisabled);
+      updateShortcutsToggleBtn();
+      announce(nextDisabled
+        ? t("Single-key keyboard shortcuts disabled.", "Raccourcis clavier à touche unique désactivés.")
+        : t("Single-key keyboard shortcuts enabled.", "Raccourcis clavier à touche unique activés."));
+    });
+    host.appendChild(el("p", { class: "footer-note" }, btn));
+    updateShortcutsToggleBtn();
   }
 
   function downloadFile(filename, content, mime) {
@@ -605,6 +661,12 @@
 
   function applyI18n() {
     document.documentElement.lang = isFr() ? "fr-CA" : "en";
+    if (typeof document.title === "string") {
+      document.title = t(
+        "EyeEh — Canadian Physical Digital Infrastructure Atlas",
+        "EyeEh — Atlas canadien de l'infrastructure numérique physique"
+      );
+    }
     var nodes = document.querySelectorAll("[data-i18n]");
     for (var i = 0; i < nodes.length; i += 1) {
       var k = nodes[i].getAttribute("data-i18n");
@@ -619,6 +681,7 @@
     for (var l = 0; l < lbtns.length; l += 1) {
       lbtns[l].setAttribute("aria-pressed", lbtns[l].getAttribute("data-lang-choice") === state.lang ? "true" : "false");
     }
+    updateShortcutsToggleBtn();
     if (state.data) {
       renderAll();
     }
@@ -639,6 +702,8 @@
       orbit: state.tab === "satellites" ? state.satOrbit : "all",
       arctic: state.tab === "satellites" && state.satArctic,
       mode: state.tab === "satellites" ? state.satMode : "spacecraft",
+      prog: state.tab === "satellites" && state.satMode === "spacecraft" ? state.tleProgram : "all",
+      nosl: state.tab === "satellites" && state.satMode === "spacecraft" && state.tleHideStarlink,
       view: view,
       q: q
     });
@@ -736,13 +801,19 @@
     showDetailDialog(dialog);
   }
 
-  function renderCartogram() {
+  function renderCartogram(focusPt) {
     var wrap = document.getElementById("atlas-cartogram");
     var labelEl = document.getElementById("atlas-active-pt-label");
     var clearBtn = document.getElementById("atlas-clear-pt-btn");
     if (!wrap || !state.data) return;
+    var activePt = focusPt || null;
+    if (!activePt && document.activeElement && document.activeElement.getAttribute) {
+      var curPt = document.activeElement.getAttribute("data-pt");
+      if (curPt && VALID_PTS.indexOf(curPt) !== -1) activePt = curPt;
+    }
     clearNode(wrap);
     var counts = summarizeByProvince(state.data.facilities, state.data.physical_networks, state.data.satellites);
+    var btnToFocus = null;
     VALID_PTS.forEach(function (pt) {
       var c = counts[pt] || { facilities: 0, networks: 0, satellites: 0 };
       var ptName = labelPair(PT_NAMES, pt);
@@ -760,11 +831,15 @@
       btn.addEventListener("click", function () {
         state.pt = state.pt === pt ? "ALL" : pt;
         syncHash();
-        renderAll();
+        renderAll(pt);
         announce(state.pt === "ALL" ? t("Showing all Canada", "Affichage : tout le Canada") : t("Filtered to " + ptName, "Filtré : " + ptName));
       });
+      if (activePt && pt === activePt) btnToFocus = btn;
       wrap.appendChild(btn);
     });
+    if (btnToFocus && typeof btnToFocus.focus === "function") {
+      btnToFocus.focus();
+    }
     if (labelEl) {
       labelEl.textContent = state.pt === "ALL"
         ? t("All Canada selected", "Tout le Canada sélectionné")
@@ -960,12 +1035,12 @@
         if (f.canadian_owned) {
           badges.push(el("li", { class: "atlas-pill atlas-pill--ca" }, t("CA-Owned", "Canadien")));
         }
-        var detBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Details", "Détails"));
+        var detBtn = el("button", { type: "button", class: "btn btn-small btn-secondary", "aria-label": t("Details for ", "Détails pour ") + f.name }, t("Details", "Détails"));
         detBtn.addEventListener("click", function () { openFacility(f); });
         var safeUrl = safeHttpsUrl(f.official_url);
         var foot = el("div", { class: "atlas-card-foot" }, [
           detBtn,
-          safeUrl ? extLink(safeUrl, t("Operator", "Opérateur"), "btn-link") : null
+          safeUrl ? extLink(safeUrl, t("Operator", "Opérateur"), "btn-link", f.name) : null
         ]);
         grid.appendChild(el("article", { class: "atlas-card" }, [
           el("div", { class: "atlas-card-head" }, [
@@ -1004,7 +1079,7 @@
         ]),
         el("td", { "data-label": t("IXPs", "IXP") }, (f.ixps || []).join(", ") || "—"),
         el("td", { "data-label": t("Status", "Statut") }, el("span", { class: "atlas-pill atlas-pill--" + f.status }, labelPair(STATUS_LABELS, f.status))),
-        el("td", { "data-label": t("Source", "Source") }, safeUrl ? extLink(safeUrl, t("Official", "Officiel")) : "—")
+        el("td", { "data-label": t("Source", "Source") }, safeUrl ? extLink(safeUrl, t("Official", "Officiel"), "", f.name) : "—")
       ]));
     });
 
@@ -1164,7 +1239,7 @@
         ]),
         el("td", { "data-label": t("Scale", "Échelle") }, n.capacity_or_scale),
         el("td", { "data-label": t("Status", "Statut") }, el("span", { class: "atlas-pill atlas-pill--" + n.status }, labelPair(STATUS_LABELS, n.status))),
-        el("td", { "data-label": t("Source", "Source") }, safeUrl ? extLink(safeUrl, t("Official", "Officiel")) : "—")
+        el("td", { "data-label": t("Source", "Source") }, safeUrl ? extLink(safeUrl, t("Official", "Officiel"), "", n.name) : "—")
       ]));
     });
 
@@ -1329,7 +1404,7 @@
         ]),
         el("p", { class: "atlas-card-meta" }, r.organization + " · " + labelPair(RES_CATEGORY_LABELS, r.category)),
         el("p", { class: "atlas-card-body" }, isFr() ? r.description_fr : r.description_en),
-        safe ? el("div", { class: "atlas-card-foot" }, extLink(safe, t("Open Resource", "Ouvrir la ressource"), "btn btn-small btn-secondary")) : null
+        safe ? el("div", { class: "atlas-card-foot" }, extLink(safe, t("Open Resource", "Ouvrir la ressource"), "btn btn-small btn-secondary", r.name)) : null
       ]));
     });
     host.appendChild(grid);
@@ -1390,11 +1465,16 @@
 
     var copyBtn = el("button", { type: "button", class: "btn btn-small btn-primary" }, t("Copy 3-Line TLE", "Copier le TLE (3 lignes)"));
     copyBtn.addEventListener("click", function () {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
         navigator.clipboard.writeText(tleText).then(function () {
           copyBtn.textContent = t("Copied!", "Copié !");
+          announce(t("Copied 3-line TLE for " + sat.name + ".", "TLE 3 lignes copié pour " + sat.name + "."));
           setTimeout(function () { copyBtn.textContent = t("Copy 3-Line TLE", "Copier le TLE (3 lignes)"); }, 1500);
-        }).catch(function () {});
+        }).catch(function () {
+          announce(t("Could not copy TLE. Select and copy manually.", "Impossible de copier le TLE. Copiez manuellement."));
+        });
+      } else {
+        announce(t("Clipboard unavailable. Select and copy the TLE manually.", "Presse-papiers indisponible. Copiez le TLE manuellement."));
       }
     });
     var dlBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Download .tle", "Télécharger .tle"));
@@ -1453,6 +1533,9 @@
     if (state.satMode === "spacecraft") {
       renderSpacecraftView(inner);
       return;
+    }
+    if (state.satOrbit === "HEO") {
+      state.satOrbit = "all";
     }
 
     var searchId = "atlas-sat-search";
@@ -1620,7 +1703,7 @@
         if (s.arctic_capable) {
           badges.push(el("li", { class: "atlas-pill atlas-pill--arctic" }, t("Arctic 65°N+", "Arctique 65°N+")));
         }
-        var detBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Details", "Détails"));
+        var detBtn = el("button", { type: "button", class: "btn btn-small btn-secondary", "aria-label": t("Details for ", "Détails pour ") + s.name }, t("Details", "Détails"));
         detBtn.addEventListener("click", function () { openSatellite(s); });
         var safe = safeHttpsUrl(s.official_url);
         grid.appendChild(el("article", { class: "atlas-card" }, [
@@ -1631,7 +1714,7 @@
           el("ul", { class: "atlas-badges" }, badges),
           el("div", { class: "atlas-card-foot" }, [
             detBtn,
-            safe ? extLink(safe, t("Official", "Officiel"), "btn-link") : null
+            safe ? extLink(safe, t("Official", "Officiel"), "btn-link", s.name) : null
           ])
         ]));
       });
@@ -1664,7 +1747,7 @@
         ]),
         el("td", { "data-label": t("Arctic", "Arctique") }, s.arctic_capable ? el("span", { class: "atlas-pill atlas-pill--arctic" }, t("65°N+ Yes", "65°N+ Oui")) : "—"),
         el("td", { "data-label": t("Status", "Statut") }, el("span", { class: "atlas-pill atlas-pill--" + s.status }, labelPair(STATUS_LABELS, s.status))),
-        el("td", { "data-label": t("Source", "Source") }, safe ? extLink(safe, t("Official", "Officiel")) : "—")
+        el("td", { "data-label": t("Source", "Source") }, safe ? extLink(safe, t("Official", "Officiel"), "", s.name) : "—")
       ]));
     });
 
@@ -1741,6 +1824,7 @@
     progSel.addEventListener("change", function () {
       state.tleProgram = progSel.value;
       state.tlePage = 1;
+      syncHash();
       renderSpacecraftList(listHost);
     });
 
@@ -1774,6 +1858,7 @@
     hideSlCheck.addEventListener("change", function () {
       state.tleHideStarlink = hideSlCheck.checked;
       state.tlePage = 1;
+      syncHash();
       renderSpacecraftList(listHost);
     });
 
@@ -1831,7 +1916,7 @@
     renderSpacecraftList(listHost);
   }
 
-  function renderSpacecraftList(host) {
+  function renderSpacecraftList(host, focusDir) {
     if (!host || !state.tleData) return;
     clearNode(host);
     var progLabels = state.tleData.programs || {};
@@ -1859,9 +1944,9 @@
     pageRows.forEach(function (s) {
       var nameBtn = el("button", { type: "button", class: "atlas-row-btn" }, s.name);
       nameBtn.addEventListener("click", function () { openSpacecraft(s); });
-      var inspBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, t("Inspect", "Détails"));
+      var inspBtn = el("button", { type: "button", class: "btn btn-small btn-secondary", "aria-label": t("Inspect TLE for ", "Inspecter le TLE de ") + s.name }, t("Inspect", "Détails"));
       inspBtn.addEventListener("click", function () { openSpacecraft(s); });
-      var dlOneBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, ".tle");
+      var dlOneBtn = el("button", { type: "button", class: "btn btn-small btn-secondary", "aria-label": t("Download .tle for ", "Télécharger .tle pour ") + s.name }, ".tle");
       dlOneBtn.addEventListener("click", function () {
         downloadFile("norad-" + s.norad_id + ".tle", formatTleBlock(s), "text/plain;charset=utf-8");
       });
@@ -1907,20 +1992,26 @@
     ])));
 
     if (totalPages > 1) {
-      var prevBtn = el("button", { type: "button", class: "btn btn-small btn-secondary", disabled: state.tlePage <= 1 }, t("Previous", "Précédent"));
-      var nextBtn = el("button", { type: "button", class: "btn btn-small btn-secondary", disabled: state.tlePage >= totalPages }, t("Next", "Suivant"));
-      prevBtn.addEventListener("click", function () { state.tlePage -= 1; renderSpacecraftList(host); });
-      nextBtn.addEventListener("click", function () { state.tlePage += 1; renderSpacecraftList(host); });
-      host.appendChild(el("div", { class: "atlas-pager" }, [
+      var prevBtn = el("button", { type: "button", class: "btn btn-small btn-secondary", "data-tle-dir": "prev", disabled: state.tlePage <= 1 }, t("Previous", "Précédent"));
+      var nextBtn = el("button", { type: "button", class: "btn btn-small btn-secondary", "data-tle-dir": "next", disabled: state.tlePage >= totalPages }, t("Next", "Suivant"));
+      prevBtn.addEventListener("click", function () { state.tlePage -= 1; renderSpacecraftList(host, "prev"); });
+      nextBtn.addEventListener("click", function () { state.tlePage += 1; renderSpacecraftList(host, "next"); });
+      host.appendChild(el("nav", { class: "atlas-pager", "aria-label": t("Spacecraft pagination", "Pagination des satellites") }, [
         prevBtn,
         el("span", { class: "results-count" }, t("Page " + state.tlePage + " of " + totalPages, "Page " + state.tlePage + " sur " + totalPages)),
         nextBtn
       ]));
+      if (focusDir) {
+        var pref = focusDir === "next" ? nextBtn : prevBtn;
+        var alt = focusDir === "next" ? prevBtn : nextBtn;
+        var tgt = !pref.disabled ? pref : (!alt.disabled ? alt : null);
+        if (tgt && typeof tgt.focus === "function") tgt.focus();
+      }
     }
   }
 
-  function renderAll() {
-    renderCartogram();
+  function renderAll(focusPt) {
+    renderCartogram(focusPt);
     renderFacilities();
     renderNetworks();
     renderSatellites();
@@ -1996,16 +2087,17 @@
     var dialog = document.getElementById("atlas-detail-dialog");
     var closeBtn = document.getElementById("atlas-dialog-close");
     if (closeBtn && dialog) {
-      closeBtn.addEventListener("click", function () { dialog.close(); });
+      closeBtn.addEventListener("click", function () { closeDetailDialog(dialog); });
     }
     if (dialog) {
       dialog.addEventListener("click", function (ev) {
-        if (ev.target === dialog) dialog.close();
+        if (ev.target === dialog) closeDetailDialog(dialog);
       });
     }
 
-    // '/' keyboard shortcut focuses the active tab's search input
+    // '/' keyboard shortcut focuses the active tab's search input (respects WCAG 2.1.4 disable toggle)
     document.addEventListener("keydown", function (ev) {
+      if (isShortcutsDisabled()) return;
       if (ev.key !== "/" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       var tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : "";
       if (tag === "input" || tag === "textarea" || tag === "select") return;
@@ -2017,6 +2109,57 @@
         inp.focus();
       }
     });
+
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("hashchange", function () {
+        applyParsedHash(parseHash(window.location.hash));
+        selectTab(state.tab, { updateHash: false });
+        if (state.data) renderAll();
+      });
+    }
+  }
+
+  function applyParsedHash(parsed) {
+    state.tab = parsed.tab;
+    state.pt = parsed.pt;
+    if (parsed.tab === "facilities") {
+      state.facCat = parsed.cat;
+      state.facStatus = parsed.status;
+      state.facCaOnly = parsed.caOnly;
+      state.facView = parsed.view;
+      state.facQuery = parsed.q;
+    } else if (parsed.tab === "networks") {
+      state.netCat = parsed.cat;
+      state.netStatus = parsed.status;
+      state.netQuery = parsed.q;
+    } else if (parsed.tab === "satellites") {
+      state.satMission = parsed.cat;
+      state.satOwn = parsed.own;
+      state.satOrbit = parsed.orbit;
+      state.satArctic = parsed.arctic;
+      state.satMode = parsed.mode;
+      state.tleProgram = parsed.prog || "all";
+      state.tleHideStarlink = Boolean(parsed.nosl);
+      state.satView = parsed.view;
+      state.satQuery = parsed.q;
+    } else if (parsed.tab === "resources") {
+      state.resCat = parsed.cat;
+      state.resQuery = parsed.q;
+    }
+  }
+
+  function updateKpiCounters(doc) {
+    var kpiIds = {
+      "atlas-kpi-facilities": doc && Array.isArray(doc.facilities) ? String(doc.facilities.length) : "\u2014",
+      "atlas-kpi-networks": doc && Array.isArray(doc.physical_networks) ? String(doc.physical_networks.length) : "\u2014",
+      "atlas-kpi-satellites": doc && Array.isArray(doc.satellites) ? String(doc.satellites.length) : "\u2014",
+      "atlas-kpi-grids": doc && Array.isArray(doc.grid_profiles) ? String(doc.grid_profiles.length) : "\u2014",
+      "atlas-kpi-resources": doc && Array.isArray(doc.external_resources) ? String(doc.external_resources.length) : "\u2014"
+    };
+    Object.keys(kpiIds).forEach(function (id) {
+      var elNode = document.getElementById(id);
+      if (elNode) elNode.textContent = kpiIds[id];
+    });
   }
 
   function init() {
@@ -2027,33 +2170,10 @@
       if (savedTheme === "light" || savedTheme === "dark" || savedTheme === "system") state.theme = savedTheme;
     } catch (_e) {}
 
-    var initial = parseHash(window.location.hash);
-    state.tab = initial.tab;
-    state.pt = initial.pt;
-    if (initial.tab === "facilities") {
-      state.facCat = initial.cat;
-      state.facStatus = initial.status;
-      state.facCaOnly = initial.caOnly;
-      state.facView = initial.view;
-      state.facQuery = initial.q;
-    } else if (initial.tab === "networks") {
-      state.netCat = initial.cat;
-      state.netStatus = initial.status;
-      state.netQuery = initial.q;
-    } else if (initial.tab === "satellites") {
-      state.satMission = initial.cat;
-      state.satOwn = initial.own;
-      state.satOrbit = initial.orbit;
-      state.satArctic = initial.arctic;
-      state.satMode = initial.mode;
-      state.satView = initial.view;
-      state.satQuery = initial.q;
-    } else if (initial.tab === "resources") {
-      state.resCat = initial.cat;
-      state.resQuery = initial.q;
-    }
+    applyParsedHash(parseHash(window.location.hash));
 
     applyTheme(state.theme);
+    mountShortcutsToggle();
     applyI18n();
     selectTab(state.tab, { updateHash: false });
     wireControls();
@@ -2067,9 +2187,11 @@
         state.data = doc;
         var upd = document.getElementById("atlas-updated");
         if (upd && doc.snapshot_date) upd.textContent = String(doc.snapshot_date);
+        updateKpiCounters(doc);
         renderAll();
       })
       .catch(function () {
+        updateKpiCounters(null);
         var errEl = document.getElementById("atlas-error");
         if (errEl) errEl.hidden = false;
       });

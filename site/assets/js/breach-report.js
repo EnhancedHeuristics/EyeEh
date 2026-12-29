@@ -3,12 +3,26 @@
 
   var INTAKE_ORIGIN = "https://intake.eyeeh.ca";
   var FETCH_TIMEOUT_MS = 15000;
+  var PROGRESS_ANNOUNCE_INTERVAL_MS = 1000;
   var THEME_STORAGE_KEY = "eyeeh-theme";
   var LANG_STORAGE_KEY = "eyeeh-lang";
+  var MIN_INCIDENT_DATE = "1990-01-01";
+  var TIP_ID_RE = /^tip_[0-9a-f]{16}(?:[0-9a-f]{16})?$/;
+  var DOMAIN_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+  var BLOCKED_HOST_SUFFIXES = [
+    ".localhost",
+    ".local",
+    ".internal",
+    ".arpa",
+    ".corp",
+    ".lan",
+    ".localdomain"
+  ];
 
-  var ALLOWED_TAGS = {
-    a: true, code: true, div: true, p: true, span: true, strong: true, ul: true, li: true
-  };
+  var ALLOWED_TAGS = Object.create(null);
+  ["a", "code", "div", "p", "span", "strong", "ul", "li"].forEach(function (t) {
+    ALLOWED_TAGS[t] = true;
+  });
   var FORBIDDEN_ATTR_RE = /^(on|style$|srcdoc$|formaction$)/i;
 
   var I18N = {
@@ -19,103 +33,103 @@
     tagline: ["Public Breach Tip Intake", "Signalement public de fuite"],
     nav_primary: ["Primary", "Navigation principale"],
     nav_menu: ["Menu", "Menu"],
-    nav_status: ["Status", "État"],
+    nav_status: ["Status", "\u00c9tat"],
     nav_sectors: ["Sectors", "Secteurs"],
-    nav_network: ["Network (CA)", "Réseau (CA)"],
+    nav_network: ["Network (CA)", "R\u00e9seau (CA)"],
     nav_atlas: ["Atlas", "Atlas"],
     nav_breaches: ["Breaches", "Fuites"],
     nav_knowledge: ["Knowledge", "Guides"],
     nav_intelligence: ["Intelligence", "Renseignements"],
     nav_builder: ["Custom Builder", "Concepteur"],
     lang_group: ["Language", "Langue"],
-    theme_group: ["Color theme", "Thème de couleur"],
-    theme_system: ["System", "Système"],
+    theme_group: ["Color theme", "Th\u00e8me de couleur"],
+    theme_system: ["System", "Syst\u00e8me"],
     theme_light: ["Light", "Clair"],
     theme_dark: ["Dark", "Sombre"],
     skip_to_main: ["Skip to main content", "Aller au contenu principal"],
     bc_report: ["Report a Potential Breach", "Signaler une fuite potentielle"],
     page_heading: ["Report a Potential Canadian Breach", "Signaler une fuite canadienne potentielle"],
     btn_back_breaches: ["\u2190 Back to Breaches Feed", "\u2190 Retour aux fuites"],
-    btn_verify_registry: ["Verify Entity Registry", "Vérifier un registre d'entités"],
+    btn_verify_registry: ["Verify Entity Registry", "V\u00e9rifier un registre d'entit\u00e9s"],
     page_tagline: [
       "Tips enter EyeEh's private staging queue (intake.eyeeh.ca) for human verification before anything is published. Submitting here does NOT replace mandatory statutory reporting to CCCS, OPC, IPC, OIPC, or CAI.",
-      "Les signalements entrent dans la file privée d'EyeEh (intake.eyeeh.ca) pour vérification humaine. Ce formulaire ne remplace PAS la déclaration légale obligatoire au CCC, au CPVP, à la CIPVP ou à la CAI."
+      "Les signalements entrent dans la file priv\u00e9e d'EyeEh (intake.eyeeh.ca) pour v\u00e9rification humaine. Ce formulaire ne remplace PAS la d\u00e9claration l\u00e9gale obligatoire au CCC, au CPVP, \u00e0 la CIPVP ou \u00e0 la CAI."
     ],
     safety_title: [
       "Do NOT submit personal, health, or secret data:",
-      "N'envoyez AUCUNE donnée personnelle, médicale ou secrète :"
+      "N'envoyez AUCUNE donn\u00e9e personnelle, m\u00e9dicale ou secr\u00e8te :"
     ],
     safety_body: [
       "Never paste SINs, health card numbers (OHIP), patient charts, payment card numbers, passwords, private keys, API tokens, or stolen data dumps. Automated checks in your browser and on the server block sensitive identifiers immediately.",
-      "Ne collez jamais de NAS, numéros de carte santé, dossiers médicaux, numéros de carte de paiement, mots de passe, clés privées ou jetons API."
+      "Ne collez jamais de NAS, num\u00e9ros de carte sant\u00e9, dossiers m\u00e9dicaux, num\u00e9ros de carte de paiement, mots de passe, cl\u00e9s priv\u00e9es ou jetons API."
     ],
-    form_heading: ["Submit a Sanitized Breach Tip", "Soumettre un signalement épuré"],
+    form_heading: ["Submit a Sanitized Breach Tip", "Soumettre un signalement \u00e9pur\u00e9"],
     pow_note: [
       "To deter automated spam without CAPTCHAs or tracking cookies, your browser solves a brief SHA-256 Proof-of-Work challenge right before sending.",
-      "Pour limiter les pourriels sans CAPTCHA ni témoin de suivi, votre navigateur résout un bref défi de preuve de travail SHA-256 juste avant l'envoi."
+      "Pour limiter les pourriels sans CAPTCHA ni t\u00e9moin de suivi, votre navigateur r\u00e9sout un bref d\u00e9fi de preuve de travail SHA-256 juste avant l'envoi."
     ],
-    lbl_entity: ["Entity / Organization Name *", "Nom de l'entité ou organisation *"],
+    lbl_entity: ["Entity / Organization Name *", "Nom de l'entit\u00e9 ou organisation *"],
     lbl_domain: ["Primary Domain (optional)", "Domaine principal (facultatif)"],
     ph_domain: ["example.ca", "exemple.ca"],
     lbl_sector: ["Sector *", "Secteur *"],
     opt_sector_fs: ["Financial Services & Banking", "Services financiers et bancaires"],
-    opt_sector_hc: ["Healthcare & Life Sciences", "Santé et sciences de la vie"],
-    opt_sector_rh: ["Retail, Hospitality & POS", "Commerce de détail, hôtellerie et PDV"],
+    opt_sector_hc: ["Healthcare & Life Sciences", "Sant\u00e9 et sciences de la vie"],
+    opt_sector_rh: ["Retail, Hospitality & POS", "Commerce de d\u00e9tail, h\u00f4tellerie et PDV"],
     opt_sector_ps: ["Public Sector & GovTech", "Secteur public et GovTech"],
-    opt_sector_ls: ["Logistics, Aviation & Supply Chain", "Logistique, aviation et chaîne d'approvisionnement"],
+    opt_sector_ls: ["Logistics, Aviation & Supply Chain", "Logistique, aviation et cha\u00eene d'approvisionnement"],
     opt_sector_pr: ["Legal, Accounting & Professional Services", "Services juridiques, comptables et professionnels"],
-    opt_sector_tm: ["Telecom, MSP & IT Infrastructure", "Télécoms, FSI/MSP et infrastructure TI"],
-    opt_sector_er: ["Education & Research", "Éducation et recherche"],
-    opt_sector_eu: ["Energy, Resources & Utilities", "Énergie, ressources et services publics"],
-    opt_sector_sc: ["SaaS, Cloud & Digital Commerce", "SaaS, infonuagique et commerce numérique"],
+    opt_sector_tm: ["Telecom, MSP & IT Infrastructure", "T\u00e9l\u00e9coms, FSI/MSP et infrastructure TI"],
+    opt_sector_er: ["Education & Research", "\u00c9ducation et recherche"],
+    opt_sector_eu: ["Energy, Resources & Utilities", "\u00c9nergie, ressources et services publics"],
+    opt_sector_sc: ["SaaS, Cloud & Digital Commerce", "SaaS, infonuagique et commerce num\u00e9rique"],
     opt_sector_other: ["Other / Unknown", "Autre / inconnu"],
     lbl_pt: ["Primary Jurisdiction *", "Juridiction principale *"],
-    opt_pt_ca: ["Federal / Pan-Canadian (CA)", "Fédéral / pancanadien (CA)"],
+    opt_pt_ca: ["Federal / Pan-Canadian (CA)", "F\u00e9d\u00e9ral / pancanadien (CA)"],
     opt_pt_bc: ["British Columbia (BC)", "Colombie-Britannique (BC)"],
     opt_pt_ab: ["Alberta (AB)", "Alberta (AB)"],
     opt_pt_sk: ["Saskatchewan (SK)", "Saskatchewan (SK)"],
     opt_pt_mb: ["Manitoba (MB)", "Manitoba (MB)"],
     opt_pt_on: ["Ontario (ON)", "Ontario (ON)"],
-    opt_pt_qc: ["Québec (QC)", "Québec (QC)"],
+    opt_pt_qc: ["Qu\u00e9bec (QC)", "Qu\u00e9bec (QC)"],
     opt_pt_nb: ["New Brunswick (NB)", "Nouveau-Brunswick (NB)"],
-    opt_pt_ns: ["Nova Scotia (NS)", "Nouvelle-Écosse (NS)"],
-    opt_pt_pe: ["Prince Edward Island (PE)", "Île-du-Prince-Édouard (PE)"],
+    opt_pt_ns: ["Nova Scotia (NS)", "Nouvelle-\u00c9cosse (NS)"],
+    opt_pt_pe: ["Prince Edward Island (PE)", "\u00cele-du-Prince-\u00c9douard (PE)"],
     opt_pt_nl: ["Newfoundland and Labrador (NL)", "Terre-Neuve-et-Labrador (NL)"],
     opt_pt_yt: ["Yukon (YT)", "Yukon (YT)"],
     opt_pt_nt: ["Northwest Territories (NT)", "Territoires du Nord-Ouest (NT)"],
     opt_pt_nu: ["Nunavut (NU)", "Nunavut (NU)"],
-    lbl_category: ["Report Category *", "Catégorie de signalement *"],
-    opt_cat_suspected: ["Suspected Exposure / Unverified", "Exposition suspectée / non vérifiée"],
-    opt_cat_confirmed: ["Confirmed Breach (Official Notice)", "Fuite confirmée (avis officiel)"],
-    opt_cat_ransomware: ["Ransomware / Extortion Claim", "Rançongiciel / revendication d'extorsion"],
-    opt_cat_regulator: ["Regulator / Privacy Notice", "Avis d'organisme de réglementation"],
-    opt_cat_vuln: ["Vulnerability Disclosure (Private Sensitive)", "Divulgation de vulnérabilité (privée sensible)"],
-    lbl_severity: ["Estimated Severity *", "Gravité estimée *"],
+    lbl_category: ["Report Category *", "Cat\u00e9gorie de signalement *"],
+    opt_cat_suspected: ["Suspected Exposure / Unverified", "Exposition suspect\u00e9e / non v\u00e9rifi\u00e9e"],
+    opt_cat_confirmed: ["Confirmed Breach (Official Notice)", "Fuite confirm\u00e9e (avis officiel)"],
+    opt_cat_ransomware: ["Ransomware / Extortion Claim", "Ran\u00e7ongiciel / revendication d'extorsion"],
+    opt_cat_regulator: ["Regulator / Privacy Notice", "Avis d'organisme de r\u00e9glementation"],
+    opt_cat_vuln: ["Vulnerability Disclosure (Private Sensitive)", "Divulgation de vuln\u00e9rabilit\u00e9 (priv\u00e9e sensible)"],
+    lbl_severity: ["Estimated Severity *", "Gravit\u00e9 estim\u00e9e *"],
     opt_sev_medium: ["Medium", "Moyenne"],
     opt_sev_low: ["Low", "Faible"],
-    opt_sev_high: ["High", "Élevée"],
+    opt_sev_high: ["High", "\u00c9lev\u00e9e"],
     opt_sev_critical: ["Critical", "Critique"],
-    lbl_date: ["Incident / Discovery Date (optional)", "Date de l'incident / découverte (facultatif)"],
-    lbl_role: ["Your Role *", "Votre rôle *"],
+    lbl_date: ["Incident / Discovery Date (optional)", "Date de l'incident / d\u00e9couverte (facultatif)"],
+    lbl_role: ["Your Role *", "Votre r\u00f4le *"],
     opt_role_observer: ["Public Observer", "Observateur public"],
-    opt_role_affected: ["Affected Individual", "Personne touchée"],
-    opt_role_researcher: ["Security Researcher", "Chercheur en sécurité"],
-    opt_role_org: ["Organization Representative", "Représentant de l'organisation"],
-    opt_role_whistleblower: ["Employee / Whistleblower (Private Sensitive)", "Employé / lanceur d'alerte (privé sensible)"],
+    opt_role_affected: ["Affected Individual", "Personne touch\u00e9e"],
+    opt_role_researcher: ["Security Researcher", "Chercheur en s\u00e9curit\u00e9"],
+    opt_role_org: ["Organization Representative", "Repr\u00e9sentant de l'organisation"],
+    opt_role_whistleblower: ["Employee / Whistleblower (Private Sensitive)", "Employ\u00e9 / lanceur d'alerte (priv\u00e9 sensible)"],
     opt_role_journalist: ["Journalist", "Journaliste"],
-    lbl_summary: ["Sanitized Summary * (20–2,000 characters)", "Résumé épuré * (20 à 2 000 caractères)"],
+    lbl_summary: ["Sanitized Summary * (20\u20132,000 characters)", "R\u00e9sum\u00e9 \u00e9pur\u00e9 * (20 \u00e0 2 000 caract\u00e8res)"],
     ph_summary: [
-      "Describe what happened, approximate scope, and how this was observed — without pasting any personal data, passwords, or private keys.",
-      "Décrivez l'incident, l'ampleur approximative et comment il a été observé — sans coller de données personnelles, mots de passe ou clés privées."
+      "Describe what happened, approximate scope, and how this was observed \u2014 without pasting any personal data, passwords, or private keys.",
+      "D\u00e9crivez l'incident, l'ampleur approximative et comment il a \u00e9t\u00e9 observ\u00e9 \u2014 sans coller de donn\u00e9es personnelles, mots de passe ou cl\u00e9s priv\u00e9es."
     ],
-    lbl_data_types: ["Reportedly Affected Data Categories (optional)", "Catégories de données touchées (facultatif)"],
-    dt_names: ["Names / Contacts", "Noms / coordonnées"],
+    lbl_data_types: ["Reportedly Affected Data Categories (optional)", "Cat\u00e9gories de donn\u00e9es touch\u00e9es (facultatif)"],
+    dt_names: ["Names / Contacts", "Noms / coordonn\u00e9es"],
     dt_emails: ["Email Addresses", "Adresses courriel"],
     dt_creds: ["Credentials / Hashes", "Identifiants / hachages"],
-    dt_financial: ["Financial / Payment", "Données financières / paiement"],
-    dt_gov: ["Government IDs", "Pièces d'identité gouvernementales"],
-    dt_health: ["Health Records (PHI)", "Dossiers médicaux (RPS)"],
-    dt_hr: ["Employee / HR", "Employés / RH"],
+    dt_financial: ["Financial / Payment", "Donn\u00e9es financi\u00e8res / paiement"],
+    dt_gov: ["Government IDs", "Pi\u00e8ces d'identit\u00e9 gouvernementales"],
+    dt_health: ["Health Records (PHI)", "Dossiers m\u00e9dicaux (RPS)"],
+    dt_hr: ["Employee / HR", "Employ\u00e9s / RH"],
     dt_customer: ["Customer Records", "Dossiers clients"],
     dt_code: ["Internal Docs / Code", "Documents internes / code"],
     dt_unknown: ["Unknown", "Inconnu"],
@@ -125,79 +139,116 @@
     ],
     ph_urls: ["https://example.ca/security-notice", "https://exemple.ca/avis-securite"],
     lbl_contact: [
-      "Optional Private Follow-Up Contact (email, Telegram, or Signal — never shown publicly)",
-      "Contact privé de suivi (facultatif : courriel, Telegram ou Signal — jamais publié)"
+      "Optional Private Follow-Up Contact (email, Telegram, or Signal \u2014 never shown publicly)",
+      "Contact priv\u00e9 de suivi (facultatif : courriel, Telegram ou Signal \u2014 jamais publi\u00e9)"
     ],
-    btn_submit: ["Screen & Submit Tip", "Vérifier et soumettre"],
-    btn_copy_fallback: ["Copy Sanitized Summary", "Copier le résumé épuré"],
+    btn_submit: ["Screen & Submit Tip", "V\u00e9rifier et soumettre"],
+    btn_copy_fallback: ["Copy Sanitized Summary", "Copier le r\u00e9sum\u00e9 \u00e9pur\u00e9"],
     btn_reset: ["Clear Form", "Effacer"],
-    lookup_heading: ["Check Tip Receipt Status", "Vérifier le statut d'un signalement"],
+    lookup_heading: ["Check Tip Receipt Status", "V\u00e9rifier le statut d'un signalement"],
     lookup_note: [
-      "Enter your receipt ID (e.g. tip_0123456789abcdef) to check its review status. No entity, summary text, or submission counts are ever returned publicly.",
-      "Entrez votre identifiant de reçu (ex. tip_0123456789abcdef) pour vérifier son état de révision. Aucun nom d'entité, résumé ou compteur n'est retourné publiquement."
+      "Enter your receipt ID (e.g. tip_0123456789abcdef\u2026) to check its review status. No entity, summary text, or submission counts are ever returned publicly.",
+      "Entrez votre identifiant de re\u00e7u (ex. tip_0123456789abcdef\u2026) pour v\u00e9rifier son \u00e9tat de r\u00e9vision. Aucun nom d'entit\u00e9, r\u00e9sum\u00e9 ou compteur n'est retourn\u00e9 publiquement."
     ],
     receipt_status_prefix: ["Status: ", "Statut : "],
-    receipt_updated_prefix: ["Updated: ", "Mis à jour : "],
-    lbl_receipt_id: ["Tip Receipt ID", "Identifiant de reçu"],
-    ph_receipt_id: ["tip_0123456789abcdef", "tip_0123456789abcdef"],
-    btn_lookup: ["Check Status", "Vérifier"],
-    direct_heading: ["Direct & Official Statutory Reporting Channels", "Canaux directs et déclarations légales officielles"],
-    direct_card_title: ["Direct Encrypted / Private Contact", "Contact privé / chiffré direct"],
+    receipt_updated_prefix: ["Updated: ", "Mis \u00e0 jour : "],
+    lbl_receipt_id: ["Tip Receipt ID", "Identifiant de re\u00e7u"],
+    ph_receipt_id: ["tip_0123456789abcdef...", "tip_0123456789abcdef..."],
+    btn_lookup: ["Check Status", "V\u00e9rifier"],
+    direct_heading: ["Direct & Official Statutory Reporting Channels", "Canaux directs et d\u00e9clarations l\u00e9gales officielles"],
+    direct_card_title: ["Direct Encrypted / Private Contact", "Contact priv\u00e9 / chiffr\u00e9 direct"],
     direct_card_prefix: [
       "Prefer not to use the web form? Send a sanitized summary directly via ",
-      "Vous préférez ne pas utiliser le formulaire Web ? Envoyez un résumé épuré directement à "
+      "Vous pr\u00e9f\u00e9rez ne pas utiliser le formulaire Web ? Envoyez un r\u00e9sum\u00e9 \u00e9pur\u00e9 directement \u00e0 "
     ],
     direct_card_mid: [" or ", " ou au "],
-    regulators_card_title: ["CCCS & Privacy Regulators", "CCC et commissaires à la vie privée"],
-    chars_suffix: [" / 2,000 characters", " / 2 000 caractères"],
-    err_entity: ["Entity name must be 2\u2013160 characters.", "Le nom de l'entité doit contenir de 2 à 160 caractères."],
+    regulators_card_title: ["CCCS & Privacy Regulators", "CCC et commissaires \u00e0 la vie priv\u00e9e"],
+    footer_privacy_label: ["Privacy guarantee:", "Garantie de confidentialit\u00e9 :"],
+    footer_privacy_body: [
+      "No tracking cookies, no raw client IP storage, and private triage quarantine only.",
+      "Aucun t\u00e9moin de suivi, aucune adresse IP brute stock\u00e9e et quarantaine de triage priv\u00e9e uniquement."
+    ],
+    footer_govdata: ["GovData (CA)", "GovData (CA)"],
+    footer_github: ["GitHub Repository", "D\u00e9p\u00f4t GitHub"],
+    footer_privacy_policy: ["Privacy Policy", "Politique de confidentialit\u00e9"],
+    footer_security_policy: ["Security Policy", "Politique de s\u00e9curit\u00e9"],
+    footer_license: ["Apache-2.0 License \u00a9 2026 Andrew Paolucci", "Licence Apache-2.0 \u00a9 2026 Andrew Paolucci"],
+    chars_suffix: [" / 2,000 characters", " / 2 000 caract\u00e8res"],
+    err_entity: ["Entity name must be 2\u2013160 characters.", "Le nom de l'entit\u00e9 doit contenir de 2 \u00e0 160 caract\u00e8res."],
     err_domain: [
       "Primary domain must be a valid public domain name (e.g. example.ca).",
-      "Le domaine principal doit être un nom de domaine public valide (ex. exemple.ca)."
+      "Le domaine principal doit \u00eatre un nom de domaine public valide (ex. exemple.ca)."
     ],
-    err_summary: ["Summary must be 20\u20132,000 characters.", "Le résumé doit contenir de 20 à 2 000 caractères."],
+    err_date: [
+      "Incident date must be a valid calendar date between 1990-01-01 and tomorrow.",
+      "La date de l'incident doit \u00eatre une date valide entre 1990-01-01 et demain."
+    ],
+    err_summary: ["Summary must be 20\u20132,000 characters.", "Le r\u00e9sum\u00e9 doit contenir de 20 \u00e0 2 000 caract\u00e8res."],
+    err_contact_len: [
+      "Follow-up contact must be at most 160 characters.",
+      "Le contact de suivi doit contenir au plus 160 caract\u00e8res."
+    ],
     err_url_limit: ["Provide at most 5 public HTTPS evidence URLs.", "Fournissez au plus 5 URL HTTPS publiques."],
     err_url_invalid: [
       "Invalid evidence URL (HTTPS port 443 public hosts only): ",
-      "URL invalide (HTTPS port 443 et hôtes publics uniquement) : "
+      "URL invalide (HTTPS port 443 et h\u00f4tes publics uniquement) : "
     ],
-    err_pii_key: ["Private key block detected", "Bloc de clé privée détecté"],
-    err_pii_token: ["API token or JWT secret detected", "Jeton API ou secret JWT détecté"],
-    err_pii_health: ["Health card / OHIP / RAMQ / PHN pattern detected", "Numéro de carte santé / OHIP / RAMQ / PHN détecté"],
-    err_pii_creds: ["Multiple email:password credential lines detected", "Plusieurs lignes courriel:mot de passe détectées"],
-    err_pii_sin: ["Possible Canadian SIN detected", "NAS canadien potentiel détecté"],
-    err_pii_card: ["Possible payment card number detected", "Numéro de carte de paiement potentiel détecté"],
-    status_sensitive_blocked: ["Sensitive data blocked: ", "Données sensibles bloquées : "],
+    err_pii_key: ["Private key block detected", "Bloc de cl\u00e9 priv\u00e9e d\u00e9tect\u00e9"],
+    err_pii_token: ["API token, Bearer credential, or DB URI secret detected", "Jeton API, secret Bearer ou URI BD d\u00e9tect\u00e9"],
+    err_pii_health: ["Health card / OHIP / RAMQ / PHN pattern detected", "Num\u00e9ro de carte sant\u00e9 / OHIP / RAMQ / PHN d\u00e9tect\u00e9"],
+    err_pii_creds: ["Multiple credential dump lines detected", "Plusieurs lignes d'identifiants d\u00e9tect\u00e9es"],
+    err_pii_sin: ["Possible Canadian SIN detected", "NAS canadien potentiel d\u00e9tect\u00e9"],
+    err_pii_card: ["Possible payment card number detected", "Num\u00e9ro de carte de paiement potentiel d\u00e9tect\u00e9"],
+    status_sensitive_blocked: ["Sensitive data blocked: ", "Donn\u00e9es sensibles bloqu\u00e9es : "],
     status_remove_sensitive: [
       ". Remove sensitive values before copying.",
       ". Retirez les valeurs sensibles avant de copier."
     ],
     status_copied_fallback: [
       "Sanitized summary copied. Send directly to security@titanhold.ca or +1 (437) 332-1211 (Telegram TitanHoldCA / Signal).",
-      "Résumé épuré copié. Envoyez-le à security@titanhold.ca ou au +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)."
+      "R\u00e9sum\u00e9 \u00e9pur\u00e9 copi\u00e9. Envoyez-le \u00e0 security@titanhold.ca ou au +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)."
     ],
     status_clipboard_fail: ["Clipboard unavailable. Select text manually.", "Presse-papiers indisponible. Copiez le texte manuellement."],
     status_clipboard_unsupported: ["Clipboard unavailable in this browser.", "Presse-papiers non pris en charge par ce navigateur."],
     status_fix_before_submit: ["Please fix before submitting:", "Veuillez corriger avant l'envoi :"],
-    status_blocked_prefix: ["BLOCKED: ", "BLOQUÉ : "],
+    status_blocked_prefix: ["BLOCKED: ", "BLOQU\u00c9 : "],
     status_requesting_pow: [
       "Requesting Proof-of-Work challenge from intake.eyeeh.ca\u2026",
-      "Demande du défi de preuve de travail à intake.eyeeh.ca\u2026"
+      "Demande du d\u00e9fi de preuve de travail \u00e0 intake.eyeeh.ca\u2026"
     ],
-    status_solving_pow_bits_pre: ["Solving anti-spam Proof-of-Work (", "Résolution de la preuve de travail anti-pourriel ("],
+    status_solving_pow_bits_pre: ["Solving anti-spam Proof-of-Work (", "R\u00e9solution de la preuve de travail anti-pourriel ("],
     status_solving_pow_bits_post: [" bits) locally in your browser\u2026", " bits) dans votre navigateur\u2026"],
-    status_solving_pow_hashes_post: [" hashes checked)\u2026", " hachages vérifiés)\u2026"],
-    status_pow_timeout: ["Proof-of-Work solver timed out.", "Délai dépassé pour le calcul de preuve de travail."],
+    status_solving_pow_hashes_post: [" hashes checked)\u2026", " hachages v\u00e9rifi\u00e9s)\u2026"],
+    status_pow_timeout: [
+      "Proof-of-Work solver timed out before finding a solution. Retry or use Copy Sanitized Summary.",
+      "D\u00e9lai d\u00e9pass\u00e9 pour le calcul de preuve de travail. R\u00e9essayez ou utilisez Copier le r\u00e9sum\u00e9 \u00e9pur\u00e9."
+    ],
+    status_pow_refreshing: [
+      "Challenge expired while solving; requesting a fresh challenge\u2026",
+      "Le d\u00e9fi a expir\u00e9 pendant le calcul ; demande d'un nouveau d\u00e9fi\u2026"
+    ],
     status_submitting: [
       "Submitting sanitized tip to private triage queue\u2026",
-      "Envoi du signalement épuré vers la file de triage privée\u2026"
+      "Envoi du signalement \u00e9pur\u00e9 vers la file de triage priv\u00e9e\u2026"
     ],
-    status_rejected_prefix: ["Submission rejected (", "Envoi refusé ("],
-    status_rejected_default: ["Check fields and try again.", "Vérifiez les champs et réessayez."],
-    status_received_title: ["Tip received! Receipt ID: ", "Signalement reçu ! Identifiant : "],
+    status_rejected_prefix: ["Submission rejected (", "Envoi refus\u00e9 ("],
+    status_rejected_default: ["Check fields and try again.", "V\u00e9rifiez les champs et r\u00e9essayez."],
+    status_forbidden_region: [
+      "Access restricted (HTTP 403). Automated intake is restricted to Canada; use Copy Sanitized Summary and email security@titanhold.ca.",
+      "Acc\u00e8s restreint (HTTP 403). Le signalement automatis\u00e9 est limit\u00e9 au Canada ; copiez le r\u00e9sum\u00e9 \u00e9pur\u00e9 et envoyez-le \u00e0 security@titanhold.ca."
+    ],
+    status_rate_limited: [
+      "Rate limit reached (HTTP 429). Wait briefly and try again, or send directly to security@titanhold.ca.",
+      "Limite de requ\u00eates atteinte (HTTP 429). Patientez un instant ou envoyez directement \u00e0 security@titanhold.ca."
+    ],
+    status_daily_cap: [
+      "Daily automated intake cap reached (HTTP 503). Send sanitized summaries directly to security@titanhold.ca.",
+      "Plafond quotidien atteint (HTTP 503). Envoyez votre r\u00e9sum\u00e9 \u00e9pur\u00e9 directement \u00e0 security@titanhold.ca."
+    ],
+    status_received_title: ["Tip received! Receipt ID: ", "Signalement re\u00e7u ! Identifiant : "],
     status_save_receipt: [
       "Save your receipt ID to check review status later.",
-      "Conservez votre identifiant pour vérifier l'avancement plus tard."
+      "Conservez votre identifiant pour v\u00e9rifier l'avancement plus tard."
     ],
     status_unreachable_title: [
       "Intake service unreachable right now. ",
@@ -205,20 +256,20 @@
     ],
     status_unreachable_body: [
       "Click \"Copy Sanitized Summary\" above and send directly to security@titanhold.ca or +1 (437) 332-1211 (Telegram TitanHoldCA / Signal).",
-      "Cliquez sur « Copier le résumé épuré » ci-dessus et envoyez-le à security@titanhold.ca ou au +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)."
+      "Cliquez sur \u00ab Copier le r\u00e9sum\u00e9 \u00e9pur\u00e9 \u00bb ci-dessus et envoyez-le \u00e0 security@titanhold.ca ou au +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)."
     ],
     status_bad_json_resp: [
       "Unexpected response from intake service (non-JSON gateway error).",
-      "Réponse inattendue du service (erreur passerelle non JSON)."
+      "R\u00e9ponse inattendue du service (erreur passerelle non JSON)."
     ],
     lookup_invalid_id: [
-      "Enter a valid receipt ID (tip_ followed by 16 hex characters).",
-      "Entrez un identifiant valide (tip_ suivi de 16 caractères hexadécimaux)."
+      "Enter a valid receipt ID (tip_ followed by 16 or 32 lowercase hex characters).",
+      "Entrez un identifiant valide (tip_ suivi de 16 ou 32 caract\u00e8res hexad\u00e9cimaux minuscules)."
     ],
-    lookup_not_found: ["Receipt ID not found.", "Identifiant de reçu introuvable."],
+    lookup_not_found: ["Receipt ID not found.", "Identifiant de re\u00e7u introuvable."],
     lookup_unreachable: [
       "Unable to reach intake.eyeeh.ca. Try again later.",
-      "Impossible de joindre intake.eyeeh.ca. Réessayez plus tard."
+      "Impossible de joindre intake.eyeeh.ca. R\u00e9essayez plus tard."
     ]
   };
 
@@ -231,18 +282,14 @@
 
   function isBlockedHost(hostname) {
     var h = String(hostname || "").toLowerCase();
-    if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".")) return true;
+    if (!h || h === "localhost" || h.endsWith(".")) return true;
+    for (var i = 0; i < BLOCKED_HOST_SUFFIXES.length; i += 1) {
+      if (h.endsWith(BLOCKED_HOST_SUFFIXES[i])) return true;
+    }
     if (h.indexOf(":") !== -1 || h.indexOf("[") !== -1) return true;
     if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h)) return true;
-    var parts = h.split(".");
-    if (parts.length === 4 && parts.every(function (p) { return /^\d+$/.test(p); })) {
-      var a = Number(parts[0]);
-      var b = Number(parts[1]);
-      if (a === 10 || a === 127 || a === 0) return true;
-      if (a === 169 && b === 254) return true;
-      if (a === 172 && b >= 16 && b <= 31) return true;
-      if (a === 192 && b === 168) return true;
-    }
+    if (/^\d+(?:\.\d+){1,3}$/.test(h)) return true;
+    if (!DOMAIN_RE.test(h)) return true;
     return false;
   }
 
@@ -307,34 +354,75 @@
     return sum > 0 && sum % 10 === 0;
   }
 
-  var CRA_BN_RE = /\b\d{9}\s?(?:RC|RP|RT|RM|RZ)\d{4}\b/gi;
-  var SIN_RE = /\b(\d{3})[-\s]?(\d{3})[-\s]?(\d{3})\b/g;
-  var OHIP_RE = /\b\d{4}[-\s]?\d{3}[-\s]?\d{3}[-\s]?[A-Z]{2}\b|\b(?:ohip|health\s*card)\s*(?:#|no\.?|number)?\s*[:=]?\s*\d{4}[-\s]?\d{3}[-\s]?\d{3}\b/i;
-  var RAMQ_RE = /\b(?:ramq|nam|assurance\s+maladie)\s*(?:#|no\.?|number|num[eé]ro)?\s*[:=]?\s*[A-Z]{4}[-\s]?\d{4}[-\s]?\d{4}\b|\b[A-Z]{4}\s\d{4}\s\d{4}\b/i;
+  function hasPaymentCardBinAndLength(digits) {
+    if (/^4\d{12}(?:\d{3})?(?:\d{3})?$/.test(digits)) return true;
+    if (/^(?:5[1-5]\d{14}|2(?:22[1-9]|2[3-9]\d|[3-6]\d{2}|7[01]\d|720)\d{12})$/.test(digits)) return true;
+    if (/^3[47]\d{13}$/.test(digits)) return true;
+    if (/^(?:6011\d{12}|65\d{14}|64[4-9]\d{13})$/.test(digits)) return true;
+    if (/^3(?:0[0-5]|[68]\d)\d{11}$/.test(digits)) return true;
+    if (/^35(?:2[89]|[3-8]\d)\d{12}$/.test(digits)) return true;
+    if (/^62\d{14,17}$/.test(digits)) return true;
+    return false;
+  }
+
+  function normalizeForPrivacyScan(text) {
+    return String(text || "")
+      .normalize("NFKC")
+      .replace(/[\p{Pd}\u2212]/gu, "-")
+      .replace(/\p{Zs}/gu, " ")
+      .replace(/[\p{Cf}\u034F\uFE00-\uFE0F]+/gu, "");
+  }
+
+  var CRA_BN_RE = /\b\d{9}\s?(?:RC|RP|RT|RM|RZ|RR|RD|RE|RN|RG|SL|LT|ZA)\d{4}\b/gi;
+  var IPV4_LITERAL_RE = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
+  var URL_NUMERIC_PATH_SLUG_RE = /(https?:\/\/[^\s?#]*?)\/\d{9}(?=\/|$|[?#])/gi;
+  var SIN_RE = /\b(\d{3})[\s.\-\/]?(\d{3})[\s.\-\/]?(\d{3})\b/g;
+  var OHIP_LABELED_RE = /\b(?:ohip|health\s*card)\s*(?:#|no\.?|number)?\s*[:=]?\s*\d{4}[-\s]?\d{3}[-\s]?\d{3}(?:[-\s]?[A-Z]{2})?\b/i;
+  var OHIP_UNLABELED_RE = /\b\d{4}[-\s]\d{3}[-\s]\d{3}[-\s]?[A-Z]{2}\b|\b\d{10}-[A-Z]{2}\b/;
+  var RAMQ_LABELED_RE = /\b(?:ramq|nam|assurance\s+maladie)\s*(?:#|no\.?|number|num[e\u00e9]ro)?\s*[:=]?\s*[A-Z]{4}[-\s]?\d{4}[-\s]?\d{4}\b/i;
+  var RAMQ_UNLABELED_RE = /\b[A-Z]{4}[-\s]\d{2}(?:0[1-9]|1[0-2]|5[1-9]|6[0-2])[-\s](?:0[1-9]|[12]\d|3[01])\d{2}\b/;
   var PHN_RE = /\b(?:phn|care\s*card|personal\s+health\s+(?:number|id))\s*(?:#|no\.?|number)?\s*[:=]?\s*\d{3,4}[-\s]?\d{3}[-\s]?\d{3,4}\b/i;
-  var CARD_RE = /\b(?:\d[-\s]?){13,19}\b/g;
-  var PEM_RE = /-----BEGIN\s+(?:[A-Z0-9\s]+)?PRIVATE\s+KEY-----/i;
-  var TOKEN_RE = /\b(?:AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{20,}|eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}|cf_[A-Za-z0-9_-]{30,}|sk_(?:live|test)_[A-Za-z0-9]{20,})\b/;
-  var CRED_LINE_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\s*:\s*[^\s]{6,}$/gm;
+  var CARD_RE = /\b\d(?:[\s.\-\/]?\d){12,18}\b/g;
+  var PEM_RE = /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----/i;
+  var TOKEN_RE = /\b(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{20,}|eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}|cf(?:at|ut)?_[A-Za-z0-9_-]{30,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{35}|sk-proj-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{30,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{30,})\b/;
+  var BEARER_HEADER_RE = /\bAuthorization\s*:\s*Bearer\s+[A-Za-z0-9._~+/=-]{20,}\b/i;
+  var DB_URI_CRED_RE = /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|amqps|mssql):\/\/[^/\s:@]{1,64}:[^/\s@]{4,128}@[^\s/]{2,}/i;
+  var CRED_COLON_LINE_RE = /^[ \t]*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}[ \t]*[:\t|][ \t]*[^\s]{6,}(?:[ \t]+\([^)\r\n]{1,32}\))?[ \t]*$/gm;
+  var CRED_CSV_LINE_RE = /^[ \t]*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}[,;][^\s,;]{6,}(?:[,;][^\r\n]{0,64})?[ \t]*$/gm;
 
   function detectClientPiiOrSecrets(draft) {
     var d = draft && typeof draft === "object" ? draft : {};
-    var corpus = [
-      d.entity_name || "",
-      d.summary || "",
-      d.reporter_contact || ""
-    ].concat(Array.isArray(d.evidence_urls) ? d.evidence_urls : []).join("\n");
+    var corpus = normalizeForPrivacyScan(
+      [
+        d.entity_name || "",
+        d.entity_domain || "",
+        d.summary || "",
+        d.reporter_contact || ""
+      ].concat(Array.isArray(d.evidence_urls) ? d.evidence_urls : []).join("\n")
+    );
 
     var reasons = [];
     if (PEM_RE.test(corpus)) reasons.push(tr("err_pii_key"));
-    if (TOKEN_RE.test(corpus)) reasons.push(tr("err_pii_token"));
-    if (OHIP_RE.test(corpus) || RAMQ_RE.test(corpus) || PHN_RE.test(corpus)) {
+    if (TOKEN_RE.test(corpus) || BEARER_HEADER_RE.test(corpus) || DB_URI_CRED_RE.test(corpus)) {
+      reasons.push(tr("err_pii_token"));
+    }
+    if (
+      OHIP_LABELED_RE.test(corpus) ||
+      OHIP_UNLABELED_RE.test(corpus) ||
+      RAMQ_LABELED_RE.test(corpus) ||
+      RAMQ_UNLABELED_RE.test(corpus) ||
+      PHN_RE.test(corpus)
+    ) {
       reasons.push(tr("err_pii_health"));
     }
-    var creds = corpus.match(CRED_LINE_RE);
-    if (creds && creds.length >= 2) reasons.push(tr("err_pii_creds"));
+    var colonCreds = corpus.match(CRED_COLON_LINE_RE) || [];
+    var csvCreds = corpus.match(CRED_CSV_LINE_RE) || [];
+    if (colonCreds.length + csvCreds.length >= 2) reasons.push(tr("err_pii_creds"));
 
-    var sinCorpus = corpus.replace(CRA_BN_RE, " ");
+    var sinCorpus = corpus
+      .replace(CRA_BN_RE, " ")
+      .replace(IPV4_LITERAL_RE, " ")
+      .replace(URL_NUMERIC_PATH_SLUG_RE, "$1/");
     SIN_RE.lastIndex = 0;
     var m;
     while ((m = SIN_RE.exec(sinCorpus)) !== null) {
@@ -347,8 +435,13 @@
 
     CARD_RE.lastIndex = 0;
     while ((m = CARD_RE.exec(corpus)) !== null) {
-      var digits = m[0].replace(/[-\s]/g, "");
-      if (digits.length >= 13 && digits.length <= 19 && passesLuhn(digits)) {
+      var digits = m[0].replace(/[\s.\-\/]/g, "");
+      if (
+        digits.length >= 13 &&
+        digits.length <= 19 &&
+        hasPaymentCardBinAndLength(digits) &&
+        passesLuhn(digits)
+      ) {
         reasons.push(tr("err_pii_card"));
         break;
       }
@@ -356,7 +449,20 @@
     return reasons;
   }
 
-  function validateDraft(draft) {
+  function isValidIncidentDate(raw, nowMs) {
+    if (raw === null || raw === undefined || raw === "") return true;
+    var trimmed = String(raw).trim();
+    if (!trimmed) return true;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+    var parsedMs = Date.parse(trimmed + "T00:00:00Z");
+    if (!Number.isFinite(parsedMs) || new Date(parsedMs).toISOString().slice(0, 10) !== trimmed) {
+      return false;
+    }
+    var maxDate = new Date((nowMs || Date.now()) + 86400000).toISOString().slice(0, 10);
+    return trimmed >= MIN_INCIDENT_DATE && trimmed <= maxDate;
+  }
+
+  function validateDraft(draft, nowMs) {
     var errors = [];
     var d = draft && typeof draft === "object" ? draft : {};
     var entity = String(d.entity_name || "").trim();
@@ -364,9 +470,14 @@
     if (entityLenErr) errors.push(tr("err_entity"));
 
     var domain = String(d.entity_domain || "").trim().toLowerCase();
-    var domainErr = Boolean(domain && (!/^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain) || isBlockedHost(domain)));
+    var domainErr = Boolean(domain && (!DOMAIN_RE.test(domain) || isBlockedHost(domain)));
     if (domainErr) {
       errors.push(tr("err_domain"));
+    }
+
+    var dateErr = !isValidIncidentDate(d.incident_date, nowMs);
+    if (dateErr) {
+      errors.push(tr("err_date"));
     }
 
     var summary = String(d.summary || "").trim();
@@ -385,13 +496,18 @@
     });
 
     var contact = String(d.reporter_contact || "").trim();
+    var contactLenErr = contact.length > 160;
+    if (contactLenErr) errors.push(tr("err_contact_len"));
+
     var entityPii = detectClientPiiOrSecrets({ entity_name: entity });
+    var domainPii = detectClientPiiOrSecrets({ entity_domain: domain });
     var summaryPii = detectClientPiiOrSecrets({ summary: summary });
     var urlsPii = detectClientPiiOrSecrets({ evidence_urls: urls });
     var contactPii = detectClientPiiOrSecrets({ reporter_contact: contact });
 
     var piiReasons = detectClientPiiOrSecrets({
       entity_name: entity,
+      entity_domain: domain,
       summary: summary,
       reporter_contact: contact,
       evidence_urls: urls
@@ -402,10 +518,11 @@
       piiReasons: piiReasons,
       fieldErrors: {
         entity: entityLenErr || entityPii.length > 0,
-        domain: domainErr,
+        domain: domainErr || domainPii.length > 0,
+        date: dateErr,
         summary: summaryLenErr || summaryPii.length > 0,
         urls: urlsCountErr || badUrlsErr || urlsPii.length > 0,
-        contact: contactPii.length > 0
+        contact: contactLenErr || contactPii.length > 0
       }
     };
   }
@@ -433,15 +550,19 @@
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
   ];
+  // Pre-allocated scratch buffers eliminate ~500k per-hash Uint8Array allocations during PoW solving.
   var SHA256_W = new Int32Array(64);
+  var SHA256_PAD_SCRATCH = new Uint8Array(512);
+  var SHA256_OUT_SCRATCH = new Uint8Array(32);
 
-  function sha256DigestBytes(bytes) {
+  function sha256DigestBytesInto(bytes, out) {
     var len = bytes.length;
     var bitLen = len * 8;
     var paddedLen = Math.ceil((len + 9) / 64) * 64;
-    var padded = new Uint8Array(paddedLen);
+    var padded = paddedLen <= SHA256_PAD_SCRATCH.length ? SHA256_PAD_SCRATCH : new Uint8Array(paddedLen);
     padded.set(bytes, 0);
     padded[len] = 0x80;
+    padded.fill(0, len + 1, paddedLen - 8);
     var hi = Math.floor(bitLen / 0x100000000);
     var lo = bitLen >>> 0;
     padded[paddedLen - 8] = (hi >>> 24) & 0xff;
@@ -484,42 +605,56 @@
       h4 = (h4 + e) | 0; h5 = (h5 + f) | 0; h6 = (h6 + g) | 0; h7 = (h7 + h) | 0;
     }
 
-    var out = new Uint8Array(32);
-    var words = [h0, h1, h2, h3, h4, h5, h6, h7];
-    for (var k = 0; k < 8; k += 1) {
-      out[k * 4] = (words[k] >>> 24) & 0xff;
-      out[k * 4 + 1] = (words[k] >>> 16) & 0xff;
-      out[k * 4 + 2] = (words[k] >>> 8) & 0xff;
-      out[k * 4 + 3] = words[k] & 0xff;
-    }
+    out[0] = (h0 >>> 24) & 0xff; out[1] = (h0 >>> 16) & 0xff; out[2] = (h0 >>> 8) & 0xff; out[3] = h0 & 0xff;
+    out[4] = (h1 >>> 24) & 0xff; out[5] = (h1 >>> 16) & 0xff; out[6] = (h1 >>> 8) & 0xff; out[7] = h1 & 0xff;
+    out[8] = (h2 >>> 24) & 0xff; out[9] = (h2 >>> 16) & 0xff; out[10] = (h2 >>> 8) & 0xff; out[11] = h2 & 0xff;
+    out[12] = (h3 >>> 24) & 0xff; out[13] = (h3 >>> 16) & 0xff; out[14] = (h3 >>> 8) & 0xff; out[15] = h3 & 0xff;
+    out[16] = (h4 >>> 24) & 0xff; out[17] = (h4 >>> 16) & 0xff; out[18] = (h4 >>> 8) & 0xff; out[19] = h4 & 0xff;
+    out[20] = (h5 >>> 24) & 0xff; out[21] = (h5 >>> 16) & 0xff; out[22] = (h5 >>> 8) & 0xff; out[23] = h5 & 0xff;
+    out[24] = (h6 >>> 24) & 0xff; out[25] = (h6 >>> 16) & 0xff; out[26] = (h6 >>> 8) & 0xff; out[27] = h6 & 0xff;
+    out[28] = (h7 >>> 24) & 0xff; out[29] = (h7 >>> 16) & 0xff; out[30] = (h7 >>> 8) & 0xff; out[31] = h7 & 0xff;
     return out;
   }
 
-  function solvePowChallenge(challengeToken, difficultyBits, onProgress) {
+  function computePowMaxIterations(targetBits) {
+    var clamped = Math.max(8, Math.min(28, Math.floor(Number(targetBits) || 18)));
+    return Math.max(5000000, Math.min(2000000000, 10 * Math.pow(2, clamped)));
+  }
+
+  function solvePowChallenge(challengeToken, difficultyBits, onProgress, expiresAtSec) {
     var enc = new TextEncoder();
-    var target = Math.max(8, Math.min(24, Number(difficultyBits) || 18));
+    var target = Math.max(8, Math.min(28, Math.floor(Number(difficultyBits) || 18)));
+    var maxIterations = computePowMaxIterations(target);
     var prefixBytes = enc.encode(challengeToken + ":");
     var nonce = 0;
-    var buf = new Uint8Array(prefixBytes.length + 12);
+    var buf = new Uint8Array(prefixBytes.length + 16);
     buf.set(prefixBytes, 0);
 
     return new Promise(function (resolve, reject) {
       function step() {
-        var batchEnd = Math.min(5000000, nonce + 4096);
+        if (typeof expiresAtSec === "number" && Number.isFinite(expiresAtSec) && Date.now() / 1000 >= expiresAtSec - 10) {
+          var expErr = new Error("pow_expired");
+          expErr.code = "pow_expired";
+          reject(expErr);
+          return;
+        }
+        var batchEnd = Math.min(maxIterations, nonce + 4096);
         while (nonce < batchEnd) {
           var s = String(nonce);
           for (var i = 0; i < s.length; i += 1) {
             buf[prefixBytes.length + i] = s.charCodeAt(i);
           }
           var view = buf.subarray(0, prefixBytes.length + s.length);
-          if (countLeadingZeroBits(sha256DigestBytes(view)) >= target) {
+          if (countLeadingZeroBits(sha256DigestBytesInto(view, SHA256_OUT_SCRATCH)) >= target) {
             resolve(s);
             return;
           }
           nonce += 1;
         }
-        if (nonce >= 5000000) {
-          reject(new Error(tr("status_pow_timeout")));
+        if (nonce >= maxIterations) {
+          var timeoutErr = new Error(tr("status_pow_timeout"));
+          timeoutErr.code = "pow_timeout";
+          reject(timeoutErr);
           return;
         }
         if (typeof onProgress === "function") onProgress(nonce);
@@ -552,12 +687,14 @@
 
   globalThis.__EYEEH_BREACH_REPORT_PURE__ = {
     INTAKE_ORIGIN: INTAKE_ORIGIN,
+    TIP_ID_RE: TIP_ID_RE,
     safeHttpsUrl: safeHttpsUrl,
     isBlockedHost: isBlockedHost,
     el: el,
     detectClientPiiOrSecrets: detectClientPiiOrSecrets,
     validateDraft: validateDraft,
     countLeadingZeroBits: countLeadingZeroBits,
+    computePowMaxIterations: computePowMaxIterations,
     solvePowChallenge: solvePowChallenge,
     buildFallbackReportText: buildFallbackReportText
   };
@@ -598,7 +735,7 @@
     var valid = choice === "fr" ? "fr" : "en";
     currentLang = valid;
     var idx = valid === "fr" ? 1 : 0;
-    document.documentElement.setAttribute("lang", valid);
+    document.documentElement.setAttribute("lang", valid === "fr" ? "fr-CA" : "en");
     document.title = tr("doc_title");
     document.querySelectorAll("[data-i18n]").forEach(function (node) {
       var k = node.getAttribute("data-i18n");
@@ -637,7 +774,7 @@
     else inp.setAttribute("aria-describedby", statusId);
   }
 
-  function showStatus(box, tone, nodes) {
+  function showStatus(box, tone, nodes, shouldFocus) {
     while (box.firstChild) box.removeChild(box.firstChild);
     box.setAttribute("data-tone", tone || "info");
     box.hidden = false;
@@ -645,6 +782,9 @@
       if (typeof n === "string") box.appendChild(document.createTextNode(n));
       else if (n) box.appendChild(n);
     });
+    if (shouldFocus && typeof box.focus === "function") {
+      box.focus();
+    }
   }
 
   function readDraft() {
@@ -673,6 +813,41 @@
       reporter_role: document.getElementById("br-role").value,
       reporter_contact: contactVal || null
     };
+  }
+
+  function renderHttpStatusError(box, status, body) {
+    if (status === 403 && (!body || !body.error)) {
+      showStatus(box, "error", tr("status_forbidden_region"), true);
+      return;
+    }
+    if (status === 429) {
+      showStatus(box, "error", tr("status_rate_limited"), true);
+      return;
+    }
+    if (status === 503 && (!body || body.error === "intake_daily_cap_reached")) {
+      showStatus(box, "error", (body && body.message) ? body.message : tr("status_daily_cap"), true);
+      return;
+    }
+    if (!body) {
+      showStatus(box, "error", [
+        el("strong", null, tr("status_rejected_prefix") + "HTTP " + status + "): "),
+        tr("status_bad_json_resp")
+      ], true);
+      return;
+    }
+    var nodes = [
+      el("strong", null, tr("status_rejected_prefix") + (body.error || ("HTTP " + status)) + "): "),
+      body.message || tr("status_rejected_default")
+    ];
+    if (Array.isArray(body.errors) && body.errors.length > 0) {
+      nodes = [
+        el("strong", null, tr("status_rejected_prefix") + (body.error || ("HTTP " + status)) + "):"),
+        el("ul", null, body.errors.map(function (msg) { return el("li", null, String(msg)); }))
+      ];
+    } else if (Array.isArray(body.reasons) && body.reasons.length > 0) {
+      nodes.push(el("p", null, body.reasons.join(", ")));
+    }
+    showStatus(box, "error", nodes, true);
   }
 
   function boot() {
@@ -704,7 +879,7 @@
     var statusBox = document.getElementById("br-status");
     var submitBtn = document.getElementById("br-submit-btn");
     var exportBtn = document.getElementById("br-export-btn");
-    var fieldIds = ["br-entity", "br-domain", "br-summary", "br-urls", "br-contact"];
+    var fieldIds = ["br-entity", "br-domain", "br-date", "br-summary", "br-urls", "br-contact"];
 
     if (form) {
       fieldIds.forEach(function (fieldId) {
@@ -728,6 +903,7 @@
       var pairs = [
         ["br-entity", Boolean(fe.entity)],
         ["br-domain", Boolean(fe.domain)],
+        ["br-date", Boolean(fe.date)],
         ["br-summary", Boolean(fe.summary)],
         ["br-urls", Boolean(fe.urls)],
         ["br-contact", Boolean(fe.contact)]
@@ -749,20 +925,77 @@
           showStatus(statusBox, "error", [
             el("strong", null, tr("status_sensitive_blocked")),
             check.piiReasons.join("; ") + tr("status_remove_sensitive")
-          ]);
+          ], true);
           return;
         }
         var text = buildFallbackReportText(draft);
         if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
           navigator.clipboard.writeText(text).then(function () {
-            showStatus(statusBox, "ok", tr("status_copied_fallback"));
+            showStatus(statusBox, "ok", tr("status_copied_fallback"), true);
           }).catch(function () {
-            showStatus(statusBox, "error", tr("status_clipboard_fail"));
+            showStatus(statusBox, "error", tr("status_clipboard_fail"), true);
           });
         } else {
-          showStatus(statusBox, "error", tr("status_clipboard_unsupported"));
+          showStatus(statusBox, "error", tr("status_clipboard_unsupported"), true);
         }
       });
+    }
+
+    async function fetchAndSolvePow() {
+      var lastProgressMs = 0;
+      for (var attempt = 0; attempt < 2; attempt += 1) {
+        showStatus(statusBox, "info", attempt === 0 ? tr("status_requesting_pow") : tr("status_pow_refreshing"), false);
+        var chRes = await fetch(INTAKE_ORIGIN + "/v1/challenge", {
+          credentials: "omit",
+          signal: createTimeoutSignal(FETCH_TIMEOUT_MS)
+        });
+        var ch = await readJsonResponse(chRes);
+        if (!chRes.ok) {
+          var httpErr = new Error("Challenge HTTP " + chRes.status);
+          httpErr.httpStatus = chRes.status;
+          httpErr.httpBody = ch;
+          throw httpErr;
+        }
+        if (!ch || typeof ch.challenge_token !== "string") {
+          throw new Error("Malformed challenge payload");
+        }
+
+        lastProgressMs = Date.now();
+        showStatus(
+          statusBox,
+          "info",
+          tr("status_solving_pow_bits_pre") + ch.difficulty_bits + tr("status_solving_pow_bits_post"),
+          false
+        );
+        try {
+          var nonce = await solvePowChallenge(
+            ch.challenge_token,
+            ch.difficulty_bits,
+            function (tries) {
+              var now = Date.now();
+              if (now - lastProgressMs >= PROGRESS_ANNOUNCE_INTERVAL_MS) {
+                lastProgressMs = now;
+                showStatus(
+                  statusBox,
+                  "info",
+                  tr("status_solving_pow_bits_pre") +
+                    tries.toLocaleString(currentLang === "fr" ? "fr-CA" : "en-CA") +
+                    tr("status_solving_pow_hashes_post"),
+                  false
+                );
+              }
+            },
+            ch.expires_at
+          );
+          return { challenge_token: ch.challenge_token, nonce: nonce };
+        } catch (solveErr) {
+          if (solveErr && solveErr.code === "pow_expired" && attempt === 0) {
+            continue;
+          }
+          throw solveErr;
+        }
+      }
+      throw new Error("Unable to solve Proof-of-Work challenge");
     }
 
     if (form) {
@@ -777,32 +1010,16 @@
           showStatus(statusBox, "error", [
             el("strong", null, tr("status_fix_before_submit")),
             el("ul", null, items.map(function (msg) { return el("li", null, msg); }))
-          ]);
-          if (statusBox && typeof statusBox.focus === "function") statusBox.focus();
+          ], true);
           return;
         }
 
         if (submitBtn) submitBtn.disabled = true;
         try {
-          showStatus(statusBox, "info", tr("status_requesting_pow"));
-          var chRes = await fetch(INTAKE_ORIGIN + "/v1/challenge", {
-            credentials: "omit",
-            signal: createTimeoutSignal(FETCH_TIMEOUT_MS)
-          });
-          var ch = await readJsonResponse(chRes);
-          if (!chRes.ok || !ch || typeof ch.challenge_token !== "string") {
-            throw new Error("Intake challenge endpoint returned HTTP " + chRes.status);
-          }
+          var powSolution = await fetchAndSolvePow();
 
-          showStatus(statusBox, "info", tr("status_solving_pow_bits_pre") + ch.difficulty_bits + tr("status_solving_pow_bits_post"));
-          var nonce = await solvePowChallenge(ch.challenge_token, ch.difficulty_bits, function (tries) {
-            showStatus(statusBox, "info", tr("status_solving_pow_bits_pre") + tries.toLocaleString(currentLang === "fr" ? "fr-CA" : "en-CA") + tr("status_solving_pow_hashes_post"));
-          });
-
-          showStatus(statusBox, "info", tr("status_submitting"));
-          var payload = Object.assign({}, draft, {
-            pow: { challenge_token: ch.challenge_token, nonce: nonce }
-          });
+          showStatus(statusBox, "info", tr("status_submitting"), false);
+          var payload = Object.assign({}, draft, { pow: powSolution });
           var postRes = await fetch(INTAKE_ORIGIN + "/v1/tips", {
             method: "POST",
             credentials: "omit",
@@ -812,38 +1029,30 @@
           });
           var body = await readJsonResponse(postRes);
           if (!postRes.ok) {
-            if (!body) {
-              showStatus(statusBox, "error", [
-                el("strong", null, tr("status_rejected_prefix") + "HTTP " + postRes.status + "): "),
-                tr("status_bad_json_resp")
-              ]);
-              return;
-            }
-            showStatus(statusBox, "error", [
-              el("strong", null, tr("status_rejected_prefix") + (body.error || ("HTTP " + postRes.status)) + "): "),
-              body.message || tr("status_rejected_default")
-            ]);
+            renderHttpStatusError(statusBox, postRes.status, body);
             return;
           }
           if (!body || typeof body.id !== "string") {
             throw new Error("Non-JSON 200 response from /v1/tips");
           }
           document.getElementById("br-receipt-id").value = body.id || "";
-          var metaLine =
-            tr("receipt_status_prefix") +
-            body.status +
-            (body.channel ? " \u00b7 Queue: " + body.channel : "") +
-            (typeof body.corroborations === "number" ? " \u00b7 Corroborations: " + body.corroborations : "");
+          var metaLine = tr("receipt_status_prefix") + body.status;
           showStatus(statusBox, "ok", [
             el("p", null, [el("strong", null, tr("status_received_title")), el("code", null, body.id || "")]),
             el("p", null, metaLine),
             el("p", null, body.notice || tr("status_save_receipt"))
-          ]);
-        } catch (_err) {
-          showStatus(statusBox, "error", [
-            el("strong", null, tr("status_unreachable_title")),
-            tr("status_unreachable_body")
-          ]);
+          ], true);
+        } catch (err) {
+          if (err && typeof err.httpStatus === "number") {
+            renderHttpStatusError(statusBox, err.httpStatus, err.httpBody);
+          } else if (err && err.code === "pow_timeout") {
+            showStatus(statusBox, "error", tr("status_pow_timeout"), true);
+          } else {
+            showStatus(statusBox, "error", [
+              el("strong", null, tr("status_unreachable_title")),
+              tr("status_unreachable_body")
+            ], true);
+          }
         } finally {
           if (submitBtn) submitBtn.disabled = false;
         }
@@ -863,10 +1072,9 @@
         ev.preventDefault();
         if (lookupInFlight) return;
         var id = ((receiptInput && receiptInput.value) || "").trim();
-        if (!/^tip_[0-9a-f]{16}$/.test(id)) {
+        if (!TIP_ID_RE.test(id)) {
           if (receiptInput) markFieldInvalid(receiptInput, "br-lookup-status");
-          showStatus(lookupBox, "error", tr("lookup_invalid_id"));
-          if (lookupBox && typeof lookupBox.focus === "function") lookupBox.focus();
+          showStatus(lookupBox, "error", tr("lookup_invalid_id"), true);
           return;
         }
         if (receiptInput) clearFieldValidation(receiptInput);
@@ -879,25 +1087,36 @@
           });
           var data = await readJsonResponse(res);
           if (!res.ok) {
-            showStatus(lookupBox, "error", (data && data.message) ? data.message : (!data ? tr("status_bad_json_resp") : tr("lookup_not_found")));
+            if (res.status === 403 && (!data || !data.error)) {
+              showStatus(lookupBox, "error", tr("status_forbidden_region"), true);
+              return;
+            }
+            if (res.status === 429) {
+              showStatus(lookupBox, "error", tr("status_rate_limited"), true);
+              return;
+            }
+            showStatus(
+              lookupBox,
+              "error",
+              (data && data.message) ? data.message : (!data ? tr("status_bad_json_resp") : tr("lookup_not_found")),
+              true
+            );
             return;
           }
           if (!data || typeof data.id !== "string") {
-            showStatus(lookupBox, "error", tr("status_bad_json_resp"));
+            showStatus(lookupBox, "error", tr("status_bad_json_resp"), true);
             return;
           }
           showStatus(lookupBox, "ok", [
             el("strong", null, data.id + ": "),
             tr("receipt_status_prefix") +
               data.status +
-              (data.channel ? " \u00b7 Channel=" + data.channel : "") +
-              (typeof data.corroborations === "number" ? " \u00b7 Corroborations=" + data.corroborations : "") +
               " \u00b7 " +
               tr("receipt_updated_prefix") +
               data.updated_at
-          ]);
+          ], true);
         } catch (_e) {
-          showStatus(lookupBox, "error", tr("lookup_unreachable"));
+          showStatus(lookupBox, "error", tr("lookup_unreachable"), true);
         } finally {
           lookupInFlight = false;
           if (lookupBtn) lookupBtn.disabled = false;

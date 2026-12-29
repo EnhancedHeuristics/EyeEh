@@ -98,6 +98,10 @@ describe("EyeEh /atlas/ frontend", () => {
     assert.equal(api.safeHttpsUrl("javascript:alert(1)"), null);
     assert.equal(api.safeHttpsUrl("http://example.com/"), null);
     assert.equal(api.safeHttpsUrl("https://127.0.0.1/"), null);
+    assert.equal(api.safeHttpsUrl("https://1.2.3.4/"), null);
+    assert.equal(api.safeHttpsUrl("https://100.64.0.1/"), null);
+    assert.equal(api.safeHttpsUrl("https://intranet/"), null);
+    assert.equal(api.safeHttpsUrl("https://foo.internal/"), null);
     assert.equal(api.safeHttpsUrl("https://localhost/"), null);
     assert.equal(api.safeHttpsUrl("https://sub.localhost/"), null);
     assert.equal(api.safeHttpsUrl("blob:https://eyeeh.ca/1234"), null);
@@ -231,9 +235,11 @@ describe("EyeEh /atlas/ frontend", () => {
     assert.equal(block.trim().split("\n").length, 3);
     assert.equal(block.startsWith("ANIK F2\n1 28378U"), true);
 
-    const progHash = api.buildHash({ tab: "satellites", mode: "programs" });
+    const progHash = api.buildHash({ tab: "satellites", mode: "programs", prog: "sat-telesat", nosl: true });
     assert.equal(api.parseHash(progHash).mode, "programs");
     assert.equal(api.parseHash("#tab=satellites").mode, "spacecraft");
+    assert.equal(api.I18N.footer_privacy_label[0], "Privacy:");
+    assert.equal(api.I18N.footer_privacy[0].startsWith("Privacy:"), false);
   });
 
   it("handles CSV/JSON/TLE blob downloads safely, attaches AbortSignal.timeout(15000), and focuses dialog close + adds sr-only new-tab spans", () => {
@@ -248,6 +254,7 @@ describe("EyeEh /atlas/ frontend", () => {
       href?: string;
       clicked: boolean;
       focused: boolean;
+      open: boolean;
       modalShown: boolean;
       firstChild: StubNode | null;
       setAttribute: (k: string, v: string) => void;
@@ -259,6 +266,7 @@ describe("EyeEh /atlas/ frontend", () => {
       click: () => void;
       focus: () => void;
       showModal: () => void;
+      close: () => void;
     };
 
     const makeNode = (tag: string): StubNode => {
@@ -269,6 +277,7 @@ describe("EyeEh /atlas/ frontend", () => {
         textContent: "",
         clicked: false,
         focused: false,
+        open: false,
         modalShown: false,
         get firstChild() {
           return this.children.length > 0 ? this.children[0] : null;
@@ -299,7 +308,14 @@ describe("EyeEh /atlas/ frontend", () => {
           this.focused = true;
         },
         showModal() {
+          if (this.open) {
+            throw new DOMException("The element already has an 'open' attribute", "InvalidStateError");
+          }
+          this.open = true;
           this.modalShown = true;
+        },
+        close() {
+          this.open = false;
         },
       };
       return node;
@@ -464,7 +480,13 @@ describe("EyeEh /atlas/ frontend", () => {
     const blankMatches = code.match(/target:\s*"_blank"/g) || [];
     assert.equal(blankMatches.length, 1, "All target='_blank' anchors in atlas.js must use extLink()");
 
-    // 5. atlas.css includes :focus-visible styling for dialog buttons/links
+    // 5. atlas.css includes :focus-visible styling for dialog buttons/links + 44px coarse targets
     assert.match(css, /\.atlas-dialog \.btn/);
+    assert.match(css, /\.atlas-row-btn/);
+    // 6. Wave 2 contracts: hashchange listener, KPI hydration, shortcuts toggle, nav pager
+    assert.equal(code.includes('window.addEventListener("hashchange"'), true);
+    assert.equal(code.includes("SHORTCUTS_STORAGE_KEY"), true);
+    assert.equal(code.includes('el("nav", { class: "atlas-pager"'), true);
+    assert.equal(code.includes("updateKpiCounters"), true);
   });
 });

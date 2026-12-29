@@ -686,9 +686,9 @@ export async function pollPlatformProbe(
     const firstFailIdx = nonRlFailIdx >= 0 ? nonRlFailIdx : outcomes.findIndex((o) => !o.ok);
     const firstFailOut = outcomes[firstFailIdx];
 
-    // 1) In-tick retry for fresh or suspect network/5xx failures.
+    // 1) In-tick retry for fresh, suspect, or previously held network/5xx failures.
     if (
-      (prevPhase === "ok" || prevPhase === "suspect") &&
+      (prevPhase === "ok" || prevPhase === "suspect" || prevPhase === "held") &&
       RETRYABLE_FAILURE_CLASSES.has(firstFailOut.failureClass) &&
       budget.take()
     ) {
@@ -800,9 +800,13 @@ export async function pollPlatformProbe(
         for (const o of outcomes) {
           fallbackSummary[o.label] = `IODA verified (${ioda.ratioPct ?? 100}% BGP baseline; RIPEstat ${failKind})`;
         }
+        const iodaOutageContext = Boolean(
+          options.activeAdvisoryImpaired || prevPhase === "outage" || prevPhase === "recovering",
+        );
         const latUpdate = updateLatencyModel(prevLatState, {
           latencyMs: ioda.latencyMs ?? firstFail.latencyMs,
           probeOk: true,
+          isOutage: iodaOutageContext,
           coloChanged,
           hardThresholdMs: config.degraded_latency_ms,
         });
@@ -874,9 +878,13 @@ export async function pollPlatformProbe(
         const confirmColoChanged = Boolean(
           effectiveConfirmColo && prevColo && effectiveConfirmColo !== prevColo,
         );
+        const confirmOutageContext = Boolean(
+          options.activeAdvisoryImpaired || prevPhase === "outage" || prevPhase === "recovering",
+        );
         const latUpdate = updateLatencyModel(prevLatState, {
           latencyMs: confirmOut.latencyMs ?? firstFail.latencyMs,
           probeOk: true,
+          isOutage: confirmOutageContext,
           coloChanged: confirmColoChanged,
           hardThresholdMs: config.degraded_latency_ms,
         });
@@ -910,7 +918,7 @@ export async function pollPlatformProbe(
           latency_model: latUpdate.nextState,
           latency_anomalous: latUpdate.sustainedAnomaly,
           relearned_latency: latUpdate.relearned,
-          flap: true,
+          flap: false,
         };
       }
     }
@@ -1045,10 +1053,16 @@ export async function pollPlatformProbe(
   // All configured targets healthy.
   if (failedOutcomes.length === 0) {
     const threshold = Math.max(100, config.degraded_latency_ms || 2500);
+    const latOutageContext = Boolean(
+      options.activeAdvisoryImpaired ||
+      prevPhase === "outage" ||
+      prevPhase === "recovering" ||
+      (maxLatencyMs !== null && maxLatencyMs > threshold),
+    );
     const latUpdate = updateLatencyModel(prevLatState, {
       latencyMs: maxLatencyMs,
       probeOk: true,
-      isOutage: false,
+      isOutage: latOutageContext,
       coloChanged,
       hardThresholdMs: threshold,
     });
@@ -1527,4 +1541,67 @@ export async function pollPlatformProbe(
     dns_check: onDemandDns,
     latency_model: latFrozen.nextState,
   };
+}
+
+/**
+ * Stamps the shard's inferred modal Cloudflare edge colo onto non-Cloudflare
+ * service poll results (which had no per-response `cf-ray` header) and
+ * recomputes their EWMA latency update with `coloChanged: true` whenever the
+ * inferred tick colo shifted from `prevState.lat_last_colo`.
+ */
+export function reconcileTickLatencyModels(
+  pollResults: PollResult[],
+  prevStates: ReadonlyMap<string, ServiceStateRow>,
+  servicesBySlug: ReadonlyMap<string, ServiceConfig>,
+  activeAdvisorySlugs: ReadonlySet<string>,
+  tickColo: string | null,
+): void {
+  if (!tickColo) {
+    return;
+  }
+  for (const r of pollResults) {
+    if (r.colo) {
+      continue;
+    }
+    r.colo = tickColo;
+    if (
+      r.failed ||
+      r.status === "link_only" ||
+      r.status === "unknown" ||
+      r.probe_phase === "held" ||
+      r.latency_ms === null
+    ) {
+      continue;
+    }
+    const prevState = prevStates.get(r.slug);
+    const prevColo = prevState?.lat_last_colo ?? null;
+    if (!prevColo || prevColo === tickColo) {
+      continue;
+    }
+    const svc = servicesBySlug.get(r.slug);
+    const threshold = Math.max(100, svc?.probe_config?.degraded_latency_ms || 2500);
+    const prevPhase =
+      prevState?.probe_phase ??
+      (prevState?.status === "major_outage" || prevState?.status === "partial_outage"
+        ? "outage"
+        : prevState?.status === "degraded" && (prevState?.consecutive_failures ?? 0) > 0
+          ? "suspect"
+          : "ok");
+    const latOutageContext = Boolean(
+      activeAdvisorySlugs.has(r.slug) ||
+      prevPhase === "outage" ||
+      prevPhase === "recovering" ||
+      r.latency_ms > threshold,
+    );
+    const latUpdate = updateLatencyModel(readPrevLatencyState(prevState), {
+      latencyMs: r.latency_ms,
+      probeOk: true,
+      isOutage: latOutageContext,
+      coloChanged: true,
+      hardThresholdMs: threshold,
+    });
+    r.latency_model = latUpdate.nextState;
+    r.latency_anomalous = latUpdate.sustainedAnomaly;
+    r.relearned_latency = latUpdate.relearned;
+  }
 }

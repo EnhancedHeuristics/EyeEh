@@ -140,3 +140,10 @@ export interface PublicTipReceipt {
   created_at: string;
   updated_at: string;
 }
+
+export interface AdminDeleteOutcome {
+  deleted: boolean;
+  scope?: "tip" | "corroboration";
+  id?: string;
+  parent_tip_id?: string;
+}

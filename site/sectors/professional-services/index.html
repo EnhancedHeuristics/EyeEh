@@ -22,7 +22,7 @@
   <link rel="alternate" type="application/rss+xml" title="EyeEh Service Status RSS 2.0" href="https://data.eyeeh.ca/rss.xml">
   <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Network &amp; BGP Health RSS 2.0" href="https://data.eyeeh.ca/network.xml">
   <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Breaches &amp; Advisories RSS 2.0" href="https://data.eyeeh.ca/breaches.xml">
-  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=14">
+  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=15">
   <link rel="stylesheet" href="/assets/css/editions.css?v=3">
   <script src="/assets/js/sector.js?v=2" defer></script>
 </head>
@@ -154,17 +154,17 @@
         </div>
       </div>
 
-      <aside id="sector-callout" class="ed-callout" aria-labelledby="callout-heading"></aside>
+      <aside id="sector-callout" class="ed-callout" aria-label="Why outages matter in this sector" data-i18n-aria="callout_impact_heading"></aside>
 
       <section class="sector-kb-cta" aria-labelledby="sector-kb-cta-heading">
         <div class="sector-kb-cta-copy">
-          <h2 id="sector-kb-cta-heading">Legal, Accounting &amp; Advisory IT Knowledgebase</h2>
-          <p>Law Society tech competence &amp; AI verification, trust-account BEC safeguards, Québec Law 25 / PIPEDA / PIPA duties, CPA Canada data governance, vendor sign-off, templates, and Canadian firm cyber support programs.</p>
+          <h2 id="sector-kb-cta-heading" data-label-en="Legal, Accounting &amp; Advisory IT Knowledgebase" data-label-fr="Base de connaissances TI juridiques, comptables et conseil">Legal, Accounting &amp; Advisory IT Knowledgebase</h2>
+          <p id="sector-kb-cta-summary" data-label-en="Law Society tech competence &amp; AI verification, trust-account BEC safeguards, Québec Law 25 / PIPEDA / PIPA duties, CPA Canada data governance, vendor sign-off, templates, and Canadian firm cyber support programs." data-label-fr="Compétence technologique des barreaux et IA, protection des fiducies, Loi 25 / LPRPDE / PIPA, gouvernance CPA Canada, attestation fournisseurs, modèles et programmes cyber.">Law Society tech competence &amp; AI verification, trust-account BEC safeguards, Québec Law 25 / PIPEDA / PIPA duties, CPA Canada data governance, vendor sign-off, templates, and Canadian firm cyber support programs.</p>
         </div>
         <div class="kb-cta-row">
-          <a class="btn btn-small btn-primary" href="/knowledge/legal-accounting/">Open Legal &amp; Accounting Playbook →</a>
-          <a class="btn btn-small btn-secondary" href="/knowledge/registries/#sector=professional-services">Approved &amp; Registered Operators</a>
-          <a class="btn btn-small btn-secondary" href="/knowledge/funding/#sector=professional-services">Federal &amp; Provincial Funding</a>
+          <a id="sector-kb-cta-primary" class="btn btn-small btn-primary" href="/knowledge/legal-accounting/" data-label-en="Open Legal &amp; Accounting Playbook →" data-label-fr="Ouvrir le guide Juridique et comptable →">Open Legal &amp; Accounting Playbook →</a>
+          <a id="sector-kb-cta-registries" class="btn btn-small btn-secondary" href="/knowledge/registries/#sector=professional-services" data-i18n="kb_cta_registries">Approved &amp; Registered Operators</a>
+          <a id="sector-kb-cta-funding" class="btn btn-small btn-secondary" href="/knowledge/funding/#sector=professional-services" data-i18n="kb_cta_funding">Federal &amp; Provincial Funding</a>
         </div>
       </section>
 
@@ -198,7 +198,7 @@
           <ul id="region-matrix" class="region-matrix" role="list"></ul>
         </div>
         <div id="region-table-wrap" class="region-table-wrap" tabindex="0" role="region" aria-labelledby="region-heading" hidden></div>
-        <section id="region-detail" class="region-detail" aria-labelledby="region-detail-title" aria-live="polite" tabindex="-1" hidden></section>
+        <section id="region-detail" class="region-detail" aria-label="Province and territory details" data-i18n-aria="region_detail_aria" aria-live="polite" tabindex="-1" hidden></section>
       </section>
 
       <div class="two-col">
@@ -314,6 +314,8 @@
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>

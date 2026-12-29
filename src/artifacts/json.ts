@@ -9,9 +9,10 @@ import { IODA_ATTRIBUTION } from "../adapters/network-health.ts";
 import type { AtlasCaSummary, CaCountryStats, CaIxpEntry } from "../adapters/network-health.ts";
 import { RADAR_ATTRIBUTION } from "../adapters/radar-ca.ts";
 import type { RadarCaSummary } from "../adapters/radar-ca.ts";
+import { parseVendorDnsSnapshot } from "../adapters/vendor-doh.ts";
 import { buildAccuracySnapshot } from "../accuracy/correlation.ts";
 import type { AdvisorySignalItem } from "../accuracy/confidence.ts";
-import type { EnrichedServiceStateRow } from "../accuracy/correlation.ts";
+import type { AccuracySnapshot, EnrichedServiceStateRow } from "../accuracy/correlation.ts";
 import type { ConfidenceLevel, VantageHoldSummary } from "../accuracy/types.ts";
 import { STATUS_RANK } from "../catalog.ts";
 import { toHourBucketMs } from "../d1-ledger.ts";
@@ -82,6 +83,7 @@ export interface BreachesJsonInput {
   breaches: readonly BreachRow[];
   generatedAtMs?: number;
   feedSyncStates?: readonly FeedSyncStateRow[];
+  deduplicated?: readonly DeduplicatedBreach[];
 }
 
 export interface HourlyBar {
@@ -110,6 +112,7 @@ export interface StatusJsonInput {
   networkIsps?: readonly NetworkIspStateRow[];
   networkDns?: readonly NetworkDnsStateRow[];
   vantage?: VantageHoldSummary | null;
+  accuracySnap?: AccuracySnapshot;
 }
 
 export interface History24hJsonInput {
@@ -169,12 +172,14 @@ function computeUptimePct(
   checksTotal: number,
   checksOperational: number,
   checksMaintenance: number,
+  checksUnknown = 0,
 ): number | null {
-  if (checksTotal <= 0) {
+  const measured = Math.max(0, checksTotal - Math.max(0, checksUnknown));
+  if (measured <= 0) {
     return null;
   }
-  const healthy = Math.min(checksTotal, Math.max(0, checksOperational + checksMaintenance));
-  return Math.round((healthy / checksTotal) * 10_000) / 100;
+  const healthy = Math.min(measured, Math.max(0, checksOperational + checksMaintenance));
+  return Math.round((healthy / measured) * 10_000) / 100;
 }
 
 export function isPlausibleEpochMs(epochMs: number): boolean {
@@ -289,6 +294,7 @@ function buildBars24h(
   let sumTotal = 0;
   let sumOp = 0;
   let sumMaint = 0;
+  let sumUnknown = 0;
 
   for (let i = HOURS_24 - 1; i >= 0; i -= 1) {
     const bucketMs = endBucketMs - i * HOUR_MS;
@@ -331,6 +337,7 @@ function buildBars24h(
     sumTotal += row.checks_total;
     sumOp += row.checks_operational;
     sumMaint += row.checks_maintenance;
+    sumUnknown += row.checks_unknown;
     const avgLatencyMs =
       typeof row.avg_latency_ms === "number" && Number.isFinite(row.avg_latency_ms)
         ? Math.round(row.avg_latency_ms)
@@ -352,6 +359,7 @@ function buildBars24h(
         row.checks_total,
         row.checks_operational,
         row.checks_maintenance,
+        row.checks_unknown,
       ),
       avg_latency_ms: avgLatencyMs,
       max_latency_ms:
@@ -364,7 +372,7 @@ function buildBars24h(
 
   return {
     bars,
-    uptime24hPct: isLinkOnly ? null : computeUptimePct(sumTotal, sumOp, sumMaint),
+    uptime24hPct: isLinkOnly ? null : computeUptimePct(sumTotal, sumOp, sumMaint, sumUnknown),
   };
 }
 
@@ -383,6 +391,86 @@ function toEnrichedStateRow(row: ServiceStateRow): EnrichedServiceStateRow {
   };
 }
 
+/**
+ * Computes the publish-time AccuracySnapshot once from canonical D1 inputs so
+ * callers (runPollTick) can persist incident corroboration and transition
+ * confidence scores before passing the same snapshot into buildStatusJson().
+ */
+export function computeStatusAccuracySnapshot(input: {
+  catalog: ServicesCatalog;
+  states: ReadonlyMap<string, ServiceStateRow>;
+  incidents: readonly IncidentRow[];
+  generatedAtMs: number;
+  feedSyncStates?: readonly FeedSyncStateRow[];
+  vendorDnsBySlug?: ReadonlyMap<string, VendorDnsHealthEntry>;
+  networkIsps?: readonly NetworkIspStateRow[];
+  networkDns?: readonly NetworkDnsStateRow[];
+  vantage?: VantageHoldSummary | null;
+}): AccuracySnapshot {
+  const serviceMap = new Map<string, ServiceConfig>(
+    input.catalog.services.map((svc) => [svc.slug, svc]),
+  );
+  const safeGeneratedMs = isPlausibleEpochMs(input.generatedAtMs)
+    ? Math.trunc(input.generatedAtMs)
+    : STABLE_EMPTY_MS;
+  const activeAdvisoriesBySlug = new Map<string, AdvisorySignalItem[]>();
+
+  for (const inc of input.incidents) {
+    if (inc.resolved_at_ms !== null || inc.source !== "vendor_advisory") {
+      continue;
+    }
+    const svc = serviceMap.get(inc.slug);
+    const regions = parseJsonStringArray(inc.regions_json);
+    const caImpacted = svc ? deriveCaImpacted(svc.region_filters, regions) : true;
+    let advList = activeAdvisoriesBySlug.get(inc.slug);
+    if (!advList) {
+      advList = [];
+      activeAdvisoriesBySlug.set(inc.slug, advList);
+    }
+    advList.push({
+      impact: inc.impact,
+      ca_impacted: caImpacted,
+      updated_at_ms: inc.updated_at_ms,
+    });
+  }
+
+  const enrichedStates = new Map<string, EnrichedServiceStateRow>();
+  for (const [slug, row] of input.states.entries()) {
+    enrichedStates.set(slug, toEnrichedStateRow(row));
+  }
+
+  const feedSyncByKey = new Map<string, FeedSyncStateRow>(
+    (input.feedSyncStates ?? []).map((s) => [s.feed_key, s]),
+  );
+
+  return buildAccuracySnapshot({
+    nowMs: safeGeneratedMs,
+    services: input.catalog.services.map((svc) => ({
+      slug: svc.slug,
+      display_name: svc.display_name,
+      adapter: svc.adapter,
+      has_advisory_feed: svc.advisory_config !== null,
+      asns: svc.network.asns,
+      region_filters: svc.region_filters,
+      ca_cloud_regions: svc.ca_cloud_regions,
+    })),
+    states: enrichedStates,
+    activeAdvisoriesBySlug,
+    feedSyncByKey,
+    vendorDnsBySlug: input.vendorDnsBySlug,
+    networkIsps: (input.networkIsps ?? []).map((isp) => ({
+      asn: isp.asn,
+      name: isp.name,
+      tier: isp.tier,
+      status: isp.status,
+      updated_at_ms: isp.updated_at_ms,
+    })),
+    networkDns: input.networkDns ?? [],
+    asnProvinces: ASN_PROVINCES_MAP,
+    vantage: input.vantage ?? null,
+  });
+}
+
 /** Builds self-contained primary snapshot (/v1/status.json). */
 export function buildStatusJson(input: StatusJsonInput): Record<string, unknown> {
   const {
@@ -396,6 +484,7 @@ export function buildStatusJson(input: StatusJsonInput): Record<string, unknown>
     networkIsps,
     networkDns,
     vantage,
+    accuracySnap: precomputedAccuracy,
   } = input;
   const serviceMap = new Map<string, ServiceConfig>(
     catalog.services.map((svc) => [svc.slug, svc]),
@@ -407,7 +496,6 @@ export function buildStatusJson(input: StatusJsonInput): Record<string, unknown>
   const endBucketMs = toHourBucketMs(safeGeneratedMs);
 
   const activeBySlug = new Map<string, PublicIncident[]>();
-  const activeAdvisoriesBySlug = new Map<string, AdvisorySignalItem[]>();
   let totalActiveIncidents = 0;
   let activeVendorAdvisories = 0;
   let caImpactedIncidents = 0;
@@ -427,16 +515,6 @@ export function buildStatusJson(input: StatusJsonInput): Record<string, unknown>
     totalActiveIncidents += 1;
     if (pub.source === "vendor_advisory") {
       activeVendorAdvisories += 1;
-      let advList = activeAdvisoriesBySlug.get(inc.slug);
-      if (!advList) {
-        advList = [];
-        activeAdvisoriesBySlug.set(inc.slug, advList);
-      }
-      advList.push({
-        impact: pub.impact,
-        ca_impacted: pub.ca_impacted,
-        updated_at_ms: inc.updated_at_ms,
-      });
     }
     if (pub.ca_impacted) {
       caImpactedIncidents += 1;
@@ -444,41 +522,19 @@ export function buildStatusJson(input: StatusJsonInput): Record<string, unknown>
     }
   }
 
-  const enrichedStates = new Map<string, EnrichedServiceStateRow>();
-  for (const [slug, row] of states.entries()) {
-    enrichedStates.set(slug, toEnrichedStateRow(row));
-  }
-
-  const feedSyncByKey = new Map<string, FeedSyncStateRow>(
-    (feedSyncStates ?? []).map((s) => [s.feed_key, s]),
-  );
-
-  const accuracySnap = buildAccuracySnapshot({
-    nowMs: safeGeneratedMs,
-    services: catalog.services.map((svc) => ({
-      slug: svc.slug,
-      display_name: svc.display_name,
-      adapter: svc.adapter,
-      has_advisory_feed: svc.advisory_config !== null,
-      asns: svc.network.asns,
-      region_filters: svc.region_filters,
-      ca_cloud_regions: svc.ca_cloud_regions,
-    })),
-    states: enrichedStates,
-    activeAdvisoriesBySlug,
-    feedSyncByKey,
-    vendorDnsBySlug,
-    networkIsps: (networkIsps ?? []).map((isp) => ({
-      asn: isp.asn,
-      name: isp.name,
-      tier: isp.tier,
-      status: isp.status,
-      updated_at_ms: isp.updated_at_ms,
-    })),
-    networkDns: networkDns ?? [],
-    asnProvinces: ASN_PROVINCES_MAP,
-    vantage: vantage ?? null,
-  });
+  const accuracySnap =
+    precomputedAccuracy ??
+    computeStatusAccuracySnapshot({
+      catalog,
+      states,
+      incidents,
+      generatedAtMs: safeGeneratedMs,
+      feedSyncStates,
+      vendorDnsBySlug,
+      networkIsps,
+      networkDns,
+      vantage,
+    });
 
   const summary = {
     total: catalog.services.length,
@@ -642,10 +698,12 @@ export function buildHistory90dJson(input: History90dJsonInput): Record<string, 
     let sumTotal = 0;
     let sumOp = 0;
     let sumMaint = 0;
+    let sumUnknown = 0;
     const days = rows.map((row) => {
       sumTotal += row.checks_total;
       sumOp += row.checks_operational;
       sumMaint += row.checks_maintenance;
+      sumUnknown += row.checks_unknown;
       return {
         utc_day: row.utc_day,
         status: row.worst_status,
@@ -659,6 +717,7 @@ export function buildHistory90dJson(input: History90dJsonInput): Record<string, 
           row.checks_total,
           row.checks_operational,
           row.checks_maintenance,
+          row.checks_unknown,
         ),
         avg_latency_ms:
           typeof row.avg_latency_ms === "number" && Number.isFinite(row.avg_latency_ms)
@@ -675,7 +734,7 @@ export function buildHistory90dJson(input: History90dJsonInput): Record<string, 
       uptime_90d_pct:
         svc.adapter === "official_link_only"
           ? null
-          : computeUptimePct(sumTotal, sumOp, sumMaint),
+          : computeUptimePct(sumTotal, sumOp, sumMaint, sumUnknown),
       days,
     };
   }
@@ -950,7 +1009,7 @@ const BREACH_SOURCE_KEYS: ReadonlySet<string> = new Set<string>(
  * Includes mandatory CC BY 4.0 attribution for Have I Been Pwned.
  */
 export function buildBreachesJson(input: BreachesJsonInput): Record<string, unknown> {
-  const { breaches, generatedAtMs, feedSyncStates } = input;
+  const { breaches, generatedAtMs, feedSyncStates, deduplicated } = input;
   const maxReportedMs = breaches.reduce(
     (max, b) =>
       isPlausibleEpochMs(b.reported_at_ms) && b.reported_at_ms > max
@@ -973,7 +1032,7 @@ export function buildBreachesJson(input: BreachesJsonInput): Record<string, unkn
         ? toIsoStrict(maxUpdatedMs)
         : STABLE_EMPTY_ISO;
 
-  const mergedList = deduplicateBreaches(breaches);
+  const mergedList = deduplicated ?? deduplicateBreaches(breaches);
 
   let canadianTotal = 0;
   let confirmedBreaches = 0;
@@ -1237,44 +1296,21 @@ export function buildNetworkCaJson(input: NetworkCaJsonInput): Record<string, un
   }));
   const atlasSummary = parseMetaJson<AtlasCaSummary>(metaByKey, "atlas_ca_summary");
   const rawVendorDns = metaByKey.get("vendor_dns_health");
-  const vendorDnsEntries: Array<{
-    slug: string;
-    host: string;
-    resolver: "cf_1111" | "google_8888";
-    status: string;
-    dns_status: number | null;
-    dnssec_ad: boolean | null;
-    answer_count: number | null;
-    ttl_min: number | null;
-    latency_ms: number | null;
-    checked_at: string | null;
-  }> = [];
-  if (rawVendorDns?.payload_json) {
-    try {
-      const parsed = JSON.parse(rawVendorDns.payload_json) as { entries?: Record<string, Record<string, unknown>> };
-      if (parsed && typeof parsed.entries === "object" && parsed.entries !== null) {
-        for (const [slug, val] of Object.entries(parsed.entries)) {
-          if (!val || typeof val.host !== "string") continue;
-          const checkedMs = typeof val.checked_at_ms === "number" ? val.checked_at_ms : 0;
-          vendorDnsEntries.push({
-            slug,
-            host: val.host,
-            resolver: val.resolver === "google_8888" ? "google_8888" : "cf_1111",
-            status: typeof val.status === "string" ? val.status : "unknown",
-            dns_status: typeof val.dns_status === "number" ? val.dns_status : null,
-            dnssec_ad: typeof val.dnssec_ad === "boolean" ? val.dnssec_ad : null,
-            answer_count: typeof val.answer_count === "number" ? val.answer_count : null,
-            ttl_min: typeof val.ttl_min === "number" ? val.ttl_min : null,
-            latency_ms: typeof val.latency_ms === "number" ? val.latency_ms : null,
-            checked_at: checkedMs > 0 ? toIsoOrNull(checkedMs) : null,
-          });
-        }
-      }
-    } catch {
-      // Ignore malformed vendor_dns_health meta row.
-    }
-  }
-  vendorDnsEntries.sort((a, b) => a.slug.localeCompare(b.slug));
+  const vendorDnsSnap = parseVendorDnsSnapshot(rawVendorDns?.payload_json);
+  const vendorDnsEntries = Object.values(vendorDnsSnap.entries)
+    .map((val) => ({
+      slug: val.slug,
+      host: val.host,
+      resolver: val.resolver,
+      status: val.status,
+      dns_status: val.dns_status,
+      dnssec_ad: val.dnssec_ad,
+      answer_count: val.answer_count,
+      ttl_min: val.ttl_min,
+      latency_ms: val.latency_ms,
+      checked_at: val.checked_at_ms > 0 ? toIsoOrNull(val.checked_at_ms) : null,
+    }))
+    .sort((a, b) => a.slug.localeCompare(b.slug));
   const radarSummary = parseMetaJson<RadarCaSummary>(metaByKey, "radar_ca_summary") ?? {
     status: "token_required",
     license: "CC BY-NC 4.0",

@@ -4,6 +4,7 @@
   var NETWORK_DATA_URL = "https://data.eyeeh.ca/v1/network-ca.json";
   var THEME_STORAGE_KEY = "eyeeh-theme";
   var LANG_STORAGE_KEY = "eyeeh-lang";
+  var SHORTCUTS_STORAGE_KEY = "eyeeh.shortcuts.disabled";
   var BASE_POLL_MS = 300 * 1000;
   var POLL_JITTER_MS = 30 * 1000;
   var ERROR_BACKOFF_MS = [60000, 120000, 240000, 300000];
@@ -358,7 +359,7 @@
     theme_dark: ["Dark", "Sombre"],
     page_heading: ["Canadian Network & BGP Health", "Santé réseau et BGP du Canada"],
     banner_loading: ["Loading Canadian ISP BGP, DNS/DNSSEC & probe telemetry", "Chargement de la télémétrie BGP, DNS/DNSSEC et des sondes"],
-    banner_detail: ["Open telemetry aggregated from RIPEstat, RIPE Atlas, Georgia Tech IODA, PeeringDB Canadian IXPs, and DoH DNSSEC probes (1.1.1.1, 8.8.8.8, CIRA Canadian Shield). Hurricane Electric (bgp.he.net) and Cloudflare Radar portals are linked directly.", "Télémétrie ouverte agrégée depuis RIPEstat, RIPE Atlas, IODA (Georgia Tech), PeeringDB et sondes DoH DNSSEC (1.1.1.1, 8.8.8.8, Bouclier canadien CIRA). Liens directs vers bgp.he.net et Cloudflare Radar."],
+    banner_detail: ["Open telemetry aggregated from RIPEstat, RIPE Atlas, Georgia Tech IODA, PeeringDB Canadian IXPs, and DoH DNSSEC probes (1.1.1.1, 8.8.8.8, Quad9 9.9.9.9, CIRA Canadian Shield). Hurricane Electric (bgp.he.net) and Cloudflare Radar portals are linked directly.", "Télémétrie ouverte agrégée depuis RIPEstat, RIPE Atlas, IODA (Georgia Tech), PeeringDB et sondes DoH DNSSEC (1.1.1.1, 8.8.8.8, Quad9 9.9.9.9, Bouclier canadien CIRA). Liens directs vers bgp.he.net et Cloudflare Radar."],
     stale_default: ["Canadian network snapshot is unavailable or older than 2 hours.", "L'instantané réseau canadien est indisponible ou date de plus de 2 heures."],
     kpi_heading: ["Canadian Network Summary", "Résumé réseau canadien"],
     kpi_asns: ["CA Announced ASNs", "ASN canadiens annoncés"],
@@ -405,9 +406,49 @@
     footer_privacy_body: ["This dashboard uses cookieless Cloudflare Web Analytics. No tracking cookies or personal data are collected.", "Ce tableau de bord utilise Cloudflare Web Analytics sans témoins. Aucun témoin de suivi ni donnée personnelle n'est recueilli."]
   };
 
+  function isShortcutsDisabled() {
+    return readStorage(SHORTCUTS_STORAGE_KEY) === "1";
+  }
+
+  function updateShortcutsToggleBtn() {
+    var btn = getEl("shortcuts-toggle-btn");
+    if (!btn) return;
+    var off = isShortcutsDisabled();
+    btn.setAttribute("aria-pressed", off ? "false" : "true");
+    btn.textContent = off
+      ? t("Keyboard shortcuts: Off", "Raccourcis clavier : désactivés")
+      : t("Keyboard shortcuts: On", "Raccourcis clavier : activés");
+  }
+
+  function mountShortcutsToggle() {
+    if (getEl("shortcuts-toggle-btn")) {
+      updateShortcutsToggleBtn();
+      return;
+    }
+    var host = document.querySelector(".footer-meta") || document.querySelector(".footer-disclosures");
+    if (!host) return;
+    var btn = el("button", {
+      type: "button",
+      id: "shortcuts-toggle-btn",
+      class: "btn btn-small btn-secondary",
+      "aria-pressed": isShortcutsDisabled() ? "false" : "true"
+    }, "");
+    btn.addEventListener("click", function () {
+      var nextDisabled = !isShortcutsDisabled();
+      writeStorage(SHORTCUTS_STORAGE_KEY, nextDisabled ? "1" : "0");
+      updateShortcutsToggleBtn();
+      announce(nextDisabled
+        ? t("Single-key keyboard shortcuts disabled.", "Raccourcis clavier à touche unique désactivés.")
+        : t("Single-key keyboard shortcuts enabled.", "Raccourcis clavier à touche unique activés."));
+    });
+    host.appendChild(el("p", { class: "footer-note" }, btn));
+    updateShortcutsToggleBtn();
+  }
+
   function applyTranslations() {
     document.documentElement.lang = isFr() ? "fr-CA" : "en";
     document.title = t("EyeEh — Canadian Network & BGP Health", "EyeEh — Santé réseau et BGP du Canada");
+    updateShortcutsToggleBtn();
     for (var i = 0; i < refs.langBtns.length; i += 1) {
       refs.langBtns[i].setAttribute(
         "aria-pressed",
@@ -664,7 +705,7 @@
     });
   }
 
-  function renderIspTable() {
+  function renderIspTable(focusSortCol) {
     clearNode(refs.ispTableWrap);
     var rowsData = filteredNetworks();
     var total = (state.payload && Array.isArray(state.payload.networks)) ? state.payload.networks.length : 0;
@@ -1133,6 +1174,7 @@
 
     state.lang = readStorage(LANG_STORAGE_KEY) === "fr" ? "fr" : "en";
     applyTheme(readStorage(THEME_STORAGE_KEY) || "system", false);
+    mountShortcutsToggle();
     applyTranslations();
 
     if (refs.filtersToggle && refs.filterDrawer) {
@@ -1181,7 +1223,9 @@
         state.sortCol = col;
         state.sortDir = col === "ioda" || col === "atlas" ? "desc" : "asc";
       }
-      renderIspTable();
+      renderIspTable(col);
+      var nextBtn = refs.ispTableWrap.querySelector('[data-sort-col="' + col + '"]');
+      if (nextBtn && typeof nextBtn.focus === "function") nextBtn.focus();
       announce(t("Sorted Canadian networks by " + col + " (" + state.sortDir + ").", "Réseaux triés par " + col + "."));
     });
     refs.refreshBtn.addEventListener("click", function () { fetchData(true); });
@@ -1200,7 +1244,7 @@
         renderIspTable();
         return;
       }
-      if (ev.ctrlKey || ev.metaKey || ev.altKey || isTypingTarget(ev.target)) return;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey || isTypingTarget(ev.target) || isShortcutsDisabled()) return;
       if (ev.key === "/") {
         ev.preventDefault();
         refs.searchInput.focus();

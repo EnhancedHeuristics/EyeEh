@@ -10,7 +10,7 @@
   <link rel="canonical" href="https://eyeeh.ca/privacy/">
   <meta property="og:site_name" content="EyeEh">
   <meta property="og:title" content="Privacy Policy — Website &amp; Android App | EyeEh">
-  <meta property="og:description" content="How EyeEh handles privacy across eyeeh.ca, data.eyeeh.ca, intake.eyeeh.ca, and the EyeEh Android app (com.aistudio.eyeeh.krmxqv). Zero user accounts, zero tracking cookies, zero advertising SDKs.">
+  <meta property="og:description" content="How EyeEh handles privacy across eyeeh.ca, data.eyeeh.ca, intake.eyeeh.ca, govdata.eyeeh.ca, govdata-api.eyeeh.ca, and the EyeEh Android app (com.aistudio.eyeeh.krmxqv). Zero user accounts, zero tracking cookies, zero advertising SDKs.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://eyeeh.ca/privacy/">
   <meta property="og:locale" content="en_CA">
@@ -202,17 +202,17 @@
         </section>
 
         <section class="legal-section" aria-labelledby="en-website">
-          <h2 id="en-website">3. Website (<code>eyeeh.ca</code>) &amp; Public Data Plane (<code>data.eyeeh.ca</code>)</h2>
+          <h2 id="en-website">3. Websites (<code>eyeeh.ca</code>, <code>govdata.eyeeh.ca</code>) &amp; Public Data Planes (<code>data.eyeeh.ca</code>, <code>govdata-api.eyeeh.ca</code>)</h2>
           <h3>3.1 Cookieless Web Analytics</h3>
           <p>
-            The static website at <code>eyeeh.ca</code> uses cookieless Cloudflare Web Analytics
+            The static websites at <code>eyeeh.ca</code> and <code>govdata.eyeeh.ca</code> use cookieless Cloudflare Web Analytics
             (<code>static.cloudflareinsights.com</code> / <code>cloudflareinsights.com</code>) solely to measure aggregate
-            page views, referral domains, and Core Web Vitals performance metrics. It does not use cookies,
+            page views, referral domains, and Core Web Vitals performance metrics. They do not use cookies,
             <code>localStorage</code>, or cross-site identifiers to track individual visitors.
           </p>
           <h3>3.2 Browser Local Storage (On-Device Only)</h3>
           <p>
-            Interactive features store preferences strictly inside your browser&rsquo;s <code>localStorage</code> and never
+            Interactive features on <code>eyeeh.ca</code> and <code>govdata.eyeeh.ca</code> store preferences strictly inside your browser&rsquo;s <code>localStorage</code> and never
             upload them to EyeEh servers:
           </p>
           <ul>
@@ -227,11 +227,13 @@
           </p>
           <h3>3.3 Edge Infrastructure &amp; Security</h3>
           <p>
-            EyeEh is hosted on Cloudflare Pages, Cloudflare R2 (<code>data.eyeeh.ca</code>), and Cloudflare Workers.
+            EyeEh is hosted on Cloudflare Pages, Cloudflare R2 (<code>data.eyeeh.ca</code> and <code>govdata-api.eyeeh.ca</code>), and Cloudflare Workers.
             Cloudflare transiently processes standard network connection metadata &mdash; such as your IP address,
             coarse country code, TLS protocol, and request path &mdash; to deliver content over HTTPS, defend against
             abuse and DDoS attacks, enforce rate limits, and apply Canadian regional routing rules. EyeEh does not
-            store raw visitor IP logs or construct individual visitor profiles.
+            store raw visitor IP logs or construct individual visitor profiles. Open-licensed government datasets served
+            from <code>govdata-api.eyeeh.ca</code> are read-only JSON/CSV snapshots and SHA-256 manifests with zero
+            personal data mirroring.
           </p>
         </section>
 
@@ -397,13 +399,17 @@
               <dd>TitanHold (Andrew Paolucci, Canada)</dd>
             </div>
             <div class="legal-meta-item">
+              <dt>Identifiant Android :</dt>
+              <dd><code>com.aistudio.eyeeh.krmxqv</code></dd>
+            </div>
+            <div class="legal-meta-item">
               <dt>Contact :</dt>
               <dd><a href="mailto:security@titanhold.ca">security@titanhold.ca</a></dd>
             </div>
           </dl>
           <nav class="legal-lang-bar" aria-label="Liens rapides de langue">
             <a href="#en" lang="en">English (Canada)</a>
-            <a href="#summary-table" lang="en">Summary Table</a>
+            <a href="#fr-summary-table">Tableau r&eacute;capitulatif</a>
           </nav>
         </header>
 
@@ -411,12 +417,67 @@
           <p><strong>En bref (S&eacute;curit&eacute; des donn&eacute;es Google Play) :</strong> EyeEh n&rsquo;exige <strong>aucun compte utilisateur</strong>, ne d&eacute;pose <strong>aucun t&eacute;moin de suivi (cookie)</strong>, n&rsquo;int&egrave;gre <strong>aucun SDK publicitaire ou d&rsquo;analyse tiers</strong>, ne demande <strong>aucune permission GPS ou de localisation</strong> et <strong>ne vend jamais de donn&eacute;es personnelles</strong>. L&rsquo;application Android EyeEh (<code>com.aistudio.eyeeh.krmxqv</code>) ne collecte et ne partage <strong>aucune donn&eacute;e personnelle</strong>.</p>
         </div>
 
+        <section id="fr-summary-table" class="legal-section" aria-labelledby="fr-summary-table-heading">
+          <h3 id="fr-summary-table-heading">R&eacute;sum&eacute; rapide des pratiques de traitement des donn&eacute;es</h3>
+          <div class="legal-table-wrap">
+            <table class="legal-table">
+              <caption>Synth&egrave;se du traitement des donn&eacute;es sur les services EyeEh et l&rsquo;application Android</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Composant</th>
+                  <th scope="col">Donn&eacute;es personnelles collect&eacute;es</th>
+                  <th scope="col">Stockage sur l&rsquo;appareil</th>
+                  <th scope="col">Partage avec des tiers</th>
+                  <th scope="col">Contr&ocirc;les utilisateur</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Site Web principal (<code>eyeeh.ca</code>)</th>
+                  <td>Aucune collecte directe. Statistiques agr&eacute;g&eacute;es sans t&eacute;moin Cloudflare Web Analytics uniquement.</td>
+                  <td><code>localStorage</code> du navigateur (langue, th&egrave;me, liste de suivi, mur de surveillance, grilles d&rsquo;auto-&eacute;valuation, brouillons du constructeur).</td>
+                  <td>Aucune vente ni courtage. Cloudflare diffuse les pages statiques et les mesures agr&eacute;g&eacute;es sans t&eacute;moin.</td>
+                  <td>Effacer les donn&eacute;es du site / <code>localStorage</code> &agrave; tout moment dans le navigateur.</td>
+                </tr>
+                <tr>
+                  <th scope="row">Plan de donn&eacute;es public (<code>data.eyeeh.ca</code>)</th>
+                  <td>Aucune. Flux JSON, Atom/RSS XML et badges SVG en lecture seule.</td>
+                  <td>Cache HTTP standard du navigateur.</td>
+                  <td>Aucun.</td>
+                  <td>Vidage standard du cache du navigateur.</td>
+                </tr>
+                <tr>
+                  <th scope="row">Signalement public d&rsquo;incidents (<code>intake.eyeeh.ca</code>)</th>
+                  <td>R&eacute;sum&eacute; assaini volontaire; coordonn&eacute;es de suivi facultatives priv&eacute;es; m&eacute;tadonn&eacute;es p&eacute;riph&eacute;riques sans IP (ASN, pays, PoP, UA). <strong>Aucune adresse IP brute enregistr&eacute;e.</strong></td>
+                  <td>Aucun requis. Un identifiant priv&eacute; de re&ccedil;u <code>tip_&lt;hex&gt;</code> est remis.</td>
+                  <td>Aucun. Mis en quarantaine priv&eacute;e pour v&eacute;rification humaine; jamais publi&eacute; automatiquement.</td>
+                  <td>&Eacute;crire &agrave; <a href="mailto:security@titanhold.ca">security@titanhold.ca</a> avec l&rsquo;identifiant de re&ccedil;u pour demander l&rsquo;acc&egrave;s ou la suppression.</td>
+                </tr>
+                <tr>
+                  <th scope="row">Explorateur de donn&eacute;es gouvernementales ouvertes (<code>govdata.eyeeh.ca</code> et <code>govdata-api.eyeeh.ca</code>)</th>
+                  <td>Aucune. Aucun compte, aucun cookie de suivi, aucun miroir de donn&eacute;es personnelles; Cloudflare Web Analytics sans t&eacute;moin uniquement.</td>
+                  <td><code>localStorage</code> du navigateur (pr&eacute;f&eacute;rences de langue et de th&egrave;me uniquement).</td>
+                  <td>Aucun. Jeux de donn&eacute;es gouvernementaux ouverts JSON/CSV et manifestes SHA-256 en lecture seule.</td>
+                  <td>Effacer les donn&eacute;es du site / <code>localStorage</code> &agrave; tout moment.</td>
+                </tr>
+                <tr>
+                  <th scope="row">Application Android (<code>com.aistudio.eyeeh.krmxqv</code>)</th>
+                  <td><strong>Aucune.</strong> Aucun compte, aucun identifiant publicitaire, aucun SDK d&rsquo;analyse ou de plantage, aucune permission GPS/localisation.</td>
+                  <td>Jetpack DataStore (<code>eyeeh_prefs</code>) et base Room locale (<code>eyeeh_local.db</code>) pour le cache hors ligne et les journaux de sondes locales.</td>
+                  <td><strong>Aucun.</strong> Les requ&ecirc;tes r&eacute;cup&egrave;rent les flux publics, ex&eacute;cutent la v&eacute;rification r&eacute;gionale optionnelle ou sondent directement les h&ocirc;tes choisis.</td>
+                  <td>Effacer le cache/historique dans <strong>Param&egrave;tres &rarr; Stockage</strong>, d&eacute;sactiver les alertes ou la v&eacute;rification r&eacute;gionale, effacer les donn&eacute;es ou d&eacute;sinstaller.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <nav class="legal-toc" aria-label="Sections de la politique de confidentialit&eacute;">
-          <h2>Sommaire (Fran&ccedil;ais)</h2>
+          <h3>Sommaire (Fran&ccedil;ais)</h3>
           <ol>
             <li><a href="#fr-scope">Port&eacute;e, exploitant et non-affiliation</a></li>
             <li><a href="#fr-minimization">Principe de minimisation des donn&eacute;es</a></li>
-            <li><a href="#fr-website">Site Web et plan de donn&eacute;es public</a></li>
+            <li><a href="#fr-website">Sites Web et plans de donn&eacute;es publics</a></li>
             <li><a href="#fr-intake">Signalement public d&rsquo;incidents</a></li>
             <li><a href="#fr-android">Application Android EyeEh</a></li>
             <li><a href="#fr-sources">Sources publiques et liens externes</a></li>
@@ -427,7 +488,7 @@
         </nav>
 
         <section class="legal-section" aria-labelledby="fr-scope">
-          <h2 id="fr-scope">1. Port&eacute;e, exploitant et non-affiliation</h2>
+          <h3 id="fr-scope">1. Port&eacute;e, exploitant et non-affiliation</h3>
           <p>
             Cette politique couvre la plateforme Web EyeEh (<code>https://eyeeh.ca</code>, <code>https://data.eyeeh.ca</code>,
             <code>https://intake.eyeeh.ca</code>, <code>https://govdata.eyeeh.ca</code> et
@@ -447,7 +508,7 @@
         </section>
 
         <section class="legal-section" aria-labelledby="fr-minimization">
-          <h2 id="fr-minimization">2. Principe de minimisation des donn&eacute;es</h2>
+          <h3 id="fr-minimization">2. Principe de minimisation des donn&eacute;es</h3>
           <ul>
             <li><strong>Aucun compte requis :</strong> Aucune inscription, adresse courriel ou identit&eacute; n&rsquo;est demand&eacute;e pour consulter EyeEh ou utiliser l&rsquo;application Android.</li>
             <li><strong>Aucun t&eacute;moin de suivi ni profilage :</strong> Aucun cookie publicitaire, traceur intersite ou identifiant comportemental n&rsquo;est utilis&eacute;.</li>
@@ -456,25 +517,30 @@
         </section>
 
         <section class="legal-section" aria-labelledby="fr-website">
-          <h2 id="fr-website">3. Site Web (<code>eyeeh.ca</code>) et plan de donn&eacute;es public (<code>data.eyeeh.ca</code>)</h2>
+          <h3 id="fr-website">3. Sites Web (<code>eyeeh.ca</code>, <code>govdata.eyeeh.ca</code>) et plans de donn&eacute;es publics (<code>data.eyeeh.ca</code>, <code>govdata-api.eyeeh.ca</code>)</h3>
           <p>
-            Le site statique <code>eyeeh.ca</code> utilise Cloudflare Web Analytics sans t&eacute;moin (cookieless)
+            Les sites statiques <code>eyeeh.ca</code> et <code>govdata.eyeeh.ca</code> utilisent Cloudflare Web Analytics sans t&eacute;moin (cookieless)
             uniquement pour mesurer le trafic agr&eacute;g&eacute; et les performances techniques, sans suivre les
             visiteurs individuellement. Vos pr&eacute;f&eacute;rences (langue EN/FR, th&egrave;me, liste de suivi,
             configuration du mur de surveillance, listes de v&eacute;rification et brouillons du constructeur BYOS) sont
             enregistr&eacute;es exclusivement dans le stockage local (<code>localStorage</code>) de votre navigateur et ne
-            sont jamais transmises aux serveurs d&rsquo;EyeEh.
+            sont jamais transmises aux serveurs d&rsquo;EyeEh. Les URL partageables (telles que <code>?watch=...</code>,
+            <code>#wb=...</code> ou <code>#custom=...</code>) sont analys&eacute;es localement dans votre navigateur afin
+            que la configuration demeure dans le lien plut&ocirc;t que sur un serveur.
           </p>
           <p>
-            L&rsquo;infrastructure p&eacute;riph&eacute;rique Cloudflare traite de mani&egrave;re transitoire les
+            L&rsquo;infrastructure p&eacute;riph&eacute;rique Cloudflare (Pages, R2 pour <code>data.eyeeh.ca</code> et
+            <code>govdata-api.eyeeh.ca</code>, et Workers) traite de mani&egrave;re transitoire les
             m&eacute;tadonn&eacute;es r&eacute;seau standard (adresse IP, code pays approximatif, protocole TLS) afin
             d&rsquo;assurer le chiffrement HTTPS, la protection WAF/DDoS, la limitation du d&eacute;bit et le routage
-            r&eacute;gional canadien. EyeEh ne conserve aucun journal d&rsquo;adresses IP brutes des visiteurs.
+            r&eacute;gional canadien. EyeEh ne conserve aucun journal d&rsquo;adresses IP brutes des visiteurs. Les jeux de
+            donn&eacute;es gouvernementaux ouverts diffus&eacute;s sur <code>govdata-api.eyeeh.ca</code> sont des
+            instantan&eacute;s JSON/CSV et manifestes SHA-256 en lecture seule sans miroir de donn&eacute;es personnelles.
           </p>
         </section>
 
         <section class="legal-section" aria-labelledby="fr-intake">
-          <h2 id="fr-intake">4. Signalement public d&rsquo;incidents (<code>eyeeh.ca/breaches/report/</code> et <code>intake.eyeeh.ca</code>)</h2>
+          <h3 id="fr-intake">4. Signalement public d&rsquo;incidents (<code>eyeeh.ca/breaches/report/</code> et <code>intake.eyeeh.ca</code>)</h3>
           <p>
             Si vous soumettez volontairement un signalement d&rsquo;incident ou de vuln&eacute;rabilit&eacute; via le
             formulaire Web ou le point de terminaison <code>POST /mcp</code> (<code>intake.eyeeh.ca</code>) :
@@ -493,7 +559,7 @@
         </section>
 
         <section class="legal-section" aria-labelledby="fr-android">
-          <h2 id="fr-android">5. Application Android EyeEh (<code>com.aistudio.eyeeh.krmxqv</code>)</h2>
+          <h3 id="fr-android">5. Application Android EyeEh (<code>com.aistudio.eyeeh.krmxqv</code>)</h3>
           <p>
             L&rsquo;application Android EyeEh ne collecte, ne transmet et ne partage <strong>aucune donn&eacute;e
             personnelle</strong>. Elle n&rsquo;inclut aucun compte utilisateur, aucun identifiant publicitaire, aucun
@@ -501,15 +567,16 @@
           </p>
           <ul>
             <li><strong>Permissions utilis&eacute;es :</strong> <code>INTERNET</code> (t&eacute;l&eacute;chargement des flux publics et sondes lanc&eacute;es par l&rsquo;utilisateur), <code>ACCESS_NETWORK_STATE</code> (d&eacute;tection locale Wi-Fi/cellulaire/VPN/r&eacute;seau mesur&eacute;), et <code>POST_NOTIFICATIONS</code> (optionnelle sous Android 13+, uniquement si vous activez les alertes locales dans Param&egrave;tres).</li>
-            <li><strong>Stockage local uniquement :</strong> Pr&eacute;f&eacute;rences dans Jetpack DataStore (<code>eyeeh_prefs</code>) et cache/historique de sondes dans Room SQLite (<code>eyeeh_local.db</code>). La sauvegarde automatique Android (<code>android:allowBackup="true"</code>) rel&egrave;ve uniquement de vos param&egrave;tres syst&egrave;me Android.</li>
+            <li><strong>Stockage local uniquement :</strong> Pr&eacute;f&eacute;rences dans Jetpack DataStore (<code>eyeeh_prefs</code>, incluant une URL de point de terminaison BYOS personnalis&eacute;e facultative) et cache/historique de sondes dans Room SQLite (<code>eyeeh_local.db</code>). La sauvegarde automatique Android (<code>android:allowBackup="true"</code>) rel&egrave;ve uniquement de vos param&egrave;tres syst&egrave;me Android.</li>
+            <li><strong>Connexions r&eacute;seau transparentes et repli GitHub :</strong> L&rsquo;application r&eacute;cup&egrave;re les flux JSON/SVG publics depuis <code>https://data.eyeeh.ca</code> (ou votre point de terminaison BYOS personnalis&eacute;) et <code>https://eyeeh.ca/assets/data/...</code> (avec repli automatique vers le miroir GitHub public <code>https://raw.githubusercontent.com/TitanHold/EyeEh/main/site/assets/data/...</code>).</li>
             <li><strong>V&eacute;rification r&eacute;gionale canadienne optionnelle :</strong> Interroge la trace Cloudflare (<code>eyeeh.ca/cdn-cgi/trace</code>, repli <code>1.1.1.1/cdn-cgi/trace</code>) pour le code pays approximatif (<code>loc</code>) et le point de pr&eacute;sence (<code>colo</code>), ainsi que des signaux locaux sans permission (code pays op&eacute;rateur/SIM, langue, fuseau horaire). &Eacute;valu&eacute;e uniquement en m&eacute;moire sur l&rsquo;appareil, d&eacute;sactivable dans Param&egrave;tres, et automatiquement exempt&eacute;e pour les v&eacute;rifications automatis&eacute;es Google Play.</li>
             <li><strong>Sondes locales (Laboratoire de sondes) :</strong> Les tests DNS syst&egrave;me, DoH (<code>cloudflare-dns.com</code> / repli <code>dns.google</code>), TCP et HTTPS/OIDC sont ex&eacute;cut&eacute;s directement depuis votre appareil vers les cibles choisies. Les r&eacute;sultats demeurent locaux sauf partage manuel de votre part.</li>
-            <li><strong>Alertes d&rsquo;interruption locales :</strong> Planifi&eacute;es localement par Android <code>WorkManager</code> (de 15 min &agrave; 6 h) sans serveur de notifications push ni jeton FCM.</li>
+            <li><strong>Alertes d&rsquo;interruption locales et liens profonds :</strong> Planifi&eacute;es localement par Android <code>WorkManager</code> (de 15 min &agrave; 6 h) sans serveur de notifications push ni jeton FCM. Les liens profonds (App Links) correspondant &agrave; <code>https://eyeeh.ca/?watch=...</code> sont analys&eacute;s localement sur l&rsquo;appareil uniquement pour importer une liste de suivi de services.</li>
           </ul>
         </section>
 
         <section class="legal-section" aria-labelledby="fr-sources">
-          <h2 id="fr-sources">6. Sources publiques et liens externes</h2>
+          <h3 id="fr-sources">6. Sources publiques et liens externes</h3>
           <p>
             EyeEh agr&egrave;ge des donn&eacute;es publiques de disponibilit&eacute;, de t&eacute;l&eacute;m&eacute;trie
             r&eacute;seau canadienne (RIPEstat, RIPE Atlas, Georgia Tech IODA, PeeringDB, DoH DNSSEC, Cloudflare Radar en
@@ -521,7 +588,7 @@
         </section>
 
         <section class="legal-section" aria-labelledby="fr-rights">
-          <h2 id="fr-rights">7. Conservation, suppression et vos droits</h2>
+          <h3 id="fr-rights">7. Conservation, suppression et vos droits</h3>
           <p>
             EyeEh respecte les principes de protection des renseignements personnels pr&eacute;vus par la LPRPDE (PIPEDA),
             la Loi 25 du Qu&eacute;bec et les lois provinciales applicables.
@@ -535,7 +602,7 @@
         </section>
 
         <section class="legal-section" aria-labelledby="fr-children">
-          <h2 id="fr-children">8. Protection des enfants</h2>
+          <h3 id="fr-children">8. Protection des enfants</h3>
           <p>
             EyeEh s&rsquo;adresse &agrave; un public professionnel, TI et op&eacute;rationnel et ne vise pas les enfants de
             moins de 13 ans (ou l&rsquo;&acirc;ge minimal de consentement applicable). Nous ne collectons pas sciemment de
@@ -544,7 +611,7 @@
         </section>
 
         <section class="legal-section" aria-labelledby="fr-changes">
-          <h2 id="fr-changes">9. Modifications et contact</h2>
+          <h3 id="fr-changes">9. Modifications et contact</h3>
           <p>
             Toute mise &agrave; jour de cette politique sera publi&eacute;e sur cette page avec une nouvelle date de mise
             &agrave; jour. Code source public :
@@ -558,7 +625,7 @@
             <li><strong>Politique de s&eacute;curit&eacute; :</strong> <a href="https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">github.com/TitanHold/EyeEh/blob/main/SECURITY.md</a></li>
           </ul>
         </section>
-      </div>
+      </section>
     </article>
   </main>
 
@@ -582,6 +649,8 @@
           <a href="/knowledge/">Knowledge</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/intelligence/">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>

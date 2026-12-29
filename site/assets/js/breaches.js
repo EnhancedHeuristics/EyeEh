@@ -4,6 +4,7 @@
   var BREACHES_URL = "https://data.eyeeh.ca/v1/breaches.json";
   var THEME_STORAGE_KEY = "eyeeh-theme";
   var LANG_STORAGE_KEY = "eyeeh-lang";
+  var SHORTCUTS_STORAGE_KEY = "eyeeh.shortcuts.disabled";
   var STALE_THRESHOLD_MS = 6 * 60 * 60 * 1000;
   var PAGE_SIZE = 24;
 
@@ -862,11 +863,55 @@
     }
   }
 
+  function isShortcutsDisabled() {
+    try { return window.localStorage.getItem(SHORTCUTS_STORAGE_KEY) === "1"; } catch (_e) { return false; }
+  }
+
+  function setShortcutsDisabled(disabled) {
+    try { window.localStorage.setItem(SHORTCUTS_STORAGE_KEY, disabled ? "1" : "0"); } catch (_e) {}
+  }
+
+  function updateShortcutsToggleBtn() {
+    var btn = document.getElementById("shortcuts-toggle-btn");
+    if (!btn) return;
+    var off = isShortcutsDisabled();
+    btn.setAttribute("aria-pressed", off ? "false" : "true");
+    btn.textContent = off
+      ? (state.lang === "fr" ? "Raccourcis clavier : désactivés" : "Keyboard shortcuts: Off")
+      : (state.lang === "fr" ? "Raccourcis clavier : activés" : "Keyboard shortcuts: On");
+  }
+
+  function mountShortcutsToggle() {
+    if (document.getElementById("shortcuts-toggle-btn")) {
+      updateShortcutsToggleBtn();
+      return;
+    }
+    var host = document.querySelector(".footer-meta") || document.querySelector(".footer-disclosures");
+    if (!host) return;
+    var btn = el("button", {
+      type: "button",
+      id: "shortcuts-toggle-btn",
+      class: "btn btn-small btn-secondary",
+      "aria-pressed": isShortcutsDisabled() ? "false" : "true"
+    }, "");
+    btn.addEventListener("click", function () {
+      var nextDisabled = !isShortcutsDisabled();
+      setShortcutsDisabled(nextDisabled);
+      updateShortcutsToggleBtn();
+      announce(nextDisabled
+        ? (state.lang === "fr" ? "Raccourcis clavier à touche unique désactivés." : "Single-key keyboard shortcuts disabled.")
+        : (state.lang === "fr" ? "Raccourcis clavier à touche unique activés." : "Single-key keyboard shortcuts enabled."));
+    });
+    host.appendChild(el("p", { class: "footer-note" }, btn));
+    updateShortcutsToggleBtn();
+  }
+
   function applyLang(langChoice, shouldAnnounce) {
     var lang = langChoice === "fr" ? "fr" : "en";
     state.lang = lang;
     document.documentElement.lang = lang === "fr" ? "fr-CA" : "en";
     document.title = t("doc_title");
+    updateShortcutsToggleBtn();
 
     for (var i = 0; i < refs.langBtns.length; i += 1) {
       refs.langBtns[i].setAttribute(
@@ -1461,7 +1506,7 @@
                 rel: "noopener noreferrer"
               }, [
                 b.source === "hibp" ? t("view_hibp") : t("view_source"),
-                el("span", { class: "visually-hidden" }, t("sr_new_tab"))
+                el("span", { class: "visually-hidden" }, " \u2014 " + (b.title || b.entity_name || "") + t("sr_new_tab"))
               ]))
             : null
         ])
@@ -1610,8 +1655,8 @@
       .catch(function () {
         if (state.items.length === 0) {
           state.counts = {};
+          state.feedHealth = null;
         }
-        state.feedHealth = null;
         state.error = true;
         state.loaded = true;
         render();
@@ -1663,6 +1708,7 @@
     refs.healthGrid = document.getElementById("source-health-grid");
 
     applyTheme(state.theme, false);
+    mountShortcutsToggle();
     applyLang(state.lang, false);
 
     if (refs.filtersToggle && refs.filterDrawer) {
@@ -1785,7 +1831,7 @@
         announce(t("ann_search_cleared"));
         return;
       }
-      if (isEditableTarget(ev.target)) return;
+      if (isEditableTarget(ev.target) || isShortcutsDisabled()) return;
       if (ev.key === "/") {
         ev.preventDefault();
         refs.searchInput.focus();

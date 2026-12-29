@@ -98,6 +98,7 @@ SECRET_QUERY_SUBSTR_RE = re.compile(
 )
 IPV4_LABEL_RE = re.compile(r"^(?:\d+|0x[0-9a-f]+)$", re.IGNORECASE)
 DISALLOWED_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".home.arpa")
+NON_SECTOR_BASE_SLUGS = frozenset({"", "blank", "all", "custom"})
 FORBIDDEN_TITLE_RE = re.compile(
     r"\b(?:"
     + "eng"
@@ -158,7 +159,7 @@ def _slugify(raw: str, fallback: str = "custom-endpoint") -> str:
 
 def _is_disallowed_hostname(host: str) -> bool:
     lower = host.lower().strip()
-    if not lower or lower.endswith(".") or "%" in lower or "\\" in lower:
+    if not lower or "." not in lower or lower.endswith(".") or "%" in lower or "\\" in lower:
         return True
     if lower == "localhost" or any(lower.endswith(sfx) for sfx in DISALLOWED_HOST_SUFFIXES):
         return True
@@ -170,6 +171,8 @@ def _is_disallowed_hostname(host: str) -> bool:
     except ValueError:
         pass
     labels = lower.split(".")
+    if any(not lbl for lbl in labels):
+        return True
     if all(IPV4_LABEL_RE.match(lbl or "") for lbl in labels):
         return True
     try:
@@ -188,8 +191,8 @@ def validate_https_url(
     if not isinstance(url, str) or not url.strip():
         raise EditionValidationError(f"{label} must be a non-empty HTTPS URL")
     trimmed = url.strip()
-    if len(trimmed) > 2048 or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in trimmed):
-        raise EditionValidationError(f"{label} exceeds length or contains control chars")
+    if len(trimmed) > 2048 or any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() for ch in trimmed):
+        raise EditionValidationError(f"{label} exceeds length or contains control/whitespace chars")
     if "\\" in trimmed:
         raise EditionValidationError(f"{label} must not contain backslashes: {trimmed!r}")
     _check_hygiene(trimmed, label)
@@ -223,6 +226,17 @@ def validate_https_url(
                 f"{label} host {host!r} not in allowed_hosts {sorted(normalized_allow)!r}"
             )
     return trimmed
+
+
+def validate_https_origin(url: Any, label: str) -> str:
+    cleaned = validate_https_url(url, None, label)
+    parsed = urlparse(cleaned)
+    if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment:
+        raise EditionValidationError(
+            f"{label} must be a bare HTTPS origin without path, query, or fragment: {cleaned!r}"
+        )
+    host = (parsed.hostname or "").lower()
+    return f"https://{host}"
 
 
 def validate_probe_url(
@@ -942,7 +956,17 @@ def generate_edition_bundle(
         if isinstance(svc, dict) and isinstance(svc.get("slug"), str)
     }
 
-    eff_sector_slug = sector_slug or (profile.get("based_on") if profile else None) or (profile.get("sector") if profile else None)
+    raw_sector_slug = (
+        sector_slug
+        or (profile.get("based_on") if profile else None)
+        or (profile.get("sector") if profile else None)
+    )
+    eff_sector_slug: str | None = None
+    if raw_sector_slug is not None:
+        cand_slug = str(raw_sector_slug).strip()
+        if cand_slug.lower() not in NON_SECTOR_BASE_SLUGS:
+            eff_sector_slug = cand_slug
+
     sector_obj: dict[str, Any] | None = None
     if eff_sector_slug:
         if not sectors_cfg:
@@ -951,16 +975,14 @@ def generate_edition_bundle(
             )
         sector_obj = _find_sector(sectors_cfg, eff_sector_slug)
 
-    eff_site_origin = validate_https_url(
+    eff_site_origin = validate_https_origin(
         site_origin or (profile.get("site_origin") if profile else None) or "https://eyeeh.ca",
-        None,
         "site_origin",
-    ).rstrip("/")
-    eff_data_origin = validate_https_url(
+    )
+    eff_data_origin = validate_https_origin(
         data_origin or (profile.get("data_origin") if profile else None) or "https://data.eyeeh.ca",
-        None,
         "data_origin",
-    ).rstrip("/")
+    )
 
     raw_title = (
         title
@@ -1238,6 +1260,7 @@ def generate_edition_bundle(
             f"# {eff_title} Pure-Static Pages Security & RFC 9111 Caching Headers",
             "/*",
             f"  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; script-src-attr 'none'; style-src 'self'; img-src 'self' {eff_data_origin}; connect-src 'self' {eff_data_origin} https://cloudflareinsights.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            "  Content-Security-Policy-Report-Only: require-trusted-types-for 'script'; trusted-types 'none'",
             "  X-Content-Type-Options: nosniff",
             "  Referrer-Policy: no-referrer",
             "  Permissions-Policy: camera=(), microphone=(), geolocation=()",

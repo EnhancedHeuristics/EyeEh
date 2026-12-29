@@ -433,7 +433,7 @@
   function applyLangChoice(choice, doc, btns) {
     var safe = choice === "fr" ? "fr" : "en";
     if (doc && doc.documentElement) {
-      doc.documentElement.setAttribute("lang", safe);
+      doc.documentElement.setAttribute("lang", safe === "fr" ? "fr-CA" : "en");
     }
     if (btns) {
       for (var i = 0; i < btns.length; i += 1) {
@@ -1269,7 +1269,7 @@
     }
 
     var allowedParamKeys = Object.create(null);
-    var allowList = ["v", "base", "b", "t", "n", "sub", "sla", "lat", "c", "h", "s", "prov", "rg", "asn", "kw", "wb", "noc", "kiosk", "d", "cols", "sort", "ref"];
+    var allowList = ["v", "base", "b", "t", "n", "sub", "sla", "lat", "c", "h", "s", "prov", "rg", "asn", "kw", "wb", "noc", "kiosk", "d", "cols", "sc", "sort", "ref", "rot", "w"];
     for (var ak = 0; ak < allowList.length; ak += 1) {
       allowedParamKeys[allowList[ak]] = true;
     }
@@ -1301,6 +1301,33 @@
 
     var colsRaw = String(params.get("cols") || "3").trim().toLowerCase();
     var cols = WALLBOARD_COLS.indexOf(colsRaw) !== -1 ? colsRaw : "3";
+
+    var scaleRaw = String(params.get("sc") || "normal").trim().toLowerCase();
+    var scale = scaleRaw === "large" ? "large" : "normal";
+
+    var rotNum = Number(params.get("rot"));
+    var rotateSec = Number.isFinite(rotNum) && rotNum > 0
+      ? Math.max(10, Math.min(300, Math.round(rotNum)))
+      : 0;
+
+    var allowedWidgetMap = { b: true, k: true, n: true, s: true, i: true, r: true };
+    var parsedWidgets = null;
+    var wRaw = params.get("w");
+    if (wRaw !== null && wRaw !== "") {
+      var wParts = String(wRaw).toLowerCase().split(",");
+      var wOut = [];
+      var wSeen = Object.create(null);
+      for (var wi = 0; wi < wParts.length; wi += 1) {
+        var wk = wParts[wi].trim();
+        if (allowedWidgetMap[wk] && !wSeen[wk]) {
+          wSeen[wk] = true;
+          wOut.push(wk);
+        }
+      }
+      if (wOut.length > 0) {
+        parsedWidgets = wOut;
+      }
+    }
 
     var sortRaw = String(params.get("sort") || "severity").trim().toLowerCase();
     var sort = WALLBOARD_SORTS.indexOf(sortRaw) !== -1 ? sortRaw : "severity";
@@ -1430,8 +1457,11 @@
         kiosk: kioskVal === "1" || kioskVal === "true",
         density: density,
         cols: cols,
+        scale: scale,
         sort: sort,
-        refreshSec: ref
+        refreshSec: ref,
+        rotateSec: rotateSec,
+        widgets: parsedWidgets
       }
     };
   }
@@ -1541,13 +1571,42 @@
 
     var density = WALLBOARD_DENSITIES.indexOf(src.density) !== -1 ? src.density : "compact";
     var cols = WALLBOARD_COLS.indexOf(String(src.cols || "3")) !== -1 ? String(src.cols || "3") : "3";
+    var scale = src.scale === "large" ? "large" : "normal";
     var sort = WALLBOARD_SORTS.indexOf(src.sort) !== -1 ? src.sort : "severity";
     var ref = isFiniteNum(src.refreshSec) ? Math.max(60, Math.min(600, Math.round(src.refreshSec))) : 120;
+    var rot = isFiniteNum(src.rotateSec) && src.rotateSec > 0
+      ? Math.max(10, Math.min(300, Math.round(src.rotateSec)))
+      : 0;
 
     params.set("d", density);
     params.set("cols", cols);
+    if (scale === "large") params.set("sc", "large");
     params.set("sort", sort);
     params.set("ref", String(ref));
+    if (rot > 0) params.set("rot", String(rot));
+
+    var wCodes = [];
+    if (Array.isArray(src.widgets)) {
+      var allowedW = { b: true, k: true, n: true, s: true, i: true, r: true };
+      var seenW = Object.create(null);
+      for (var wi = 0; wi < src.widgets.length; wi += 1) {
+        var wk = String(src.widgets[wi] || "").trim().toLowerCase();
+        if (allowedW[wk] && !seenW[wk]) {
+          seenW[wk] = true;
+          wCodes.push(wk);
+        }
+      }
+    } else if (src.widgets && typeof src.widgets === "object") {
+      if (src.widgets.banner !== false) wCodes.push("b");
+      if (src.widgets.kpis !== false) wCodes.push("k");
+      if (src.widgets.network !== false) wCodes.push("n");
+      wCodes.push("s");
+      if (src.widgets.incidents !== false) wCodes.push("i");
+      if (src.widgets.breaches) wCodes.push("r");
+    }
+    if (wCodes.length > 0) {
+      params.set("w", wCodes.join(","));
+    }
 
     return "#custom=" + params.toString();
   }
@@ -1561,7 +1620,7 @@
     params.set("kiosk", cfg.kiosk ? "1" : "0");
     params.set("d", WALLBOARD_DENSITIES.indexOf(cfg.density) !== -1 ? cfg.density : "compact");
     params.set("c", WALLBOARD_COLS.indexOf(String(cfg.cols || "3")) !== -1 ? String(cfg.cols || "3") : "3");
-    params.set("sc", "normal");
+    params.set("sc", cfg.scale === "large" ? "large" : "normal");
     params.set("sort", WALLBOARD_SORTS.indexOf(cfg.sort) !== -1 ? cfg.sort : "severity");
     params.set("scope", "custom");
 
@@ -1944,13 +2003,20 @@
       display: {
         density: cfg.density || "compact",
         cols: cfg.cols || "3",
-        scale: "normal",
+        scale: cfg.scale === "large" ? "large" : "normal",
         sort: cfg.sort || "severity",
         refreshSec: cfg.refreshSec || 120,
-        rotateSec: 0,
+        rotateSec: cfg.rotateSec || 0,
         noc: Boolean(cfg.noc),
         kiosk: Boolean(cfg.kiosk),
-        widgets: {
+        widgets: Array.isArray(cfg.widgets) ? {
+          banner: cfg.widgets.indexOf("b") !== -1,
+          kpis: cfg.widgets.indexOf("k") !== -1,
+          network: cfg.widgets.indexOf("n") !== -1,
+          services: true,
+          incidents: cfg.widgets.indexOf("i") !== -1,
+          breaches: cfg.widgets.indexOf("r") !== -1
+        } : {
           banner: true,
           kpis: true,
           network: true,
@@ -1984,6 +2050,7 @@
       kiosk: Boolean(forceKiosk || disp.kiosk),
       density: disp.density,
       cols: disp.cols,
+      scale: disp.scale === "large" ? "large" : "normal",
       sort: disp.sort,
       slugs: slugs,
       rotateSec: disp.rotateSec,
@@ -2488,11 +2555,12 @@
     "/network.xml"
   ];
 
-  function estimateSubrequests(svc) {
+  function estimateSubrequests(svc, includeConfirm) {
     var n = 0;
     if (svc && svc.adapter === "platform_probe" && svc.probe_config) {
       n += 1;
       if (svc.probe_config.secondary_url) n += 1;
+      if (includeConfirm && svc.probe_config.confirm && typeof svc.probe_config.confirm === "object") n += 1;
     }
     if (svc && svc.advisory_config) n += 2;
     return n;
@@ -2501,15 +2569,23 @@
   function balanceShards(services, shardCount) {
     var counts = [];
     var fetches = [];
+    var worstFetches = [];
     for (var s = 0; s < shardCount; s += 1) {
       counts.push(0);
       fetches.push(0);
+      worstFetches.push(0);
     }
     var indexed = services.map(function (svc, idx) {
-      return { svc: svc, idx: idx, cost: estimateSubrequests(svc) };
+      return {
+        svc: svc,
+        idx: idx,
+        baseCost: estimateSubrequests(svc, false),
+        worstCost: estimateSubrequests(svc, true)
+      };
     });
     indexed.sort(function (a, b) {
-      if (b.cost !== a.cost) return b.cost - a.cost;
+      if (b.worstCost !== a.worstCost) return b.worstCost - a.worstCost;
+      if (b.baseCost !== a.baseCost) return b.baseCost - a.baseCost;
       return a.idx - b.idx;
     });
     for (var i = 0; i < indexed.length; i += 1) {
@@ -2520,19 +2596,34 @@
         var candFull = counts[cand] >= 15;
         if (bestFull && !candFull) {
           best = cand;
-        } else if (bestFull === candFull) {
-          var bestFetch = fetches[best] + item.cost;
-          var candFetch = fetches[cand] + item.cost;
-          if (candFetch < bestFetch || (candFetch === bestFetch && counts[cand] < counts[best])) {
+          continue;
+        }
+        if (bestFull !== candFull) continue;
+        var bestOverBase = fetches[best] + item.baseCost > 30;
+        var candOverBase = fetches[cand] + item.baseCost > 30;
+        if (bestOverBase && !candOverBase) {
+          best = cand;
+          continue;
+        }
+        if (bestOverBase !== candOverBase) continue;
+        var bestWorst = worstFetches[best] + item.worstCost;
+        var candWorst = worstFetches[cand] + item.worstCost;
+        if (candWorst < bestWorst) {
+          best = cand;
+        } else if (candWorst === bestWorst) {
+          var bestBase = fetches[best] + item.baseCost;
+          var candBase = fetches[cand] + item.baseCost;
+          if (candBase < bestBase || (candBase === bestBase && counts[cand] < counts[best])) {
             best = cand;
           }
         }
       }
       services[item.idx].shard = best;
       counts[best] += 1;
-      fetches[best] += item.cost;
+      fetches[best] += item.baseCost;
+      worstFetches[best] += item.worstCost;
     }
-    return { counts: counts, fetches: fetches };
+    return { counts: counts, fetches: fetches, worstFetches: worstFetches };
   }
 
   function buildByosBundleFiles(config, catalogServices, networksConfig) {
@@ -2578,12 +2669,15 @@
     var dataOrigin = (config.dataOrigin || "https://data.status.example.ca").replace(/\/+$/, "");
     var dataHost = new URL(dataOrigin).hostname.toLowerCase();
 
+    var rawBase = typeof config.base === "string" ? config.base.trim().toLowerCase() : "";
+    var basedOnSector = rawBase && rawBase !== "blank" && rawBase !== "all" && rawBase !== "custom" ? rawBase : null;
+
     var editionProfile = {
       schema: "eyeeh-edition/1",
       id: editionSlug,
       title: config.title,
       subtitle: config.subtitle,
-      based_on: config.base,
+      based_on: basedOnSector,
       sla_target_pct: config.slaTargetPct,
       latency_budget_ms: config.latencyBudgetMs,
       provinces: config.provinces,
@@ -2619,8 +2713,8 @@
         schema: editionProfile.schema,
         id: editionProfile.id,
         title: editionProfile.title,
-        sla_target_pct: editionProfile.slaTargetPct,
-        latency_budget_ms: editionProfile.latencyBudgetMs
+        sla_target_pct: editionProfile.sla_target_pct,
+        latency_budget_ms: editionProfile.latency_budget_ms
       },
       published_artifacts: PUBLISHED_ARTIFACTS.slice(),
       services: selectedServices.map(function (svc) {
@@ -2703,16 +2797,54 @@
       "# " + config.title + " Pure-Static Pages Security & RFC 9111 Caching Headers",
       "/*",
       "  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; script-src-attr 'none'; style-src 'self'; img-src 'self' " + dataOrigin + "; connect-src 'self' " + dataOrigin + " https://cloudflareinsights.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      "  Content-Security-Policy-Report-Only: require-trusted-types-for 'script'; trusted-types 'none'",
       "  X-Content-Type-Options: nosniff",
       "  Referrer-Policy: no-referrer",
       "  Permissions-Policy: camera=(), microphone=(), geolocation=()",
       "  X-Frame-Options: DENY",
+      "  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload",
       "  Cross-Origin-Opener-Policy: same-origin",
       "  Cross-Origin-Resource-Policy: same-site",
       "",
       "/",
       "  ! Cache-Control",
       "  Cache-Control: public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400",
+      "",
+      "/index.html",
+      "  ! Cache-Control",
+      "  Cache-Control: public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400",
+      "",
+      "/sectors/",
+      "  ! Cache-Control",
+      "  Cache-Control: public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400",
+      "",
+      "/sectors/*",
+      "  ! Cache-Control",
+      "  Cache-Control: public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400",
+      "",
+      "/assets/css/*",
+      "  ! Cache-Control",
+      "  Cache-Control: public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400",
+      "",
+      "/assets/js/*",
+      "  ! Cache-Control",
+      "  Cache-Control: public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400",
+      "",
+      "/assets/data/*",
+      "  ! Cache-Control",
+      "  Cache-Control: public, max-age=3600, stale-while-revalidate=86400, stale-if-error=86400",
+      "",
+      "/favicon.svg",
+      "  ! Cache-Control",
+      "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800, stale-if-error=86400",
+      "",
+      "/robots.txt",
+      "  ! Cache-Control",
+      "  Cache-Control: public, max-age=3600, stale-while-revalidate=86400, stale-if-error=86400",
+      "",
+      "/404.html",
+      "  ! Cache-Control",
+      "  Cache-Control: public, max-age=3600, stale-while-revalidate=86400, stale-if-error=86400",
       ""
     ].join("\n");
 
@@ -3081,6 +3213,7 @@
       btn_add_ep: "Validate & Add Endpoint",
       step3_heading: "3. Live preview, shareable link & BYOS bundle",
       preview_heading: "Live Readiness Preview",
+      preview_readiness_title: "Preview readiness",
       launch_heading: "Launch & share stateless edition",
       btn_launch_custom: "Open Live Custom Edition",
       btn_launch_wb: "Open Wallboard",
@@ -3106,6 +3239,8 @@
       footer_last_update: "Last live preview:",
       poll_status: "Live preview refreshes every ~2m (pauses when hidden).",
       btn_pause_refresh: "Pause auto-refresh",
+      footer_non_affiliation_label: "Non-affiliation:",
+      footer_non_affiliation_body: "EyeEh is an independent status aggregator operated by TitanHold and is not affiliated with, endorsed by, or sponsored by any monitored vendor. Trademarks belong to their respective owners.",
       footer_privacy_label: "Privacy:",
       footer_privacy_body: "This dashboard uses cookieless Cloudflare Web Analytics. No tracking cookies or personal data are collected. Builder drafts stay in your browser's local storage.",
       opt_dens_compact: "Compact cards",
@@ -3216,6 +3351,7 @@
       btn_add_ep: "Valider et ajouter",
       step3_heading: "3. Aper\u00e7u en direct, lien partageable et pile BYOS",
       preview_heading: "Aper\u00e7u de disponibilit\u00e9 en direct",
+      preview_readiness_title: "Aper\u00e7u de disponibilit\u00e9",
       launch_heading: "Lancer et partager l'\u00e9dition sans \u00e9tat",
       btn_launch_custom: "Ouvrir l'\u00e9dition personnalis\u00e9e",
       btn_launch_wb: "Ouvrir le mur NOC",
@@ -3241,6 +3377,8 @@
       footer_last_update: "Dernier aper\u00e7u :",
       poll_status: "Actualisation auto toutes les ~2 min (pause si l'onglet est masqu\u00e9).",
       btn_pause_refresh: "Mettre en pause",
+      footer_non_affiliation_label: "Non-affiliation :",
+      footer_non_affiliation_body: "EyeEh est un agr\u00e9gateur ind\u00e9pendant exploit\u00e9 par TitanHold, sans affiliation ni parrainage d'aucun fournisseur surveill\u00e9. Les marques appartiennent \u00e0 leurs titulaires respectifs.",
       footer_privacy_label: "Confidentialit\u00e9 :",
       footer_privacy_body: "Ce tableau de bord utilise Cloudflare Web Analytics sans t\u00e9moins. Aucun t\u00e9moin de suivi ni donn\u00e9e personnelle n'est recueilli. Vos brouillons restent locaux.",
       opt_dens_compact: "Cartes compactes",
@@ -3463,10 +3601,12 @@
     }
     saveDraft();
     renderAll();
+    var bpRadio = document.querySelector('#preset-grid input[name="blueprint"][value="' + blueprintId + '"]');
+    if (bpRadio && typeof bpRadio.focus === "function") bpRadio.focus();
     announce(t("Loaded blueprint: ", "Mod\u00e8le charg\u00e9 : ") + state.config.title);
   }
 
-  function setServiceTier(slug, nextTier) {
+  function setServiceTier(slug, nextTier, focusKind) {
     var tiers = state.config.serviceTiers;
     ["critical", "high", "supporting"].forEach(function (k) {
       tiers[k] = tiers[k].filter(function (s) { return s !== slug; });
@@ -3477,7 +3617,7 @@
       }
     }
     saveDraft();
-    renderStep2Services();
+    renderStep2Services(focusKind ? { kind: focusKind, slug: slug } : null);
     renderSummary();
     if (state.step === 3) renderStep3();
   }
@@ -3576,7 +3716,7 @@
     if (doIn && doIn.value !== state.config.dataOrigin) doIn.value = state.config.dataOrigin;
   }
 
-  function renderStep2Services() {
+  function renderStep2Services(focusTarget) {
     var totalSel = getTotalSelectedCatalogCount();
     var counter = getEl("svc-counter");
     if (counter) {
@@ -3584,6 +3724,7 @@
     }
 
     var catBar = getEl("svc-cat-bar");
+    var catFocusBtn = null;
     if (catBar) {
       clearNode(catBar);
       var cats = ["all"];
@@ -3600,12 +3741,16 @@
           var btn = el("button", {
             type: "button",
             class: "cat-btn",
+            "data-svc-cat": cat,
             "aria-pressed": state.svcCategory === cat ? "true" : "false"
           }, cat === "all" ? t("All", "Tous") : cat);
           btn.addEventListener("click", function () {
             state.svcCategory = cat;
-            renderStep2Services();
+            renderStep2Services({ kind: "cat", cat: cat });
           });
+          if (focusTarget && focusTarget.kind === "cat" && focusTarget.cat === cat) {
+            catFocusBtn = btn;
+          }
           catBar.appendChild(btn);
         })(cats[i]);
       }
@@ -3617,6 +3762,7 @@
     var tierMap = getServiceTierMap();
     var needle = state.svcSearch.trim().toLowerCase();
     var atCap = totalSel >= MAX_SELECTED_SERVICES;
+    var rowFocusNode = null;
 
     for (var j = 0; j < state.catalogServices.length; j += 1) {
       var svc = state.catalogServices[j];
@@ -3647,11 +3793,12 @@
             announce(t("Maximum 40 catalog services selected.", "Maximum de 40 services atteint."));
             return;
           }
-          setServiceTier(item.slug, cb.checked ? "supporting" : "excluded");
+          setServiceTier(item.slug, cb.checked ? "supporting" : "excluded", "chk");
         });
 
         var sel = el("select", {
           class: "svc-tier-select",
+          "data-tier-slug": item.slug,
           "aria-label": t("Tier for ", "Criticit\u00e9 pour ") + item.display_name,
           disabled: !checked
         }, [
@@ -3661,8 +3808,12 @@
           el("option", { value: "excluded", selected: curTier === "excluded" }, t("Excluded", "Exclu"))
         ]);
         sel.addEventListener("change", function () {
-          setServiceTier(item.slug, sel.value);
+          setServiceTier(item.slug, sel.value, sel.value === "excluded" ? "chk" : "sel");
         });
+
+        if (focusTarget && focusTarget.slug === item.slug) {
+          rowFocusNode = focusTarget.kind === "sel" && !sel.disabled ? sel : cb;
+        }
 
         listEl.appendChild(
           el("li", { class: "svc-row" }, [
@@ -3682,10 +3833,17 @@
         );
       })(svc);
     }
+
+    if (catFocusBtn && typeof catFocusBtn.focus === "function") {
+      catFocusBtn.focus();
+    } else if (rowFocusNode && typeof rowFocusNode.focus === "function") {
+      rowFocusNode.focus();
+    }
   }
 
-  function renderStep2RegionsAndNetworks() {
+  function renderStep2RegionsAndNetworks(focusRegion) {
     var matrix = getEl("builder-region-matrix");
+    var regionFocusBtn = null;
     if (matrix) {
       clearNode(matrix);
       var byCode = Object.create(null);
@@ -3704,6 +3862,7 @@
           var btn = el("button", {
             type: "button",
             class: "region-tile",
+            "data-region-btn": code,
             "data-state": isOn ? "operational" : "no_data",
             "aria-pressed": isOn ? "true" : "false"
           }, [
@@ -3721,14 +3880,20 @@
             if (!isOn) next.push(code);
             state.config.provinces = next.length > 0 ? next : [code];
             saveDraft();
-            renderStep2RegionsAndNetworks();
+            renderStep2RegionsAndNetworks(code);
             renderSummary();
           });
+          if (focusRegion && focusRegion === code) {
+            regionFocusBtn = btn;
+          }
           matrix.appendChild(
             el("li", { class: "region-cell", "data-region": code.toLowerCase() }, btn)
           );
         })(CARTOGRAM_ORDER[idx]);
       }
+    }
+    if (regionFocusBtn && typeof regionFocusBtn.focus === "function") {
+      regionFocusBtn.focus();
     }
 
     var asnList = getEl("builder-asn-list");
@@ -3965,13 +4130,24 @@
     var bundle = buildByosBundleFiles(state.config, state.catalogServices, { networks: state.networks });
     var banner = getEl("summary-budget-banner");
     var bannerTxt = getEl("summary-budget-text");
+    var maxFetches = Math.max.apply(null, bundle.shardStats.fetches);
+    var maxWorst = Math.max.apply(null, bundle.shardStats.worstFetches || bundle.shardStats.fetches);
+    var ok = bundle.serviceCount > 0 && bundle.serviceCount <= 45 && maxFetches <= 30 && maxWorst <= 40 && !bundle.wafTooLong;
     if (banner && bannerTxt) {
-      var maxFetches = Math.max.apply(null, bundle.shardStats.fetches);
-      var ok = bundle.serviceCount > 0 && bundle.serviceCount <= 45 && maxFetches <= 30 && !bundle.wafTooLong;
       banner.setAttribute("data-tone", ok ? "operational" : "degraded");
+      var reason = "";
+      if (bundle.serviceCount === 0) {
+        reason = t("Select at least 1 service to preview or export.", "Choisissez au moins 1 service pour pr\u00e9visualiser ou exporter.");
+      } else if (bundle.serviceCount > 45) {
+        reason = t("Too many services (" + bundle.serviceCount + "/45 max for 3 Free-tier shards).", "Trop de services (" + bundle.serviceCount + "/45 max pour 3 partitions gratuites).");
+      } else if (maxFetches > 30 || maxWorst > 40) {
+        reason = t("Shard subrequest cap exceeded (" + maxFetches + "/30 base, " + maxWorst + "/40 worst-case).", "Limite de sous-requ\u00eates d\u00e9pass\u00e9e (" + maxFetches + "/30 base, " + maxWorst + "/40 pire cas).");
+      } else if (bundle.wafTooLong) {
+        reason = t("WAF allowlist expression exceeds Cloudflare Free 4,096-char limit (" + bundle.wafExpr.length + " chars).", "La r\u00e8gle WAF d\u00e9passe la limite Cloudflare gratuite de 4 096 caract\u00e8res (" + bundle.wafExpr.length + ").");
+      }
       bannerTxt.textContent = ok
-        ? t("Free-tier ready: " + bundle.serviceCount + " services, max " + maxFetches + "/30 fetches/shard", "Pr\u00eat Free-tier : " + bundle.serviceCount + " services, max " + maxFetches + "/30 requ\u00eates/shard")
-        : t("Select at least 1 service (max 45 total, within share link length limit)", "Choisissez au moins 1 service (max 45, dans la limite de longueur du lien)");
+        ? t("Free-tier ready: " + bundle.serviceCount + " services, max " + maxFetches + "/30 base (" + maxWorst + "/40 worst) fetches/shard", "Pr\u00eat Free-tier : " + bundle.serviceCount + " services, max " + maxFetches + "/30 base (" + maxWorst + "/40 pire cas) requ\u00eates/shard")
+        : reason;
     }
     var summaryJumpBtn = getEl("summary-jump-launch-btn");
     if (summaryJumpBtn) {

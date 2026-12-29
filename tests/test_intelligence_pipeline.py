@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
 from unittest import mock
 
@@ -457,7 +458,7 @@ class TestIntelligencePipeline(unittest.TestCase):
         # _resolve_cf_bin prefers local node_modules/.bin/cf{,.exe,.cmd} when installed
         cf_bin = si._resolve_cf_bin()
         expected_names = {"cf.exe", "cf.cmd", "cf"} if os.name == "nt" else {"cf"}
-        self.assertIn(Path(cf_bin).name, expected_names)
+        self.assertIn(Path(cf_bin).name.lower(), expected_names)
 
         # Cross-platform candidate selection: Windows prefers cf.exe > cf.cmd > cf (never cf.bunx); POSIX checks cf only.
         with tempfile.TemporaryDirectory() as td:
@@ -821,11 +822,12 @@ class TestIntelligencePipeline(unittest.TestCase):
 
         def fake_get(url: str, **kwargs: object) -> tuple[int, bytes]:
             calls.append((url, kwargs))
-            if "rdap.ca.fury.ca" in url:
+            host = (urllib.parse.urlparse(url).hostname or "").lower()
+            if host == "rdap.ca.fury.ca":
                 return 200, json.dumps({"secureDNS": {"delegationSigned": True}, "status": ["active"]}).encode("utf-8")
-            if "rdap.arin.net" in url:
+            if host == "rdap.arin.net":
                 return 200, json.dumps({"name": "TEST-ASN", "handle": "AS577"}).encode("utf-8")
-            if "api.canlii.org" in url:
+            if host == "api.canlii.org":
                 return 200, json.dumps({"cases": []}).encode("utf-8")
             return 403, b""
 
@@ -837,9 +839,9 @@ class TestIntelligencePipeline(unittest.TestCase):
         ):
             si.run_sync(offline=False, write_static=False)
 
-        cira_calls = [(u, kw) for u, kw in calls if "rdap.ca.fury.ca" in u]
-        arin_calls = [(u, kw) for u, kw in calls if "rdap.arin.net" in u]
-        canlii_calls = [(u, kw) for u, kw in calls if "api.canlii.org" in u]
+        cira_calls = [(u, kw) for u, kw in calls if (urllib.parse.urlparse(u).hostname or "").lower() == "rdap.ca.fury.ca"]
+        arin_calls = [(u, kw) for u, kw in calls if (urllib.parse.urlparse(u).hostname or "").lower() == "rdap.arin.net"]
+        canlii_calls = [(u, kw) for u, kw in calls if (urllib.parse.urlparse(u).hostname or "").lower() == "api.canlii.org"]
         self.assertGreater(len(cira_calls), 0)
         self.assertGreater(len(arin_calls), 0)
         self.assertGreater(len(canlii_calls), 0)
@@ -902,10 +904,11 @@ class TestIntelligencePipeline(unittest.TestCase):
         prior_doc = {
             "entities": [
                 {
-                    "entity_id": eid,
+                    "id": eid,
+                    "name": "Acme Canada Corp",
                     "impacts": [
                         {
-                            "impact_id": "imp_prior_breach_1",
+                            "id": "imp_prior_breach_1",
                             "type": "breach",
                             "source": "hibp",
                             "title": "Prior Acme Breach",
@@ -920,9 +923,10 @@ class TestIntelligencePipeline(unittest.TestCase):
         }
 
         def fake_get(url: str, **_kw: object) -> tuple[int, bytes]:
-            if "breaches.json" in url:
+            path = urllib.parse.urlparse(url).path
+            if path.endswith("/breaches.json"):
                 return 403, b"Forbidden"
-            if "incidents.json" in url:
+            if path.endswith("/incidents.json"):
                 return 200, json.dumps({"incidents": []}).encode("utf-8")
             return 404, b""
 
@@ -941,8 +945,254 @@ class TestIntelligencePipeline(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(count, 1)
         self.assertEqual(breach_items, [])
+        self.assertEqual(len(idx.by_id), 1)
         self.assertEqual(len(idx.impacts), 1)
-        self.assertEqual(next(iter(idx.impacts.values()))["title"], "Prior Acme Breach")
+        only_impact = next(iter(idx.impacts.values()))
+        self.assertEqual(only_impact["entity_id"], eid)
+        self.assertEqual(only_impact["title"], "Prior Acme Breach")
+
+    def test_wave2_composite_pk_windows_cf_d1_json_partial_resilience_and_html(self) -> None:
+        # 1. Composite PK migration 0003 preserves shared ASNs across entities and skips category IDs
+        idx = si.EntityIndex()
+        e1 = idx.upsert(
+            {
+                "entity_id": "ent_shared_asn_1",
+                "canonical_name": "Alpha Cloud Canada",
+                "legal_name": "Alpha Cloud Canada",
+                "aliases": [],
+                "entity_type": "vendor_operator",
+                "sector_slug": "saas-digital-commerce",
+                "jurisdiction": "CA",
+                "jurisdictions": ["CA"],
+                "primary_domain": "alpha.ca",
+                "asns": [16509],
+                "registry_source": "osfi_frfi",
+                "registry_id": "Domestic Banks",
+                "standing": "active",
+                "verification_url": "https://alpha.ca/",
+                "first_seen_at": "2026-12-27T00:00:00Z",
+                "updated_at": "2026-12-27T00:00:00Z",
+            }
+        )
+        e2 = idx.upsert(
+            {
+                "entity_id": "ent_shared_asn_2",
+                "canonical_name": "Beta Cloud Canada",
+                "legal_name": "Beta Cloud Canada",
+                "aliases": [],
+                "entity_type": "approved_operator",
+                "sector_slug": "healthcare",
+                "jurisdiction": "ON",
+                "jurisdictions": ["ON"],
+                "primary_domain": "beta.ca",
+                "asns": [16509],
+                "registry_source": "kb_registries",
+                "registry_id": "OntarioMD Certified EMR",
+                "standing": "approved",
+                "verification_url": "https://beta.ca/",
+                "first_seen_at": "2026-12-27T00:00:00Z",
+                "updated_at": "2026-12-27T00:00:00Z",
+            }
+        )
+        self.assertNotIn(("osfi_frfi", "Domestic Banks"), si._iter_entity_identifiers(idx.by_id[e1]))
+        self.assertNotIn(("kb_registries", "OntarioMD Certified EMR"), si._iter_entity_identifiers(idx.by_id[e2]))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "entities.sqlite"
+            si.write_sqlite(db_path, idx, [], [])
+            conn = sqlite3.connect(str(db_path))
+            try:
+                asn_holders = {
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT entity_id FROM entity_identifiers WHERE id_type = 'asn' AND id_value = '16509'"
+                    ).fetchall()
+                }
+                self.assertEqual(asn_holders, {e1, e2})
+                idx_names = {
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'entity_identifiers'"
+                    ).fetchall()
+                }
+                self.assertIn("idx_entity_identifiers_entity", idx_names)
+                self.assertIn("idx_entity_identifiers_type_value", idx_names)
+            finally:
+                conn.close()
+
+        # 2. _resolve_cf_bin prefers cf.cmd on Windows (os.name == 'nt')
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_root = Path(tmp)
+            bin_dir = fake_root / "node_modules" / ".bin"
+            bin_dir.mkdir(parents=True)
+            (bin_dir / "cf").write_text("#!/bin/sh\n", encoding="utf-8")
+            (bin_dir / "cf.cmd").write_text("@echo off\r\n", encoding="utf-8")
+            with (
+                mock.patch.object(si, "REPO_ROOT", fake_root),
+                mock.patch.object(si.os, "name", "nt"),
+            ):
+                self.assertEqual(Path(si._resolve_cf_bin()).name, "cf.cmd")
+
+        # 3. sync_to_cloudflare_d1 parses object-wrapped {"result": [...]} JSON from cf d1 list
+        d1_list_out = json.dumps(
+            {"result": [{"name": "eyeeh-entities", "uuid": "placeholder-db-id"}]}
+        )
+        run_calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+            run_calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="[]", stderr="")
+
+        with (
+            mock.patch.object(si, "_resolve_cf_bin", return_value="cf.cmd"),
+            mock.patch.dict("os.environ", {"ENTITIES_D1_DATABASE_ID": ""}, clear=False),
+            mock.patch.object(si.subprocess, "check_output", return_value=d1_list_out),
+            mock.patch.object(si.subprocess, "run", side_effect=fake_run),
+        ):
+            si.sync_to_cloudflare_d1(idx, [], [])
+        self.assertGreater(len(run_calls), 0)
+        self.assertEqual(run_calls[0][3], "placeholder-db-id")
+
+        # 4. _restore_prior_breach_impacts skips unindexed empty-name entries (no phantom entity)
+        empty_idx = si.EntityIndex()
+        restored_empty = si._restore_prior_breach_impacts(
+            empty_idx,
+            {
+                "entities": [
+                    {
+                        "id": "ent_ghost_0001",
+                        "name": "",
+                        "impacts": [{"id": "imp_ghost_1", "type": "breach", "title": "Ghost"}],
+                    }
+                ]
+            },
+            "2026-12-27T00:00:00Z",
+        )
+        self.assertEqual(restored_empty, 0)
+        self.assertEqual(len(empty_idx.by_id), 0)
+
+        # 5. parse_canlii_api_cases skips empty titles
+        canlii_res = si.parse_canlii_api_cases(
+            {
+                "cases": [
+                    {"title": "   ", "citation": "2026 ONIPC 1", "caseId": {"en": "empty1"}},
+                    {
+                        "title": "Valid Privacy Decision",
+                        "citation": "2026 ONIPC 2",
+                        "caseId": {"en": "valid2"},
+                        "url": "https://www.canlii.org/en/on/onipc/doc/2026/2026canlii2/2026canlii2.html",
+                    },
+                ]
+            },
+            "onipc",
+            "en",
+            "2026-12-27T00:00:00Z",
+        )
+        self.assertEqual(len(canlii_res), 1)
+        self.assertEqual(canlii_res[0]["title"], "Valid Privacy Decision")
+
+        # 6. Partial upstream failures preserve prior entities and legal cases
+        with tempfile.TemporaryDirectory() as tmp:
+            ent_out = Path(tmp) / "entities-index.json"
+            lit_out = Path(tmp) / "litigation-feed.json"
+            prior_ent_doc = {
+                "schema_version": 1,
+                "snapshot_date": "2026-12-26",
+                "summary": {"total_entities": 250, "published_entities": 250, "impacted_entities": 1, "total_impacts": 1},
+                "entities": [
+                    {
+                        "id": "ent_osfi_prior_1",
+                        "name": "Northern Trust Bank Canada",
+                        "legal_name": "Northern Trust Bank Canada",
+                        "type": "regulated_fi",
+                        "sector": "financial-services",
+                        "jurisdiction": "CA",
+                        "jurisdictions": ["CA"],
+                        "domain": None,
+                        "asns": [],
+                        "registry_source": "osfi_frfi",
+                        "registry_id": "Domestic Banks",
+                        "standing": "active",
+                        "verification_url": "https://www.osfi-bsif.gc.ca/",
+                        "impacts": [],
+                    }
+                ],
+            }
+            prior_lit_doc = {
+                "schema_version": 1,
+                "snapshot_date": "2026-12-26",
+                "summary": {"total_cases": 1, "sources_active": 1, "sources_total": 1},
+                "cases": [
+                    {
+                        "id": "case_prior_phipa_1",
+                        "source_key": "ipc_on_phipa",
+                        "court_code": "onipc-phipa",
+                        "court_name": "IPC Ontario (PHIPA Decisions)",
+                        "jurisdiction": "ON",
+                        "citation": "PHIPA Decision 999",
+                        "title": "Prior PHIPA Breach Order",
+                        "summary": "Prior PHIPA summary.",
+                        "decision_date": "2026-12-20",
+                        "published_at": "2026-12-20",
+                        "topic_tags": ["data_breach"],
+                        "matched_entities": [],
+                        "source_url": "https://decisions.ipc.on.ca/ipc-cipvp/phipa/en/item/999/index.do",
+                        "canlii_url": "https://www.canlii.org/en/#search/text=PHIPA",
+                        "attribution": "IPC Ontario",
+                    }
+                ],
+            }
+            ent_out.write_text(json.dumps(prior_ent_doc) + "\n", encoding="utf-8", newline="\n")
+            lit_out.write_text(json.dumps(prior_lit_doc) + "\n", encoding="utf-8", newline="\n")
+
+            def partial_fail_get(url: str, **_kw: object) -> tuple[int, bytes]:
+                parsed = urllib.parse.urlparse(url)
+                host = (parsed.hostname or "").lower()
+                if host == "open.canada.ca":
+                    return 503, b"Service Unavailable"
+                if host == "decisions.ipc.on.ca":
+                    return 403, b"Forbidden"
+                if host == "www.bankofcanada.ca":
+                    return 200, json.dumps({"accounts": {"registered": []}}).encode("utf-8")
+                return 404, b""
+
+            with (
+                mock.patch.object(si, "http_get_bytes", side_effect=partial_fail_get),
+                mock.patch.object(si, "_fetch_eyeeh_live_from_d1", return_value=None),
+                mock.patch.object(si.time, "sleep", return_value=None),
+            ):
+                si.run_sync(
+                    offline=False,
+                    write_static=True,
+                    allow_degraded_write=True,
+                    entities_out=ent_out,
+                    litigation_out=lit_out,
+                )
+
+            merged_ent = json.loads(ent_out.read_text(encoding="utf-8"))
+            merged_lit = json.loads(lit_out.read_text(encoding="utf-8"))
+            self.assertIn("ent_osfi_prior_1", {e["id"] for e in merged_ent["entities"]})
+            self.assertIn("case_prior_phipa_1", {c["id"] for c in merged_lit["cases"]})
+
+        # 7. build_intelligence.py emits ?v=15, GovData (CA), split #footer-privacy, alternate feeds, and enforces E11/E12
+        intel_html = (REPO_ROOT / "site" / "intelligence" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('href="/assets/css/eyeeh.css?v=15"', intel_html)
+        self.assertIn('id="footer-govdata-link" href="https://govdata.eyeeh.ca"', intel_html)
+        self.assertIn('<strong data-i18n="footer_privacy_label">Privacy:</strong> <span data-i18n="footer_privacy">', intel_html)
+        self.assertIn('rel="alternate" type="application/atom+xml"', intel_html)
+        self.assertIn('rel="alternate" type="application/rss+xml"', intel_html)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "site" / "assets" / "data"
+            data_dir.mkdir(parents=True)
+            (data_dir / "entities-index.json").write_bytes(b'{"snapshot_date":"2026-12-27"}\r\n')
+            with self.assertRaises(ValueError):
+                bi.render_page(root)
+        with self.assertRaises(ValueError):
+            bi._validate_rendered_html("Lead " + "Eng" + "ineer")
+        with self.assertRaises(ValueError):
+            bi._validate_rendered_html("11111111" + "-2222-3333-4444-" + "555555555555")
 
 
 if __name__ == "__main__":

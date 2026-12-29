@@ -531,6 +531,27 @@ class MockD1Database implements D1LikeDatabase {
     }
 
     if (sql.startsWith("UPDATE incidents")) {
+      if (sql.includes("confidence_level =")) {
+        const [incId, confLevel, suspectedCause, corrJson] = params as [
+          string,
+          IncidentRow["confidence_level"],
+          string | null,
+          string | null,
+        ];
+        const row = this.incidents.get(incId);
+        if (
+          row &&
+          ((row.confidence_level ?? null) !== confLevel ||
+            (row.suspected_cause ?? null) !== suspectedCause ||
+            (row.corroboration_json ?? null) !== corrJson)
+        ) {
+          row.confidence_level = confLevel;
+          row.suspected_cause = suspectedCause;
+          row.corroboration_json = corrJson;
+          return { results: [], success: true, meta: { rows_read: 1, rows_written: 1, changes: 1 } };
+        }
+        return { results: [], success: true, meta: { rows_read: 1, rows_written: 0, changes: 0 } };
+      }
       if (sql.includes("ai_analysis_json =")) {
         const [incId, aiJson, nowMs] = params as [string, string, number];
         const row = this.incidents.get(incId);
@@ -1098,6 +1119,22 @@ class MockD1Database implements D1LikeDatabase {
       return { results: rows as unknown as Record<string, unknown>[], success: true, meta: { rows_read: rows.length, rows_written: 0 } };
     }
 
+    if (sql.startsWith("UPDATE state_transitions")) {
+      const [slug, observedAtMs, confidenceScore] = params as [string, number, number];
+      let changed = 0;
+      for (const tr of this.transitions) {
+        if (tr.slug === slug && tr.observed_at_ms === observedAtMs && tr.confidence_score == null) {
+          tr.confidence_score = confidenceScore;
+          changed += 1;
+        }
+      }
+      return { results: [], success: true, meta: { rows_read: 1, rows_written: changed, changes: changed } };
+    }
+
+    if (sql.startsWith("UPDATE network_events")) {
+      return { results: [], success: true, meta: { rows_read: 0, rows_written: 0, changes: 0 } };
+    }
+
     if (sql.includes("FROM breaches")) {
       if (sql.includes("WHERE source = 'ransomlook_leaks'")) {
         const rows = [...this.breaches.values()].filter(
@@ -1113,7 +1150,19 @@ class MockD1Database implements D1LikeDatabase {
         };
       }
       const limit = (params[0] as number) ?? 100;
-      const rows = [...this.breaches.values()].sort((a, b) => b.reported_at_ms - a.reported_at_ms).slice(0, limit);
+      let filtered = [...this.breaches.values()];
+      if (sql.includes("WHERE source IN ('hibp', 'xposedornot')")) {
+        filtered = filtered.filter((b) => b.source === "hibp" || b.source === "xposedornot");
+      } else if (sql.includes("WHERE source NOT IN ('hibp', 'xposedornot')")) {
+        filtered = filtered.filter((b) => b.source !== "hibp" && b.source !== "xposedornot");
+      }
+      const rows = filtered
+        .sort((a, b) =>
+          b.reported_at_ms !== a.reported_at_ms
+            ? b.reported_at_ms - a.reported_at_ms
+            : a.breach_id.localeCompare(b.breach_id),
+        )
+        .slice(0, limit);
       return { results: rows as unknown as Record<string, unknown>[], success: true, meta: { rows_read: rows.length, rows_written: 0 } };
     }
 
@@ -2677,5 +2726,118 @@ describe("Cycle 4 artifact determinism, deduplication & timestamp/XML safety (E4
     );
     assert.ok(fallbackSvg.includes("GitHub: Unknown"));
     assert.equal(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/.test(fallbackSvg), false);
+  });
+
+  it("Wave 2: excludes checks_unknown from uptime_pct denominator (P1-6) and reuses precomputed breach dedup (P1-1)", () => {
+    const now = Date.parse("2026-12-22T12:00:00.000Z");
+    const bucket = toHourBucketMs(now);
+
+    const h24 = buildHistory24hJson({
+      catalog: CATALOG,
+      generatedAtMs: now,
+      hourly24h: [
+        {
+          slug: "github",
+          hour_bucket_ms: bucket,
+          checks_total: 10,
+          checks_operational: 9,
+          checks_degraded: 0,
+          checks_outage: 0,
+          checks_maintenance: 0,
+          checks_unknown: 1,
+          worst_status: "operational",
+        },
+        {
+          slug: "rogers",
+          hour_bucket_ms: bucket,
+          checks_total: 3,
+          checks_operational: 0,
+          checks_degraded: 0,
+          checks_outage: 0,
+          checks_maintenance: 0,
+          checks_unknown: 3,
+          worst_status: "unknown",
+        },
+      ],
+    }) as {
+      services: Record<string, { uptime_24h_pct: number | null; bars_24h: Array<{ uptime_pct: number | null }> }>;
+    };
+    assert.equal(h24.services.github.uptime_24h_pct, 100);
+    assert.equal(h24.services.github.bars_24h[23].uptime_pct, 100);
+    assert.equal(h24.services.rogers.uptime_24h_pct, null);
+    assert.equal(h24.services.rogers.bars_24h[23].uptime_pct, null);
+
+    const h90 = buildHistory90dJson({
+      catalog: CATALOG,
+      generatedAtMs: now,
+      daily90d: [
+        {
+          slug: "github",
+          utc_day: "2026-12-22",
+          checks_total: 20,
+          checks_operational: 18,
+          checks_degraded: 0,
+          checks_outage: 0,
+          checks_maintenance: 0,
+          checks_unknown: 2,
+          worst_status: "operational",
+        },
+      ],
+    }) as { services: Record<string, { uptime_90d_pct: number | null; days: Array<{ uptime_pct: number | null }> }> };
+    assert.equal(h90.services.github.uptime_90d_pct, 100);
+    assert.equal(h90.services.github.days[0].uptime_pct, 100);
+
+    // P1-1: Precomputed deduplicated list produces byte-identical JSON and RSS output.
+    const sampleBreaches: BreachRow[] = [
+      {
+        breach_id: "hibp:maple",
+        source: "hibp",
+        entity_name: "Maple Co",
+        domain: "maple.ca",
+        title: "Maple Co breach",
+        summary: "Exposed emails",
+        breach_date: "2026-12-01",
+        reported_at_ms: now,
+        pwn_count: 1000,
+        data_classes_json: '["Emails"]',
+        sector: "Retail",
+        severity: "high",
+        verification: "confirmed_breach",
+        is_canadian: 1,
+        reference_url: "https://haveibeenpwned.com/",
+        attribution: "HIBP",
+        ai_summary: null,
+        updated_at_ms: now,
+      },
+      {
+        breach_id: "xon:maple",
+        source: "xposedornot",
+        entity_name: "Maple Co",
+        domain: "maple.ca",
+        title: "Maple Co breach",
+        summary: "Duplicate disclosure",
+        breach_date: "2026-12-01",
+        reported_at_ms: now - 1000,
+        pwn_count: 1000,
+        data_classes_json: '["Emails"]',
+        sector: "Retail",
+        severity: "high",
+        verification: "confirmed_breach",
+        is_canadian: 1,
+        reference_url: "https://xposedornot.com/xposed",
+        attribution: "XON",
+        ai_summary: null,
+        updated_at_ms: now - 1000,
+      },
+    ];
+    const deduped = deduplicateBreaches(sampleBreaches);
+    assert.equal(
+      JSON.stringify(buildBreachesJson({ breaches: sampleBreaches, deduplicated: deduped, generatedAtMs: now })),
+      JSON.stringify(buildBreachesJson({ breaches: sampleBreaches, generatedAtMs: now })),
+    );
+    assert.equal(
+      buildBreachesRssXml({ breaches: sampleBreaches, deduplicated: deduped, generatedAtMs: now }),
+      buildBreachesRssXml({ breaches: sampleBreaches, generatedAtMs: now }),
+    );
   });
 });

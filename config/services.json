@@ -756,7 +756,7 @@
         "bgp_monitor_ready": true
       },
       "region_filters": [],
-      "notes": "Direct Zoom OIDC discovery endpoint (AS209242 edge, AS30103 origin); official status page linked for visitors.",
+      "notes": "Direct Zoom OIDC JWKS signing-key endpoint (AS209242 edge, AS30103 origin); official status page linked for visitors.",
       "advisory_config": {
         "adapter": "statuspage_incidents",
         "url": "https://www.zoomstatus.com/api/v2/incidents/unresolved.json"
@@ -831,7 +831,7 @@
         "bgp_monitor_ready": true
       },
       "region_filters": [],
-      "notes": "Direct Atlassian identity OIDC discovery endpoint; official status page linked for visitors.",
+      "notes": "Direct Atlassian Identity JWKS signing-key endpoint; official status page linked for visitors.",
       "advisory_config": {
         "adapter": "statuspage_incidents",
         "url": "https://status.atlassian.com/api/v2/incidents/unresolved.json"
@@ -915,7 +915,7 @@
         "1password.ca",
         "Canada"
       ],
-      "notes": "Direct Canadian-region 1Password API gateway auth liveness probe (structured 401 JSON); official status page linked.",
+      "notes": "Direct Canadian-region 1Password API gateway CORS preflight OPTIONS liveness probe (204 with security headers); official status page linked.",
       "advisory_config": {
         "adapter": "statuspage_incidents",
         "url": "https://status.1password.com/api/v2/incidents/unresolved.json"
@@ -1001,7 +1001,7 @@
         "bgp_monitor_ready": true
       },
       "region_filters": [],
-      "notes": "Direct Okta OIDC discovery endpoint (AS16509 edge, AS19745 origin); official status page linked.",
+      "notes": "Direct Okta OAuth2 JWKS signing-key endpoint (AS16509 edge, AS19745 origin); official status page linked.",
       "advisory_config": {
         "adapter": "rss_atom",
         "url": "https://feeds.feedburner.com/OktaTrustRSS"
@@ -1465,7 +1465,7 @@
         "bgp_monitor_ready": false
       },
       "region_filters": [],
-      "notes": "Direct Clover REST API v3 liveness probe (structured 401 JSON); official status page linked.",
+      "notes": "Direct Clover REST API v3 CORS preflight OPTIONS liveness probe (200 with HSTS); official status page linked.",
       "advisory_config": {
         "adapter": "statuspage_incidents",
         "url": "https://status.clover.com/api/v2/incidents/unresolved.json"
@@ -1620,7 +1620,7 @@
       "region_filters": [
         "Canada"
       ],
-      "notes": "Direct Square Connect OIDC discovery endpoint (AS13335 edge, AS15211 origin); official status page linked.",
+      "notes": "Direct Square Connect OAuth2 JWKS signing-key endpoint (AS13335 edge, AS15211 origin); official status page linked.",
       "advisory_config": {
         "adapter": "statuspage_status",
         "url": "https://www.issquareup.com/api/v2/status.json"
@@ -1875,7 +1875,9 @@
         "energy-utilities",
         "saas-digital-commerce"
       ],
-      "ca_cloud_regions": []
+      "ca_cloud_regions": [
+        "aws:ca-central-1"
+      ]
     },
     {
       "slug": "intuit-quickbooks",
@@ -2011,7 +2013,7 @@
         "bgp_monitor_ready": false
       },
       "region_filters": [],
-      "notes": "Direct Xero Identity OIDC discovery endpoint; official status page linked.",
+      "notes": "Direct Xero Identity JWKS signing-key endpoint; official status page linked.",
       "advisory_config": {
         "adapter": "statuspage_incidents",
         "url": "https://status.xero.com/api/v2/incidents/unresolved.json"
@@ -2152,7 +2154,7 @@
         "bgp_monitor_ready": true
       },
       "region_filters": [],
-      "notes": "Direct Dayforce Identity OIDC discovery endpoint on own AS21787; official homepage linked.",
+      "notes": "Direct Dayforce Identity JWKS signing-key endpoint on own AS21787; official homepage linked.",
       "advisory_config": null,
       "sector_tags": [
         "financial-services",
@@ -2446,7 +2448,7 @@
         "bgp_monitor_ready": true
       },
       "region_filters": [],
-      "notes": "Direct TELUS OIDC discovery endpoint (AS13335 edge, AS852 backbone); official status article linked.",
+      "notes": "Direct TELUS OAuth2 JWKS signing-key endpoint (AS13335 edge, AS852 backbone); official status article linked.",
       "advisory_config": null,
       "sector_tags": [
         "financial-services",

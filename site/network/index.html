@@ -22,7 +22,7 @@
   <link rel="alternate" type="application/rss+xml" title="EyeEh Service Status RSS 2.0" href="https://data.eyeeh.ca/rss.xml">
   <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Breaches &amp; Advisories RSS 2.0" href="https://data.eyeeh.ca/breaches.xml">
   <link rel="alternate" type="application/atom+xml" title="EyeEh Incident Atom Feed" href="https://data.eyeeh.ca/feed.xml">
-  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=14">
+  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=15">
   <script src="/assets/js/network.js?v=8" defer></script>
 </head>
 <body>
@@ -84,7 +84,7 @@
         <span id="net-banner-glyph" class="status-glyph" aria-hidden="true">&#9679;</span>
         <div>
           <p id="net-banner-title" class="banner-title" data-i18n="banner_loading">Loading Canadian ISP BGP, DNS/DNSSEC &amp; probe telemetry</p>
-          <p id="net-banner-detail" class="banner-detail" data-i18n="banner_detail">Open telemetry aggregated from RIPEstat, RIPE Atlas, Georgia Tech IODA, PeeringDB Canadian IXPs, and DoH DNSSEC probes (1.1.1.1, 8.8.8.8, CIRA Canadian Shield). Hurricane Electric (bgp.he.net) and Cloudflare Radar portals are linked directly.</p>
+          <p id="net-banner-detail" class="banner-detail" data-i18n="banner_detail">Open telemetry aggregated from RIPEstat, RIPE Atlas, Georgia Tech IODA, PeeringDB Canadian IXPs, and DoH DNSSEC probes (1.1.1.1, 8.8.8.8, Quad9 9.9.9.9, CIRA Canadian Shield). Hurricane Electric (bgp.he.net) and Cloudflare Radar portals are linked directly.</p>
         </div>
       </div>
     </section>
@@ -172,7 +172,7 @@
         <h2 id="vendor-dns-heading" data-i18n="vendor_dns_heading">Monitored Service Host DNS &amp; DNSSEC</h2>
         <p id="vendor-dns-summary" class="section-note" data-i18n="vendor_dns_note">Staggered DoH A/DNSSEC verification across monitored vendor hostnames (1.1.1.1 &amp; 8.8.8.8).</p>
       </div>
-      <div id="vendor-dns-wrap" class="table-wrap"></div>
+      <div id="vendor-dns-wrap" class="table-wrap" tabindex="0" role="region" aria-labelledby="vendor-dns-heading"></div>
     </section>
 
     <section id="radar-section" aria-labelledby="radar-heading">
@@ -225,7 +225,7 @@
         </div>
       </div>
 
-      <div id="isp-table-wrap" class="table-wrap" tabindex="-1"></div>
+      <div id="isp-table-wrap" class="table-wrap" tabindex="0" role="region" aria-labelledby="isp-heading"></div>
       <noscript>
         <div class="card noscript-card">
           <h3>JavaScript Disabled</h3>
@@ -247,7 +247,7 @@
         <h2 id="ixp-heading" data-i18n="ixp_heading">Canadian Internet Exchange Points (PeeringDB)</h2>
         <p class="section-note" data-i18n="ixp_note">Refreshed daily from PeeringDB public API.</p>
       </div>
-      <div id="ixp-table-wrap" class="table-wrap"></div>
+      <div id="ixp-table-wrap" class="table-wrap" tabindex="0" role="region" aria-labelledby="ixp-heading"></div>
     </section>
 
     <details class="source-health-details" id="net-collectors-details">
@@ -289,6 +289,8 @@
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>

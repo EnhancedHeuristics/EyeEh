@@ -36,6 +36,10 @@ export function computeR2Key(artifactPath: string): string {
   return artifactPath.replace(/^\/+/, "");
 }
 
+export interface PublishArtifactsOptions {
+  onPut?: (digest: ArtifactDigestRow) => void;
+}
+
 /**
  * Computes SHA-256 hex digest for each artifact and calls bucket.put() ONLY when missing
  * from existingDigests or when digest, Content-Type, or Cache-Control changed.
@@ -45,6 +49,7 @@ export async function publishArtifactsDelta(
   existingDigests: ReadonlyMap<string, ArtifactDigestRow>,
   artifacts: readonly PublishArtifactItem[],
   nowMs: number,
+  options?: PublishArtifactsOptions,
 ): Promise<PublishResult> {
   const uploaded: string[] = [];
   const skipped: string[] = [];
@@ -78,15 +83,17 @@ export async function publishArtifactsDelta(
     });
 
     const byteLength = encodedBytes.byteLength;
-    uploaded.push(key);
-    updatedDigests.push({
+    const digestRow: ArtifactDigestRow = {
       artifact_key: key,
       content_sha256: digest,
       cache_control: item.cacheControl,
       content_type: item.contentType,
       byte_length: byteLength,
       published_at_ms: publishedAtMs,
-    });
+    };
+    uploaded.push(key);
+    updatedDigests.push(digestRow);
+    options?.onPut?.(digestRow);
   }
 
   return {

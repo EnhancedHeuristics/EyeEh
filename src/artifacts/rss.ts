@@ -5,6 +5,7 @@
  */
 
 import { deduplicateBreaches, isPlausibleEpochMs, toIsoStrict } from "./json.ts";
+import type { DeduplicatedBreach } from "./json.ts";
 import {
   MAX_SUMMARY_LEN,
   MAX_TITLE_LEN,
@@ -155,6 +156,7 @@ export function buildStatusRssXml(input: {
 /** Builds RSS 2.0 feed for Canadian entity breaches, ransomware claims & cyber advisories (/breaches.xml). */
 export function buildBreachesRssXml(input: {
   breaches: readonly BreachRow[];
+  deduplicated?: readonly DeduplicatedBreach[];
   generatedAtMs?: number;
   dataOrigin?: string;
   siteOrigin?: string;
@@ -162,7 +164,7 @@ export function buildBreachesRssXml(input: {
   const dataOrigin = trimTrailingSlashes(input.dataOrigin ?? DEFAULT_DATA_ORIGIN);
   const siteOrigin = trimTrailingSlashes(input.siteOrigin ?? DEFAULT_SITE_ORIGIN);
 
-  const sorted = deduplicateBreaches(input.breaches)
+  const sorted = (input.deduplicated ?? deduplicateBreaches(input.breaches))
     .map((entry) => entry.row)
     .sort((a, b) => {
       const ta = safeSortMs(a.reported_at_ms);

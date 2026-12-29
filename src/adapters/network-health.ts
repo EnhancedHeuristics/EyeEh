@@ -4,9 +4,9 @@
  * Pulls coalesced BGP, active probing, probe connectivity, IXP, and DNS/DNSSEC health
  * from open public APIs under strict E3/E6/E10 quarantine & pacing bounds:
  *  - DoH DNS/DNSSEC (15m): Cloudflare 1.1.1.1 JSON, Google 8.8.8.8 JSON, CIRA Canadian Shield & Quad9 9.9.9.9 RFC 8484 wireformat
- *  - IODA Georgia Tech (30m): batched BGP /24 + ping-slash24 signals & CA outage events
+ *  - IODA Georgia Tech (45m): batched BGP /24 + ping-slash24 signals & CA outage events
  *  - RIPE Atlas (60m): CA connected/disconnected probes & anchors per ASN
- *  - RIPEstat (6h country stats; rotating 2h/ASN as-overview + best-effort routing-status; sourceapp=eyeeh-titanhold)
+ *  - RIPEstat (6h country stats; rotating >= 6h/ASN as-overview + best-effort routing-status/announced-prefixes fallback; sourceapp=eyeeh-titanhold)
  *  - PeeringDB (24h): Canadian Internet Exchange Points (TorIX, ONIX, YYCIX, CANIX, VANIX, MBIX, etc.)
  */
 
@@ -594,6 +594,49 @@ export function parseRipestatRoutingStatusJson(jsonBody: string): {
   };
 }
 
+const IPV4_CIDR_RE = /^\d{1,3}(?:\.\d{1,3}){3}\/(\d{1,2})$/;
+
+export function parseRipestatAnnouncedPrefixesJson(jsonBody: string): {
+  v4_prefixes_ris: number | null;
+  v6_prefixes_ris: number | null;
+  v4_ips: number | null;
+} {
+  const parsed = JSON.parse(jsonBody) as { data?: { prefixes?: unknown } };
+  const prefixes = parsed.data?.prefixes;
+  if (!Array.isArray(prefixes)) {
+    return { v4_prefixes_ris: null, v6_prefixes_ris: null, v4_ips: null };
+  }
+  const seen = new Set<string>();
+  let v4Prefixes = 0;
+  let v6Prefixes = 0;
+  let v4Ips = 0;
+  for (const item of prefixes) {
+    if (typeof item !== "object" || item === null) continue;
+    const raw = (item as Record<string, unknown>).prefix;
+    if (typeof raw !== "string") continue;
+    const prefix = raw.trim();
+    if (!prefix || seen.has(prefix)) continue;
+    seen.add(prefix);
+    if (prefix.includes(":")) {
+      v6Prefixes += 1;
+      continue;
+    }
+    const match = IPV4_CIDR_RE.exec(prefix);
+    if (match) {
+      const mask = Number.parseInt(match[1], 10);
+      if (mask >= 0 && mask <= 32) {
+        v4Prefixes += 1;
+        v4Ips += 2 ** (32 - mask);
+      }
+    }
+  }
+  return {
+    v4_prefixes_ris: v4Prefixes,
+    v6_prefixes_ris: v6Prefixes,
+    v4_ips: Math.min(4_294_967_296, v4Ips),
+  };
+}
+
 export function parsePeeringDbIxpsJson(jsonBody: string): CaIxpEntry[] {
   const parsed = JSON.parse(jsonBody) as { data?: unknown };
   const list = Array.isArray(parsed.data) ? parsed.data : [];
@@ -716,7 +759,7 @@ export async function fetchDueCanadianNetworkHealth(
     err instanceof QuarantineError && typeof err.status === "number" ? err.status : 0;
 
   // Priority order (one collector group per tick, <= 4 outbound fetches total):
-  // 1. DoH DNS & DNSSEC checks (3 fetches, every 15m)
+  // 1. DoH DNS & DNSSEC checks (4 fetches, every 15m)
   if (isDue("net_doh_ca", CADENCE_DOH_MS)) {
     result.fetchedSources.push("net_doh_ca");
     let lastStatus = 200;
@@ -797,7 +840,7 @@ export async function fetchDueCanadianNetworkHealth(
     return result;
   }
 
-  // 2. IODA Georgia Tech batched BGP + ping-slash24 + CA events (4 fetches, every 30m)
+  // 2. IODA Georgia Tech batched BGP + ping-slash24 + CA events (4 fetches, every 45m)
   if (isDue("net_ioda_ca", CADENCE_IODA_MS)) {
     result.fetchedSources.push("net_ioda_ca");
     const nowSec = Math.floor(nowMs / 1000);
@@ -1129,7 +1172,7 @@ export async function fetchDueCanadianNetworkHealth(
     return result;
   }
 
-  // 6. RIPEstat rotating per-ASN refresh (3x as-overview + 1x routing-status = 4 fetches, >= 2h/ASN)
+  // 6. RIPEstat rotating per-ASN refresh (<= 4 fetches: up to 3x as-overview + 1x routing-status or announced-prefixes fallback, >= 6h/ASN)
   const staleAsns = CANADIAN_NETWORKS.filter((n) => {
     const prev = existingIsps.get(n.asn);
     return !prev?.last_ripestat_at_ms || nowMs - prev.last_ripestat_at_ms >= CADENCE_RIPESTAT_ASN_MS;
@@ -1158,12 +1201,17 @@ export async function fetchDueCanadianNetworkHealth(
         rsTargetAsn = candidate.asn;
       }
     }
+    // Run the routing-status target first so an announced-prefixes fallback still fits inside MAX_NETWORK_FETCHES_PER_TICK (4).
+    const orderedBatch = [
+      ...batch.filter((entry) => entry.asn === rsTargetAsn),
+      ...batch.filter((entry) => entry.asn !== rsTargetAsn),
+    ];
     let rsMetaUpdated = false;
     let anyOk = false;
     let anyFail = false;
     let lastStatus = 200;
 
-    for (const entry of batch) {
+    for (const entry of orderedBatch) {
       if (result.fetchCount >= MAX_NETWORK_FETCHES_PER_TICK) break;
       const row = getOrInitIsp(entry.asn);
       let overviewOk = false;
@@ -1210,7 +1258,23 @@ export async function fetchDueCanadianNetworkHealth(
           if (rs.ris_peers_v6_total !== null) row.ris_peers_v6_total = rs.ris_peers_v6_total;
           if (rs.observed_neighbours !== null) row.observed_neighbours = rs.observed_neighbours;
         } catch {
-          // RIPEstat routing-status can exceed 4s on huge transit ASNs; retain prior values.
+          // RIPEstat routing-status can exceed 4s on huge transit ASNs (e.g. AS852); fall back to announced-prefixes.
+          if (result.fetchCount < MAX_NETWORK_FETCHES_PER_TICK) {
+            try {
+              result.fetchCount += 1;
+              const apRes = await fetchQuarantined(
+                `https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS${entry.asn}&sourceapp=${SOURCE_APP}`,
+                RIPESTAT_HOSTS,
+                { fetchImpl, maxRedirects: 0, maxBytes: 524_288 },
+              );
+              const ap = parseRipestatAnnouncedPrefixesJson(apRes.body);
+              if (ap.v4_prefixes_ris !== null) row.v4_prefixes_ris = ap.v4_prefixes_ris;
+              if (ap.v6_prefixes_ris !== null) row.v6_prefixes_ris = ap.v6_prefixes_ris;
+              if (ap.v4_ips !== null) row.v4_ips = ap.v4_ips;
+            } catch {
+              // Announced-prefixes fallback is also best-effort; retain prior values.
+            }
+          }
         }
       }
 

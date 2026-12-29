@@ -93,6 +93,45 @@ class TestAtlasGenerator(unittest.TestCase):
         self.assertIn("build_atlas.py --check", wf_text)
         self.assertIn("CLOUDFLARE_API_TOKEN", wf_text)
 
+    def test_wave2_a11y_footer_url_and_cr_hardening(self) -> None:
+        html_text = (REPO_ROOT / "site" / "atlas" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('href="/assets/css/eyeeh.css?v=15"', html_text)
+        self.assertIn('id="footer-govdata-link" href="https://govdata.eyeeh.ca"', html_text)
+        self.assertIn(
+            '<strong data-i18n="footer_privacy_label">Privacy:</strong> <span data-i18n="footer_privacy">',
+            html_text,
+        )
+        for tab in ("facilities", "networks", "satellites", "energy_grid", "corridors", "resources"):
+            self.assertIn(f'id="tab-{tab}"', html_text)
+            self.assertIn(f'aria-controls="panel-{tab}"', html_text)
+            self.assertIn(f'id="panel-{tab}" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-{tab}" tabindex="0"', html_text)
+        self.assertIn('<dialog id="atlas-detail-dialog" class="atlas-dialog" closedby="any"', html_text)
+
+        for bad_url in (
+            "https://example.ca/path with space",
+            "https://example.ca/path\ninjected",
+            "https://example.ca\\path",
+            "https://intranet/path",
+            "https://foo.localhost/path",
+            "https://foo.internal/path",
+            "https://foo.home.arpa/path",
+            "https://example.ca./path",
+            "https://127.1/path",
+            "https://0x7f000001/path",
+        ):
+            with self.subTest(bad_url=bad_url):
+                with self.assertRaises(ValueError):
+                    build_atlas._check_https_url(bad_url, "test")
+
+        build_atlas._check_https_url("https://www.peeringdb.com/fac/1", "test")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config").mkdir(parents=True)
+            raw = (REPO_ROOT / "config" / "atlas.json").read_bytes()
+            (root / "config" / "atlas.json").write_bytes(raw.replace(b"\n", b"\r", 1))
+            self.assertNotEqual(build_atlas.main(["--check", "--repo-root", str(root)]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

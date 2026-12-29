@@ -22,7 +22,7 @@
   <link rel="alternate" type="application/rss+xml" title="EyeEh Service Status RSS 2.0" href="https://data.eyeeh.ca/rss.xml">
   <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Network &amp; BGP Health RSS 2.0" href="https://data.eyeeh.ca/network.xml">
   <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Breaches &amp; Advisories RSS 2.0" href="https://data.eyeeh.ca/breaches.xml">
-  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=14">
+  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=15">
   <link rel="stylesheet" href="/assets/css/editions.css?v=3">
   <script src="/assets/js/sector.js?v=2" defer></script>
 </head>
@@ -154,17 +154,17 @@
         </div>
       </div>
 
-      <aside id="sector-callout" class="ed-callout" aria-labelledby="callout-heading"></aside>
+      <aside id="sector-callout" class="ed-callout" aria-label="Why outages matter in this sector" data-i18n-aria="callout_impact_heading"></aside>
 
       <section class="sector-kb-cta" aria-labelledby="sector-kb-cta-heading">
         <div class="sector-kb-cta-copy">
-          <h2 id="sector-kb-cta-heading">Education &amp; Research IT Knowledgebase</h2>
-          <p>Student privacy (FIPPA / MFIPPA / POPA / Law 25), TCPS 2 (2022) research ethics, Tri-Agency RDM, STRAC/NRO research security, lab ransomware resilience, templates, and Canadian research/education programs.</p>
+          <h2 id="sector-kb-cta-heading" data-label-en="Education &amp; Research IT Knowledgebase" data-label-fr="Base de connaissances TI en éducation et recherche">Education &amp; Research IT Knowledgebase</h2>
+          <p id="sector-kb-cta-summary" data-label-en="Student privacy (FIPPA / MFIPPA / POPA / Law 25), TCPS 2 (2022) research ethics, Tri-Agency RDM, STRAC/NRO research security, lab ransomware resilience, templates, and Canadian research/education programs." data-label-fr="Protection des données étudiantes, éthique EPTC 2 (2022), gestion des données des Trois organismes, sécurité de la recherche, résilience des laboratoires, modèles et programmes canadiens.">Student privacy (FIPPA / MFIPPA / POPA / Law 25), TCPS 2 (2022) research ethics, Tri-Agency RDM, STRAC/NRO research security, lab ransomware resilience, templates, and Canadian research/education programs.</p>
         </div>
         <div class="kb-cta-row">
-          <a class="btn btn-small btn-primary" href="/knowledge/education-research/">Open Education &amp; Research Playbook →</a>
-          <a class="btn btn-small btn-secondary" href="/knowledge/registries/#sector=education-research">Approved &amp; Registered Operators</a>
-          <a class="btn btn-small btn-secondary" href="/knowledge/funding/#sector=education-research">Federal &amp; Provincial Funding</a>
+          <a id="sector-kb-cta-primary" class="btn btn-small btn-primary" href="/knowledge/education-research/" data-label-en="Open Education &amp; Research Playbook →" data-label-fr="Ouvrir le guide Éducation et recherche →">Open Education &amp; Research Playbook →</a>
+          <a id="sector-kb-cta-registries" class="btn btn-small btn-secondary" href="/knowledge/registries/#sector=education-research" data-i18n="kb_cta_registries">Approved &amp; Registered Operators</a>
+          <a id="sector-kb-cta-funding" class="btn btn-small btn-secondary" href="/knowledge/funding/#sector=education-research" data-i18n="kb_cta_funding">Federal &amp; Provincial Funding</a>
         </div>
       </section>
 
@@ -198,7 +198,7 @@
           <ul id="region-matrix" class="region-matrix" role="list"></ul>
         </div>
         <div id="region-table-wrap" class="region-table-wrap" tabindex="0" role="region" aria-labelledby="region-heading" hidden></div>
-        <section id="region-detail" class="region-detail" aria-labelledby="region-detail-title" aria-live="polite" tabindex="-1" hidden></section>
+        <section id="region-detail" class="region-detail" aria-label="Province and territory details" data-i18n-aria="region_detail_aria" aria-live="polite" tabindex="-1" hidden></section>
       </section>
 
       <div class="two-col">
@@ -311,6 +311,8 @@
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>

@@ -1,12 +1,24 @@
 import { handleMcpJsonRpc } from "./mcp.ts";
-import { constantTimeEqualString, issueChallenge, verifyChallengeSolution } from "./pow.ts";
+import {
+  computeEffectiveDifficultyBits,
+  constantTimeEqualSecret,
+  issueChallenge,
+  verifyChallengeSolution,
+} from "./pow.ts";
 import { classifyTipChannel, detectProhibitedPiiOrSecrets } from "./privacy.ts";
-import { sanitizeText, TIP_SCHEMA_V1, validateTipSubmission } from "./schema.ts";
+import {
+  sanitizeReflectedToken,
+  sanitizeText,
+  TIP_SCHEMA_V1,
+  validateTipSubmission,
+} from "./schema.ts";
 import {
   INITIAL_ESTIMATED_D1_WRITES,
   consumeNonceAndReserveQuotaAtomic,
+  deleteAdminTipOrCorroboration,
   getAdminTipDetail,
   getAdminTipStats,
+  getDailySubmissionCount,
   getPublicTipReceipt,
   isIntakeQuotaAvailable,
   isNonceUsed,
@@ -18,6 +30,8 @@ import {
 import type { Env, ObservedClientTelemetry } from "./types.ts";
 
 const DEFAULT_MAX_BODY_BYTES = 32_768;
+const MIN_BODY_BYTES = 1_024;
+const MAX_BODY_BYTES_CAP = 65_536;
 const DEFAULT_POW_BITS = 18;
 const DEFAULT_POW_TTL = 600;
 
@@ -32,6 +46,12 @@ interface CfRequestMetadata {
   colo?: string;
   httpProtocol?: string;
   tlsVersion?: string;
+}
+
+function getAllowedOrigin(env: Env): string {
+  return env.ALLOWED_ORIGIN && env.ALLOWED_ORIGIN.startsWith("https://")
+    ? env.ALLOWED_ORIGIN
+    : "https://eyeeh.ca";
 }
 
 function extractObservedTelemetry(
@@ -66,11 +86,12 @@ function extractObservedTelemetry(
 }
 
 function baseHeaders(env: Env, extra?: Record<string, string>): Headers {
-  const origin = env.ALLOWED_ORIGIN && env.ALLOWED_ORIGIN.startsWith("https://")
-    ? env.ALLOWED_ORIGIN
-    : "https://eyeeh.ca";
+  const origin = getAllowedOrigin(env);
   const h = new Headers({
     "Content-Type": "application/json; charset=utf-8",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+    "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "X-Robots-Tag": "noindex, nofollow",
@@ -94,11 +115,50 @@ function jsonResponse(
   body: unknown,
   status = 200,
   extraHeaders?: Record<string, string>,
+  headOnly = false,
 ): Response {
-  return new Response(JSON.stringify(body, null, 2), {
-    status,
-    headers: baseHeaders(env, extraHeaders),
-  });
+  const headers = baseHeaders(env, extraHeaders);
+  if (headOnly) {
+    return new Response(null, { status, headers });
+  }
+  return new Response(JSON.stringify(body, null, 2), { status, headers });
+}
+
+function validateOriginHeader(
+  request: Request,
+  env: Env,
+): { ok: true } | { ok: false; status: number; error: string; message: string } {
+  const origin = request.headers.get("origin");
+  if (origin === null) {
+    // Allow non-browser CLI/MCP clients that do not emit an Origin header.
+    return { ok: true };
+  }
+  const allowed = getAllowedOrigin(env);
+  if (origin.trim() !== allowed) {
+    return {
+      ok: false,
+      status: 403,
+      error: "forbidden_origin",
+      message: "Cross-origin requests from untrusted Origin headers are not permitted.",
+    };
+  }
+  return { ok: true };
+}
+
+function validateJsonContentType(
+  request: Request,
+): { ok: true } | { ok: false; status: number; error: string; message: string } {
+  const raw = request.headers.get("content-type") ?? "";
+  const mediaType = raw.split(";")[0].trim().toLowerCase();
+  if (mediaType !== "application/json") {
+    return {
+      ok: false,
+      status: 415,
+      error: "unsupported_media_type",
+      message: "Content-Type must be application/json.",
+    };
+  }
+  return { ok: true };
 }
 
 async function readBoundedJson(
@@ -160,9 +220,9 @@ async function readBoundedJson(
     }
   }
   const actualBytes = rawBytes.byteLength;
-  const rawText = new TextDecoder("utf-8", { fatal: false }).decode(rawBytes);
 
   try {
+    const rawText = new TextDecoder("utf-8", { fatal: true }).decode(rawBytes);
     return { ok: true, data: JSON.parse(rawText), byteLength: actualBytes };
   } catch {
     return {
@@ -174,8 +234,8 @@ async function readBoundedJson(
   }
 }
 
-function checkAdminAuth(request: Request, env: Env): boolean {
-  if (!env.ADMIN_TOKEN || env.ADMIN_TOKEN.length < 24) {
+async function checkAdminAuth(request: Request, env: Env): Promise<boolean> {
+  if (!env.ADMIN_TOKEN || env.ADMIN_TOKEN.trim().length < 24) {
     return false;
   }
   const auth = request.headers.get("authorization") ?? "";
@@ -183,7 +243,10 @@ function checkAdminAuth(request: Request, env: Env): boolean {
     return false;
   }
   const supplied = auth.slice("Bearer ".length).trim();
-  return constantTimeEqualString(supplied, env.ADMIN_TOKEN);
+  if (!supplied) {
+    return false;
+  }
+  return constantTimeEqualSecret(supplied, env.ADMIN_TOKEN);
 }
 
 function parseIntEnv(value: string | undefined, fallback: number): number {
@@ -200,8 +263,12 @@ export async function processTipSubmission(
   payloadBytes: number,
   runtime?: WorkerRuntimeOptions,
 ): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
+  const nowMs = runtime?.nowMs ? runtime.nowMs() : Date.now();
+  const minPowBits = parseIntEnv(env.POW_DIFFICULTY_BITS, DEFAULT_POW_BITS);
+  const maxPowTtl = parseIntEnv(env.POW_TTL_SECONDS, DEFAULT_POW_TTL);
+
   // 1. Cheapest gate first: deterministic schema validation
-  const validated = validateTipSubmission(rawPayload);
+  const validated = validateTipSubmission(rawPayload, nowMs);
   if (!validated.ok) {
     return {
       httpStatus: 400,
@@ -210,7 +277,7 @@ export async function processTipSubmission(
   }
   const submission = validated.value;
 
-  // 2. Hard privacy & secret screen (rejects SIN, OHIP, payment card, PEM keys, API tokens, bulk creds)
+  // 2. Hard privacy & secret screen (rejects SIN, OHIP/RAMQ/PHN, payment cards, PEM/PGP keys, API/Bearer tokens, DB URIs, bulk creds)
   const piiCheck = detectProhibitedPiiOrSecrets(submission);
   if (!piiCheck.ok) {
     return {
@@ -224,18 +291,17 @@ export async function processTipSubmission(
     };
   }
 
-  const nowMs = runtime?.nowMs ? runtime.nowMs() : Date.now();
-
-  // 3. In-memory HMAC-SHA256 Hashcash PoW verification
+  // 3. In-memory HMAC-SHA256 Hashcash PoW verification with configured difficulty floor & TTL bound
   const powCheck = await verifyChallengeSolution(
     env.POW_SECRET,
     submission.pow.challenge_token,
     submission.pow.nonce,
     nowMs,
+    { minDifficultyBits: minPowBits, maxTtlSeconds: maxPowTtl },
   );
   if (!powCheck.ok || !powCheck.challengeId || !powCheck.expiresAt || !powCheck.difficultyBits) {
     return {
-      httpStatus: 403,
+      httpStatus: powCheck.errorCode === "server_misconfigured" ? 500 : 403,
       body: {
         error: powCheck.errorCode ?? "pow_failed",
         message: powCheck.errorMessage ?? "Proof-of-work verification failed.",
@@ -270,8 +336,6 @@ export async function processTipSubmission(
   }
 
   // 6. Atomic single-batch nonce consumption + daily quota reservation (E5 shared-account protection).
-  //    Guarantees concurrent bursts at the cap boundary (e.g. submissions = 249) write 0 extra nonces
-  //    and run 0 cleanup DELETEs, while concurrent replays never consume quota.
   const gateOutcome = await consumeNonceAndReserveQuotaAtomic(
     env.DB,
     powCheck.challengeId,
@@ -322,7 +386,7 @@ export async function processTipSubmission(
     nowMs,
   );
 
-  // 9. Reconcile actual D1 writes (including index writes and bounded nonce cleanup)
+  // 9. Reconcile actual D1 writes (including index writes and headroom-aware nonce cleanup)
   //    back into intake_quota_ledger so the 2,500/day circuit breaker is enforceable.
   const actualWrites = gateOutcome.writes + stored.d1_writes;
   const hasRowsWrittenMeta = gateOutcome.hasRowsWrittenMeta || stored.has_rows_written_meta;
@@ -355,195 +419,298 @@ export function createWorkerHandler(runtime?: WorkerRuntimeOptions) {
         const path = url.pathname;
         const method = request.method.toUpperCase();
 
-      if (method === "OPTIONS") {
-        return new Response(null, { status: 204, headers: baseHeaders(env) });
-      }
-
-      if (!env.POW_SECRET || env.POW_SECRET.length < 16) {
-        return jsonResponse(
-          env,
-          { error: "server_misconfigured", message: "POW_SECRET is not configured." },
-          500,
-        );
-      }
-
-      const maxBytes = parseIntEnv(env.MAX_BODY_BYTES, DEFAULT_MAX_BODY_BYTES);
-      const powBits = parseIntEnv(env.POW_DIFFICULTY_BITS, DEFAULT_POW_BITS);
-      const powTtl = parseIntEnv(env.POW_TTL_SECONDS, DEFAULT_POW_TTL);
-      const nowMs = runtime?.nowMs ? runtime.nowMs() : Date.now();
-
-      if (method === "GET" && (path === "/" || path === "/v1")) {
-        return jsonResponse(
-          env,
-          {
-            service: "EyeEh Public Breach Intake",
-            version: "1.0.0",
-            status: "private-staging-only",
-            notice:
-              "Do not submit SINs, health card numbers, patient charts, payment cards, passwords, or private keys.",
-            security_contact: "security@titanhold.ca",
-            endpoints: {
-              health: "GET /health",
-              schema: "GET /v1/schema",
-              challenge: "GET /v1/challenge",
-              submit_tip: "POST /v1/tips",
-              tip_status: "GET /v1/tips/{id}",
-              mcp_streamable_http: "POST /mcp",
-            },
-          },
-          200,
-          { "Cache-Control": "public, max-age=300" },
-        );
-      }
-
-      if (method === "GET" && path === "/health") {
-        return jsonResponse(env, { ok: true, mode: "stateless-free-tier" });
-      }
-
-      if (method === "GET" && path === "/v1/schema") {
-        return jsonResponse(env, TIP_SCHEMA_V1, 200, { "Cache-Control": "public, max-age=300" });
-      }
-
-      if (method === "GET" && path === "/v1/challenge") {
-        const challenge = await issueChallenge(env.POW_SECRET, powBits, powTtl, nowMs);
-        return jsonResponse(env, challenge);
-      }
-
-      if (method === "POST" && path === "/v1/tips") {
-        const parsed = await readBoundedJson(request, maxBytes);
-        if (!parsed.ok) {
-          return jsonResponse(env, { error: parsed.error, message: parsed.message }, parsed.status);
+        if (method === "OPTIONS") {
+          const headers = baseHeaders(env, { "Access-Control-Max-Age": "600" });
+          headers.delete("Content-Type");
+          return new Response(null, { status: 204, headers });
         }
-        const outcome = await processTipSubmission(
-          parsed.data,
-          env,
-          request,
-          "rest",
-          parsed.byteLength,
-          runtime,
-        );
-        return jsonResponse(env, outcome.body, outcome.httpStatus);
-      }
 
-      if (method === "GET" && path.startsWith("/v1/tips/")) {
-        const id = path.slice("/v1/tips/".length).trim();
-        const receipt = await getPublicTipReceipt(env.DB, id);
-        if (!receipt) {
-          return jsonResponse(env, { error: "not_found", message: "Tip ID not found." }, 404);
+        if (!env.POW_SECRET || env.POW_SECRET.trim().length < 16) {
+          return jsonResponse(
+            env,
+            { error: "server_misconfigured", message: "POW_SECRET is not configured." },
+            500,
+          );
         }
-        return jsonResponse(env, receipt);
-      }
 
-      if (path === "/mcp") {
-        if (method === "GET") {
+        const maxBytes = Math.max(
+          MIN_BODY_BYTES,
+          Math.min(MAX_BODY_BYTES_CAP, parseIntEnv(env.MAX_BODY_BYTES, DEFAULT_MAX_BODY_BYTES)),
+        );
+        const powBits = parseIntEnv(env.POW_DIFFICULTY_BITS, DEFAULT_POW_BITS);
+        const powTtl = parseIntEnv(env.POW_TTL_SECONDS, DEFAULT_POW_TTL);
+        const nowMs = runtime?.nowMs ? runtime.nowMs() : Date.now();
+        const isHead = method === "HEAD";
+
+        if ((method === "GET" || isHead) && (path === "/" || path === "/v1")) {
           return jsonResponse(
             env,
             {
-              error: "method_not_allowed",
-              message:
-                "Stateless Streamable HTTP MCP only (no SSE). Send JSON-RPC 2.0 via POST /mcp.",
+              service: "EyeEh Public Breach Intake",
+              version: "1.0.0",
+              status: "private-staging-only",
+              notice:
+                "Do not submit SINs, health card numbers, patient charts, payment cards, passwords, or private keys.",
+              security_contact: "security@titanhold.ca",
+              endpoints: {
+                health: "GET /health",
+                schema: "GET /v1/schema",
+                challenge: "GET /v1/challenge",
+                submit_tip: "POST /v1/tips",
+                tip_status: "GET /v1/tips/{id}",
+                mcp_streamable_http: "POST /mcp",
+              },
             },
-            405,
-            { Allow: "POST, OPTIONS" },
+            200,
+            { "Cache-Control": "public, max-age=300" },
+            isHead,
           );
         }
-        if (method !== "POST") {
-          return jsonResponse(env, { error: "method_not_allowed" }, 405, {
-            Allow: "POST, OPTIONS",
+
+        if ((method === "GET" || isHead) && path === "/health") {
+          return jsonResponse(env, { ok: true, mode: "stateless-free-tier" }, 200, undefined, isHead);
+        }
+
+        if ((method === "GET" || isHead) && path === "/v1/schema") {
+          return jsonResponse(
+            env,
+            TIP_SCHEMA_V1,
+            200,
+            { "Cache-Control": "public, max-age=300" },
+            isHead,
+          );
+        }
+
+        if (method === "GET" && path === "/v1/challenge") {
+          const utcDay = new Date(nowMs).toISOString().slice(0, 10);
+          const dailySubmissions = await getDailySubmissionCount(env.DB, utcDay);
+          const effectiveBits = computeEffectiveDifficultyBits(powBits, dailySubmissions);
+          const challenge = await issueChallenge(env.POW_SECRET, effectiveBits, powTtl, nowMs);
+          return jsonResponse(env, challenge);
+        }
+
+        if (method === "POST" && path === "/v1/tips") {
+          const originCheck = validateOriginHeader(request, env);
+          if (!originCheck.ok) {
+            return jsonResponse(
+              env,
+              { error: originCheck.error, message: originCheck.message },
+              originCheck.status,
+            );
+          }
+          const ctCheck = validateJsonContentType(request);
+          if (!ctCheck.ok) {
+            return jsonResponse(
+              env,
+              { error: ctCheck.error, message: ctCheck.message },
+              ctCheck.status,
+            );
+          }
+          const parsed = await readBoundedJson(request, maxBytes);
+          if (!parsed.ok) {
+            return jsonResponse(
+              env,
+              { error: parsed.error, message: parsed.message },
+              parsed.status,
+            );
+          }
+          const outcome = await processTipSubmission(
+            parsed.data,
+            env,
+            request,
+            "rest",
+            parsed.byteLength,
+            runtime,
+          );
+          return jsonResponse(env, outcome.body, outcome.httpStatus);
+        }
+
+        if (method === "GET" && path.startsWith("/v1/tips/")) {
+          const id = path.slice("/v1/tips/".length).trim();
+          const receipt = await getPublicTipReceipt(env.DB, id);
+          if (!receipt) {
+            return jsonResponse(env, { error: "not_found", message: "Tip ID not found." }, 404);
+          }
+          return jsonResponse(env, receipt);
+        }
+
+        if (path === "/mcp") {
+          if (method === "GET") {
+            return jsonResponse(
+              env,
+              {
+                error: "method_not_allowed",
+                message:
+                  "Stateless Streamable HTTP MCP only (no SSE). Send JSON-RPC 2.0 via POST /mcp.",
+              },
+              405,
+              { Allow: "POST, OPTIONS" },
+            );
+          }
+          if (method !== "POST") {
+            return jsonResponse(env, { error: "method_not_allowed" }, 405, {
+              Allow: "POST, OPTIONS",
+            });
+          }
+          const originCheck = validateOriginHeader(request, env);
+          if (!originCheck.ok) {
+            return jsonResponse(
+              env,
+              { jsonrpc: "2.0", id: null, error: { code: -32600, message: originCheck.message } },
+              originCheck.status,
+            );
+          }
+          const ctCheck = validateJsonContentType(request);
+          if (!ctCheck.ok) {
+            return jsonResponse(
+              env,
+              { jsonrpc: "2.0", id: null, error: { code: -32600, message: ctCheck.message } },
+              ctCheck.status,
+            );
+          }
+          const parsed = await readBoundedJson(request, maxBytes);
+          if (!parsed.ok) {
+            return jsonResponse(
+              env,
+              { jsonrpc: "2.0", id: null, error: { code: -32700, message: parsed.message } },
+              parsed.status,
+            );
+          }
+          const utcDay = new Date(nowMs).toISOString().slice(0, 10);
+          const mcpOutcome = await handleMcpJsonRpc(parsed.data, env, {
+            submitTip: (payload) =>
+              processTipSubmission(payload, env, request, "mcp", parsed.byteLength, runtime),
+            getPowDifficultyBits: async () => {
+              const dailySubmissions = await getDailySubmissionCount(env.DB, utcDay);
+              return computeEffectiveDifficultyBits(powBits, dailySubmissions);
+            },
+            powTtlSeconds: powTtl,
+            nowMs,
           });
+          if (mcpOutcome.body === null) {
+            return new Response(null, { status: mcpOutcome.status, headers: baseHeaders(env) });
+          }
+          return jsonResponse(env, mcpOutcome.body, mcpOutcome.status);
         }
-        const parsed = await readBoundedJson(request, maxBytes);
-        if (!parsed.ok) {
-          return jsonResponse(
-            env,
-            { jsonrpc: "2.0", id: null, error: { code: -32700, message: parsed.message } },
-            parsed.status,
+
+        // Authenticated private triage endpoints
+        if (path === "/v1/admin/stats" && method === "GET") {
+          if (!(await checkAdminAuth(request, env))) {
+            return jsonResponse(env, { error: "unauthorized" }, 401);
+          }
+          const stats = await getAdminTipStats(env.DB);
+          return jsonResponse(env, stats);
+        }
+
+        if (path === "/v1/admin/tips" && method === "GET") {
+          if (!(await checkAdminAuth(request, env))) {
+            return jsonResponse(env, { error: "unauthorized" }, 401);
+          }
+          const tips = await listAdminTips(env.DB, {
+            channel: url.searchParams.get("channel") ?? undefined,
+            status: url.searchParams.get("status") ?? undefined,
+            sector: url.searchParams.get("sector") ?? undefined,
+            jurisdiction: url.searchParams.get("jurisdiction") ?? undefined,
+            limit: parseIntEnv(url.searchParams.get("limit") ?? undefined, 25),
+          });
+          return jsonResponse(env, { count: tips.length, tips });
+        }
+
+        if (path.startsWith("/v1/admin/tips/") && method === "GET") {
+          if (!(await checkAdminAuth(request, env))) {
+            return jsonResponse(env, { error: "unauthorized" }, 401);
+          }
+          const id = path.slice("/v1/admin/tips/".length).trim();
+          const detail = await getAdminTipDetail(env.DB, id);
+          if (!detail) {
+            return jsonResponse(env, { error: "not_found", message: "Tip ID not found." }, 404);
+          }
+          return jsonResponse(env, detail);
+        }
+
+        if (path.startsWith("/v1/admin/tips/") && method === "PATCH") {
+          const originCheck = validateOriginHeader(request, env);
+          if (!originCheck.ok) {
+            return jsonResponse(
+              env,
+              { error: originCheck.error, message: originCheck.message },
+              originCheck.status,
+            );
+          }
+          if (!(await checkAdminAuth(request, env))) {
+            return jsonResponse(env, { error: "unauthorized" }, 401);
+          }
+          const ctCheck = validateJsonContentType(request);
+          if (!ctCheck.ok) {
+            return jsonResponse(
+              env,
+              { error: ctCheck.error, message: ctCheck.message },
+              ctCheck.status,
+            );
+          }
+          const id = path.slice("/v1/admin/tips/".length).trim();
+          const parsed = await readBoundedJson(request, 2048);
+          if (!parsed.ok) {
+            return jsonResponse(
+              env,
+              { error: parsed.error, message: parsed.message },
+              parsed.status,
+            );
+          }
+          const nextStatus =
+            typeof parsed.data === "object" &&
+            parsed.data !== null &&
+            typeof (parsed.data as Record<string, unknown>).status === "string"
+              ? ((parsed.data as Record<string, unknown>).status as string)
+              : "";
+          const updated = await updateAdminTipStatus(
+            env.DB,
+            id,
+            nextStatus,
+            new Date(nowMs).toISOString(),
           );
+          if (!updated) {
+            return jsonResponse(
+              env,
+              { error: "update_failed", message: "Unknown tip ID or invalid status." },
+              400,
+            );
+          }
+          return jsonResponse(env, { ok: true, id, status: nextStatus });
         }
-        const mcpOutcome = await handleMcpJsonRpc(parsed.data, env, {
-          submitTip: (payload) =>
-            processTipSubmission(payload, env, request, "mcp", parsed.byteLength, runtime),
-          powDifficultyBits: powBits,
-          powTtlSeconds: powTtl,
-          nowMs,
-        });
-        if (mcpOutcome.body === null) {
-          return new Response(null, { status: mcpOutcome.status, headers: baseHeaders(env) });
-        }
-        return jsonResponse(env, mcpOutcome.body, mcpOutcome.status);
-      }
 
-      // Authenticated private triage endpoints
-      if (path === "/v1/admin/stats" && method === "GET") {
-        if (!checkAdminAuth(request, env)) {
-          return jsonResponse(env, { error: "unauthorized" }, 401);
+        if (path.startsWith("/v1/admin/tips/") && method === "DELETE") {
+          const originCheck = validateOriginHeader(request, env);
+          if (!originCheck.ok) {
+            return jsonResponse(
+              env,
+              { error: originCheck.error, message: originCheck.message },
+              originCheck.status,
+            );
+          }
+          if (!(await checkAdminAuth(request, env))) {
+            return jsonResponse(env, { error: "unauthorized" }, 401);
+          }
+          const id = path.slice("/v1/admin/tips/".length).trim();
+          const outcome = await deleteAdminTipOrCorroboration(
+            env.DB,
+            id,
+            new Date(nowMs).toISOString(),
+          );
+          if (!outcome.deleted) {
+            return jsonResponse(env, { error: "not_found", message: "Tip ID not found." }, 404);
+          }
+          return jsonResponse(env, { ok: true, ...outcome });
         }
-        const stats = await getAdminTipStats(env.DB);
-        return jsonResponse(env, stats);
-      }
 
-      if (path === "/v1/admin/tips" && method === "GET") {
-        if (!checkAdminAuth(request, env)) {
-          return jsonResponse(env, { error: "unauthorized" }, 401);
-        }
-        const tips = await listAdminTips(env.DB, {
-          channel: url.searchParams.get("channel") ?? undefined,
-          status: url.searchParams.get("status") ?? undefined,
-          sector: url.searchParams.get("sector") ?? undefined,
-          jurisdiction: url.searchParams.get("jurisdiction") ?? undefined,
-          limit: parseIntEnv(url.searchParams.get("limit") ?? undefined, 25),
-        });
-        return jsonResponse(env, { count: tips.length, tips });
-      }
-
-      if (path.startsWith("/v1/admin/tips/") && method === "GET") {
-        if (!checkAdminAuth(request, env)) {
-          return jsonResponse(env, { error: "unauthorized" }, 401);
-        }
-        const id = path.slice("/v1/admin/tips/".length).trim();
-        const detail = await getAdminTipDetail(env.DB, id);
-        if (!detail) {
-          return jsonResponse(env, { error: "not_found", message: "Tip ID not found." }, 404);
-        }
-        return jsonResponse(env, detail);
-      }
-
-      if (path.startsWith("/v1/admin/tips/") && method === "PATCH") {
-        if (!checkAdminAuth(request, env)) {
-          return jsonResponse(env, { error: "unauthorized" }, 401);
-        }
-        const id = path.slice("/v1/admin/tips/".length).trim();
-        const parsed = await readBoundedJson(request, 2048);
-        if (!parsed.ok) {
-          return jsonResponse(env, { error: parsed.error, message: parsed.message }, parsed.status);
-        }
-        const nextStatus =
-          typeof parsed.data === "object" &&
-          parsed.data !== null &&
-          typeof (parsed.data as Record<string, unknown>).status === "string"
-            ? ((parsed.data as Record<string, unknown>).status as string)
-            : "";
-        const updated = await updateAdminTipStatus(
-          env.DB,
-          id,
-          nextStatus,
-          new Date(nowMs).toISOString(),
+        return jsonResponse(
+          env,
+          {
+            error: "not_found",
+            message: `Unknown route: ${sanitizeReflectedToken(method, 16)} ${sanitizeReflectedToken(path)}`,
+          },
+          404,
         );
-        if (!updated) {
-          return jsonResponse(
-            env,
-            { error: "update_failed", message: "Unknown tip ID or invalid status." },
-            400,
-          );
-        }
-        return jsonResponse(env, { ok: true, id, status: nextStatus });
-      }
-
-      return jsonResponse(
-        env,
-        { error: "not_found", message: `Unknown route: ${method} ${path}` },
-        404,
-      );
       } catch {
         return jsonResponse(
           env,

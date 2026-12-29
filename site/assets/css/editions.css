@@ -65,6 +65,10 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --ed-band-ready-border: #10b981;
+    --ed-band-watch-border: #fbbf24;
+    --ed-band-atrisk-border: #fb923c;
+    --ed-band-impaired-border: #f87171;
+    --ed-band-nodata-border: #a8a29e;
     --ed-meter-track: #2e2925;
     --ed-meter-good: #7bd8b1;
     --ed-meter-warn: #fef08a;
@@ -74,6 +78,10 @@
 
 html[data-theme="dark"] {
   --ed-band-ready-border: #10b981;
+  --ed-band-watch-border: #fbbf24;
+  --ed-band-atrisk-border: #fb923c;
+  --ed-band-impaired-border: #f87171;
+  --ed-band-nodata-border: #a8a29e;
   --ed-meter-track: #2e2925;
   --ed-meter-good: #7bd8b1;
   --ed-meter-warn: #fef08a;

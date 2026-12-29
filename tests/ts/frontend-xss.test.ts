@@ -286,8 +286,37 @@ describe("EyeEh pure-static frontend security & invariants", () => {
     const privacyHtml = readFileSync(join(SITE_DIR, "privacy", "index.html"), "utf8");
     assert.equal(/<script\b/i.test(privacyHtml), false, "privacy/index.html must contain zero script tags");
     assert.ok(privacyHtml.includes('<meta name="color-scheme" content="light dark">'));
+    assert.ok(privacyHtml.includes("govdata.eyeeh.ca"));
+    assert.ok(privacyHtml.includes('id="fr-summary-table"'));
+    assert.ok(privacyHtml.includes('<h3 id="fr-scope">'));
     const regionUnavailableHtml = readFileSync(join(SITE_DIR, "region-unavailable", "index.html"), "utf8");
     assert.equal(/<script\b/i.test(regionUnavailableHtml), false, "region-unavailable/index.html must contain zero script tags");
+
+    // Wave 2: hand-authored HTML CSS cache-buster parity (?v=15) & GovData (CA) footer links
+    for (const rel of [
+      "index.html",
+      join("network", "index.html"),
+      join("breaches", "index.html"),
+      join("builder", "index.html"),
+      join("privacy", "index.html"),
+      join("region-unavailable", "index.html"),
+      "404.html",
+    ]) {
+      const html = readFileSync(join(SITE_DIR, rel), "utf8");
+      assert.equal(html.includes("/assets/css/eyeeh.css?v=15"), true, `${rel} must load eyeeh.css?v=15`);
+    }
+    for (const rel of [
+      "index.html",
+      join("network", "index.html"),
+      join("breaches", "index.html"),
+      join("builder", "index.html"),
+      join("privacy", "index.html"),
+    ]) {
+      const html = readFileSync(join(SITE_DIR, rel), "utf8");
+      assert.equal(html.includes('id="footer-govdata-link"'), true, `${rel} must include GovData (CA) footer link`);
+    }
+    assert.equal(builderHtml.includes('href="/intelligence/"'), true, "builder/index.html must link /intelligence/");
+    assert.equal(builderHtml.includes("<h2>JavaScript Required for Interactive Builder</h2>"), true);
 
     const sitemapXml = readFileSync(SITEMAP_PATH, "utf8");
     const locMatches = [...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
@@ -361,6 +390,7 @@ describe("EyeEh pure-static frontend security & invariants", () => {
     assert.ok(css.includes("--st-degraded-bg: #eab308"));
     assert.ok(css.includes("--st-degraded-fg: #0f172a"));
     assert.ok(css.includes("prefers-reduced-motion: reduce"));
+    assert.ok(css.includes('textarea, summary, [tabindex="0"], [tabindex="-1"]):focus-visible'));
 
     for (const directive of [
       "default-src 'self'",

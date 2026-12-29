@@ -12,6 +12,7 @@ import hashlib
 import html
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -21,7 +22,17 @@ ENTITIES_PATH = REPO_ROOT / "site" / "assets" / "data" / "entities-index.json"
 LITIGATION_PATH = REPO_ROOT / "site" / "assets" / "data" / "litigation-feed.json"
 OUT_HTML = REPO_ROOT / "site" / "intelligence" / "index.html"
 
-EYEEH_CSS_HREF = "/assets/css/eyeeh.css?v=14"
+FORBIDDEN_TITLE_RE = re.compile(
+    r"\b(?:" + "eng" + r"ineer\w*|ing[e\u00e9]nieur\w*|ing[e\u00e9]nierie\w*)",
+    re.IGNORECASE,
+)
+UUID_RE = re.compile(
+    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
+    re.IGNORECASE,
+)
+HEX32_RE = re.compile(r"\b[0-9a-f]{32}\b", re.IGNORECASE)
+
+EYEEH_CSS_HREF = "/assets/css/eyeeh.css?v=15"
 EDITIONS_CSS_HREF = "/assets/css/editions.css?v=3"
 KNOWLEDGE_CSS_HREF = "/assets/css/knowledge.css?v=3"
 INTELLIGENCE_JS_SRC = "/assets/js/intelligence.js?v=2"
@@ -72,6 +83,24 @@ def _atomic_write_text_lf(path: Path, text: str) -> None:
         raise
 
 
+def _read_clean_json(path: Path) -> dict:
+    raw = path.read_bytes()
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raise ValueError(f"UTF-8 BOM not allowed in {path} (E11)")
+    if b"\r" in raw:
+        raise ValueError(f"CR/CRLF line endings not allowed in {path} (E11)")
+    return json.loads(raw.decode("utf-8"))
+
+
+def _validate_rendered_html(content: str, label: str = "site/intelligence/index.html") -> None:
+    if "\r" in content:
+        raise ValueError(f"Generated CR in {label} (E11)")
+    if FORBIDDEN_TITLE_RE.search(content):
+        raise ValueError(f"Protected title detected in {label} (E12)")
+    if UUID_RE.search(content) or HEX32_RE.search(content):
+        raise ValueError(f"Raw UUID or 32-hex identifier detected in {label} (E11)")
+
+
 def render_page(repo_root: Path | None = None) -> str:
     root = repo_root.resolve() if repo_root is not None else REPO_ROOT
     entities_path = root / "site" / "assets" / "data" / "entities-index.json"
@@ -81,11 +110,11 @@ def render_page(repo_root: Path | None = None) -> str:
     lit_summary = {"total_cases": 0, "sources_active": 0, "sources_total": 0}
     snap_date = "2026-12-23"
     if entities_path.is_file():
-        doc = json.loads(entities_path.read_text(encoding="utf-8"))
+        doc = _read_clean_json(entities_path)
         ent_summary = doc.get("summary", ent_summary)
         snap_date = str(doc.get("snapshot_date") or snap_date)
     if litigation_path.is_file():
-        doc = json.loads(litigation_path.read_text(encoding="utf-8"))
+        doc = _read_clean_json(litigation_path)
         lit_summary = doc.get("summary", lit_summary)
 
     ent_v = _short_sha256(entities_path)
@@ -93,7 +122,7 @@ def render_page(repo_root: Path | None = None) -> str:
     entities_href = f"/assets/data/entities-index.json?v={ent_v}"
     litigation_href = f"/assets/data/litigation-feed.json?v={lit_v}"
 
-    return f"""<!DOCTYPE html>
+    rendered = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -113,6 +142,10 @@ def render_page(repo_root: Path | None = None) -> str:
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="EyeEh — Canadian Entity Impact &amp; Legal Litigation Intelligence">
   <meta name="twitter:description" content="Centralized Canadian entity impact database and cyber/privacy legal litigation monitor.">
+  <link rel="alternate" type="application/atom+xml" title="EyeEh Incident Atom Feed" href="https://data.eyeeh.ca/feed.xml">
+  <link rel="alternate" type="application/rss+xml" title="EyeEh Service Status RSS 2.0" href="https://data.eyeeh.ca/rss.xml">
+  <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Network &amp; BGP Health RSS 2.0" href="https://data.eyeeh.ca/network.xml">
+  <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Breaches &amp; Advisories RSS 2.0" href="https://data.eyeeh.ca/breaches.xml">
   <link rel="stylesheet" href="{EYEEH_CSS_HREF}">
   <link rel="stylesheet" href="{EDITIONS_CSS_HREF}">
   <link rel="stylesheet" href="{KNOWLEDGE_CSS_HREF}">
@@ -246,7 +279,7 @@ def render_page(repo_root: Path | None = None) -> str:
         <p id="footer-non-affiliation">
           <strong>Non-affiliation:</strong> EyeEh is an independent status and Canadian intelligence aggregator operated by TitanHold and is not affiliated with, endorsed by, or sponsored by any listed entity, monitored vendor, court, or regulator. Trademarks belong to their respective owners.
         </p>
-        <p id="footer-privacy" data-i18n="footer_privacy"><strong>Privacy:</strong> This dashboard uses cookieless Cloudflare Web Analytics. Zero full-text court judgments are mirrored; all legal links direct to official sources or CanLII.</p>
+        <p id="footer-privacy"><strong data-i18n="footer_privacy_label">Privacy:</strong> <span data-i18n="footer_privacy">This dashboard uses cookieless Cloudflare Web Analytics. Zero full-text court judgments are mirrored; all legal links direct to official sources or CanLII.</span></p>
         <p class="footer-links">
           <a href="/" data-i18n="nav_status">Status</a>
           <span aria-hidden="true">&middot;</span>
@@ -261,6 +294,8 @@ def render_page(repo_root: Path | None = None) -> str:
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>
@@ -282,6 +317,8 @@ def render_page(repo_root: Path | None = None) -> str:
 </body>
 </html>
 """
+    _validate_rendered_html(rendered)
+    return rendered
 
 
 def main(argv: list[str] | None = None) -> int:

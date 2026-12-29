@@ -11,7 +11,48 @@ const IPV4_DOTTED_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const NUMERIC_OR_HEX_LABEL_RE = /^(?:0x[0-9a-f]+|\d+)$/i;
 const SHORT_IPV4_RE = /^(?:\d+|0x[0-9a-f]+)(?:\.(?:\d+|0x[0-9a-f]+)){1,3}$/i;
 const ENTITY_RE = /&(?:#([0-9]{1,7})|#x([0-9a-fA-F]{1,6})|(amp|lt|gt|quot|apos|nbsp));/g;
-const DISALLOWED_HOST_SUFFIXES = [".localhost", ".local", ".internal", ".home.arpa"] as const;
+const DISALLOWED_HOST_SUFFIXES = [
+  ".localhost",
+  ".local",
+  ".localdomain",
+  ".internal",
+  ".home.arpa",
+  ".arpa",
+  ".lan",
+  ".corp",
+] as const;
+const PUBLIC_TLD_RE = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/;
+const IATA_FILTER_RE = /^[A-Z]{3}$/;
+const COMMON_NON_POP_ACRONYMS: ReadonlySet<string> = new Set([
+  "API",
+  "DNS",
+  "CDN",
+  "WAF",
+  "SSL",
+  "TLS",
+  "BGP",
+  "VPN",
+  "SSH",
+  "IAM",
+  "SSO",
+  "MFA",
+  "POS",
+  "LOG",
+  "BOT",
+  "SLA",
+  "CRM",
+  "ERP",
+  "OID",
+  "JWT",
+  "KMS",
+  "SQL",
+  "DLP",
+  "CAS",
+  "EDR",
+]);
+const POP_MARKER_RE = /\([A-Z]{3}\)|^[A-Z]{3}\s*[-\u2013\u2014]|[-\u2013\u2014]\s*[A-Z]{3}$/;
+const NON_CA_SHARD_RE =
+  /\b(?:1password\.com|1password\.eu|[a-z0-9-]+\.eu|europe(?:an)?|eu\s+region|us\s+only|united\s+states\s+only)\b/i;
 const UNPAIRED_SURROGATE_RE =
   /(?:[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF])/g;
 const UTF8_ENCODER = new TextEncoder();
@@ -48,11 +89,25 @@ function decodeBasicEntitiesSinglePass(text: string): string {
   });
 }
 
+function toAsciiLower(text: string): string {
+  let out = "";
+  let last = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 65 && code <= 90) {
+      out += text.slice(last, i) + String.fromCharCode(code + 32);
+      last = i + 1;
+    }
+  }
+  return last === 0 ? text : out + text.slice(last);
+}
+
 function stripBlockElement(input: string, tagName: string): string {
   if (!input.includes("<")) {
     return input;
   }
-  const lower = input.toLowerCase();
+  // ASCII-only 1:1 case folding prevents Unicode length expansion (e.g. U+0130) from desyncing slice indices.
+  const lower = toAsciiLower(input);
   const openToken = `<${tagName}`;
   const closeToken = `</${tagName}`;
   let out = "";
@@ -71,7 +126,8 @@ function stripBlockElement(input: string, tagName: string): string {
       nextChar === " " ||
       nextChar === "\t" ||
       nextChar === "\n" ||
-      nextChar === "\r";
+      nextChar === "\r" ||
+      nextChar === "\f";
     if (!validOpen) {
       out += input.slice(pos, start + openToken.length);
       pos = start + openToken.length;
@@ -385,7 +441,10 @@ export function validatePublicHttpsUrl(raw: string): string | null {
   } catch {
     return null;
   }
-  if (!host) return null;
+  if (!host || !host.includes(".")) return null;
+  const labels = host.split(".");
+  const tld = labels[labels.length - 1] ?? "";
+  if (!PUBLIC_TLD_RE.test(tld)) return null;
   return validateHttpsUrl(raw, [host]);
 }
 
@@ -437,10 +496,25 @@ export function escapeXml(text: string): string {
     .replace(/'/g, "&apos;");
 }
 
+function isPopScopedRegionLabel(region: string): boolean {
+  const trimmed = region.trim();
+  if (!trimmed) return false;
+  if (POP_MARKER_RE.test(trimmed)) return true;
+  if (IATA_FILTER_RE.test(trimmed) && !COMMON_NON_POP_ACRONYMS.has(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Determines whether an incident impacts Canadian operations.
  * Returns true when either regionFilters or regions is empty; returns false ONLY
  * when both are non-empty and completely disjoint (case-insensitive substring match).
+ * For IATA PoP-code filter sets (e.g. Cloudflare YYZ/YUL/YVR), global non-PoP
+ * service components ("API", "DNS", "Workers", "Cloudflare Sites and Services")
+ * impact Canada while non-CA PoP-only incidents ("LHR - London", "FRA", "NRT") do not.
+ * For .ca shard filters (e.g. 1password.ca), global non-shard components impact Canada
+ * while explicit non-CA regional shards ("1Password.com", "1Password.eu") do not.
  */
 export function deriveCaImpacted(
   regionFilters: readonly string[],
@@ -449,7 +523,8 @@ export function deriveCaImpacted(
   if (regionFilters.length === 0 || regions.length === 0) {
     return true;
   }
-  const lowerFilters = regionFilters.map((f) => f.toLowerCase()).filter((f) => f.length > 0);
+  const trimmedFilters = regionFilters.map((f) => f.trim()).filter((f) => f.length > 0);
+  const lowerFilters = trimmedFilters.map((f) => f.toLowerCase());
   if (lowerFilters.length === 0) {
     return true;
   }
@@ -460,6 +535,17 @@ export function deriveCaImpacted(
         return true;
       }
     }
+  }
+  // IATA PoP-code filters (e.g. Cloudflare): any non-PoP component is global and impacts Canada.
+  const allIataFilters = trimmedFilters.every((f) => IATA_FILTER_RE.test(f));
+  if (allIataFilters) {
+    return regions.some((r) => !isPopScopedRegionLabel(r));
+  }
+  // Domain-shard filters (e.g. 1password.ca): non-regional global components impact Canada
+  // unless every component explicitly targets a non-CA regional shard.
+  const hasCaShardFilter = lowerFilters.some((f) => f.endsWith(".ca"));
+  if (hasCaShardFilter) {
+    return regions.some((r) => !NON_CA_SHARD_RE.test(r));
   }
   return false;
 }

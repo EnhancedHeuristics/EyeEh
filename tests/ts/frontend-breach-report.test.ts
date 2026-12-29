@@ -6,22 +6,30 @@ import vm from "node:vm";
 
 type BreachReportPure = {
   INTAKE_ORIGIN: string;
+  TIP_ID_RE: RegExp;
   safeHttpsUrl: (raw: unknown) => string | null;
   isBlockedHost: (hostname: unknown) => boolean;
   detectClientPiiOrSecrets: (draft: Record<string, unknown>) => string[];
-  validateDraft: (draft: Record<string, unknown>) => {
+  validateDraft: (draft: Record<string, unknown>, nowMs?: number) => {
     ok: boolean;
     errors: string[];
     piiReasons: string[];
     fieldErrors: {
       entity: boolean;
       domain: boolean;
+      date: boolean;
       summary: boolean;
       urls: boolean;
       contact: boolean;
     };
   };
-  solvePowChallenge: (token: string, bits: number) => Promise<string>;
+  computePowMaxIterations: (bits: number) => number;
+  solvePowChallenge: (
+    token: string,
+    bits: number,
+    onProgress?: (tries: number) => void,
+    expiresAtSec?: number,
+  ) => Promise<string>;
   countLeadingZeroBits: (bytes: Uint8Array) => number;
   buildFallbackReportText: (draft: Record<string, unknown>) => string;
   el: (tag: string, attrs?: Record<string, unknown> | null, children?: unknown) => {
@@ -32,6 +40,7 @@ type BreachReportPure = {
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..");
 const JS_PATH = join(REPO_ROOT, "site", "assets", "js", "breach-report.js");
+const HTML_PATH = join(REPO_ROOT, "site", "breaches", "report", "index.html");
 
 function loadPure(): BreachReportPure {
   const code = readFileSync(JS_PATH, "utf8");
@@ -39,6 +48,7 @@ function loadPure(): BreachReportPure {
     URL,
     TextEncoder,
     Uint8Array,
+    Int32Array,
     Date,
     Number,
     Math,
@@ -76,16 +86,21 @@ function loadPure(): BreachReportPure {
 }
 
 describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
-  it("enforces safeHttpsUrl, el() hardening, PII blocking, validation, PoW solving, and fallback export", async () => {
+  it("enforces safeHttpsUrl, el() hardening, PII blocking, validation, PoW solving, HTML parity, and fallback export", async () => {
     const api = loadPure();
     assert.equal(api.INTAKE_ORIGIN, "https://intake.eyeeh.ca");
 
     assert.equal(api.safeHttpsUrl("https://example.ca/notice"), "https://example.ca/notice");
     assert.equal(api.safeHttpsUrl("http://example.ca/notice"), null);
     assert.equal(api.safeHttpsUrl("https://127.0.0.1/notice"), null);
+    assert.equal(api.safeHttpsUrl("https://100.64.0.1/admin"), null);
+    assert.equal(api.safeHttpsUrl("https://8.8.8.8/leak"), null);
+    assert.equal(api.safeHttpsUrl("https://intranet/secret"), null);
+    assert.equal(api.safeHttpsUrl("https://metadata.google.internal/computeMetadata/v1/"), null);
     assert.equal(api.safeHttpsUrl("javascript:alert(1)"), null);
 
     assert.throws(() => api.el("script", null, "x"));
+    assert.throws(() => api.el("toString", null, "x"));
     assert.throws(() => api.el("div", { onclick: "x()" }));
     assert.throws(() => api.el("a", { href: "javascript:alert(1)" }));
 
@@ -96,27 +111,57 @@ describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
       jurisdiction: "ON",
       incident_category: "suspected_exposure",
       severity: "high",
+      incident_date: "2026-12-20",
       summary: "Observed official vendor notice describing unauthorized access to non-payment metadata.",
       affected_data_types: ["email_addresses"],
       evidence_urls: ["https://sample.ca/security-notice"],
       reporter_role: "public_observer",
     };
-    const okCheck = api.validateDraft(cleanDraft);
+    const okCheck = api.validateDraft(cleanDraft, Date.parse("2026-12-27T00:00:00Z"));
     assert.equal(okCheck.ok, true);
     assert.equal(okCheck.piiReasons.length, 0);
 
-    const sinCheck = api.validateDraft({
-      ...cleanDraft,
-      summary: "Do not paste real SINs like 130-692-544 into this public breach report form.",
-    });
-    assert.equal(sinCheck.ok, false);
-    assert.ok(sinCheck.piiReasons.length >= 1);
+    // Evasion checks: standard SIN, en-dash SIN, CGJ SIN, entity_domain SIN, PGP key, Bearer, AWS ASIA, GCP AIza, DB URI, CSV creds
+    for (const badDraft of [
+      { ...cleanDraft, summary: "Do not paste real SINs like 130-692-544 into this public form." },
+      { ...cleanDraft, summary: "En-dash SIN 130\u2013692\u2013544 pasted from PDF export." },
+      { ...cleanDraft, summary: "CGJ SIN 130\u034F-692-544 pasted from document." },
+      { ...cleanDraft, entity_domain: "130-692-544.example.ca" },
+      { ...cleanDraft, summary: "-----BEGIN" + " PRIVATE KEY-----" },
+      { ...cleanDraft, summary: "-----BEGIN" + " PGP PRIVATE KEY BLOCK-----" },
+      { ...cleanDraft, summary: "Leaked Authorization: Bearer tok_example_secret_value_1234567890 in trace." },
+      { ...cleanDraft, summary: "Leaked ASIAIOSFODNN7EXAMPLE in public bucket." },
+      { ...cleanDraft, summary: "Leaked AIzaSyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe in JS file." },
+      { ...cleanDraft, summary: "Leaked postgres://admin:Sup3rS3cret!@db.example.ca/prod in config." },
+      { ...cleanDraft, summary: "a@example.ca,Passw0rd1!\nb@example.ca,Passw0rd2!" },
+      { ...cleanDraft, summary: "Exposed RAMQ: ABCD 1234 5678 in log." },
+    ]) {
+      assert.ok(api.detectClientPiiOrSecrets(badDraft).length >= 1, `Expected block for ${JSON.stringify(badDraft.summary || badDraft.entity_domain)}`);
+    }
 
-    const keyCheck = api.detectClientPiiOrSecrets({
-      summary: "-----BEGIN" + " PRIVATE KEY-----",
-    });
-    assert.ok(keyCheck.length >= 1);
+    // False-positive elimination parity with server privacy.ts
+    for (const fpDraft of [
+      { ...cleanDraft, reporter_contact: "4373321211 on Signal" },
+      { ...cleanDraft, summary: "Incident lasted from 2024 2025 affecting port 8080 8443 logs." },
+      {
+        ...cleanDraft,
+        evidence_urls: ["https://web.archive.org/web/20261229065838/https://example.ca/notice"],
+      },
+      { ...cleanDraft, summary: "Observed egress traffic to 198.168.106.1 in firewall logs." },
+      { ...cleanDraft, evidence_urls: ["https://example.ca/news/130692544/breach-story"] },
+      { ...cleanDraft, summary: "Public filing cited BN 130692544RC0001 and BN 130692544 RR0001." },
+    ]) {
+      assert.deepEqual([...api.detectClientPiiOrSecrets(fpDraft)], []);
+    }
 
+    // Linear PEM_RE ReDoS check (no quadratic blowup on 10k spaces)
+    const t0 = performance.now();
+    assert.deepEqual([...api.detectClientPiiOrSecrets({ summary: "-----BEGIN " + " ".repeat(10_000) + "X" })], []);
+    assert.ok(performance.now() - t0 < 50);
+
+    // PoW solver works with pre-allocated scratch buffers and scales max iterations up to 28 bits
+    assert.ok(api.computePowMaxIterations(22) > 5_000_000);
+    assert.ok(api.computePowMaxIterations(28) >= 1_000_000_000);
     const nonce = await api.solvePowChallenge("v1.test.8.9999999999.sig", 8);
     const digest = await crypto.subtle.digest(
       "SHA-256",
@@ -124,62 +169,69 @@ describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
     );
     assert.ok(api.countLeadingZeroBits(new Uint8Array(digest)) >= 8);
 
+    // Receipt ID regex supports both legacy 16-hex and 128-bit 32-hex IDs
+    const sampleTip32 = "tip_" + "0123456789abcdef".repeat(2);
+    assert.equal(api.TIP_ID_RE.test("tip_0123456789abcdef"), true);
+    assert.equal(api.TIP_ID_RE.test(sampleTip32), true);
+    assert.equal(api.TIP_ID_RE.test("tip_short"), false);
+
     const fallback = api.buildFallbackReportText(cleanDraft);
     assert.ok(fallback.includes("Sample Co."));
     assert.ok(
       fallback.split("\n").includes("Evidence URLs: https://sample.ca/security-notice"),
     );
 
-    // CRA Business Number must not trigger false-positive SIN warning
-    assert.equal(
-      api.detectClientPiiOrSecrets({
-        summary: "Public filing cited BN 130692544RC0001 with zero personal records.",
-      }).length,
-      0,
-    );
-    // RAMQ / PHN health card identifiers must be blocked client-side too
-    assert.ok(
-      api.detectClientPiiOrSecrets({ summary: "Exposed RAMQ: ABCD 1234 5678 in log." }).length >= 1,
-    );
-
-    // Every data-i18n, data-i18n-aria, and data-i18n-placeholder key in site/breaches/report/index.html must exist in breach-report.js
-    const html = readFileSync(join(REPO_ROOT, "site", "breaches", "report", "index.html"), "utf8");
+    // Verify HTML markup invariants & complete data-i18n coverage
+    const html = readFileSync(HTML_PATH, "utf8");
     const js = readFileSync(JS_PATH, "utf8");
+    assert.ok(html.includes('href="/assets/css/eyeeh.css?v=15"'));
+    assert.ok(html.includes('src="/assets/js/breach-report.js?v=4" defer'));
+    assert.equal(html.includes('class="br-safety-banner" role="alert"'), false);
+    assert.ok(html.includes('id="br-urls" name="evidence_urls" maxlength="3000"'));
+    assert.ok(html.includes('id="br-receipt-id"') && html.includes('maxlength="40"'));
+    assert.ok(html.includes('id="footer-intelligence-link" href="/intelligence/"'));
+    assert.ok(html.includes('id="footer-govdata-link" href="https://govdata.eyeeh.ca"'));
+
     const missing = [...html.matchAll(/data-i18n(?:-(?:aria|placeholder))?="([^"]+)"/g)]
       .map((m) => m[1])
       .filter((k) => !js.includes(`${k}:`));
     assert.deepEqual([...new Set(missing)], []);
   });
 
-  it("Cycle 5: blocks *.localhost, tracks all fieldErrors, handles non-JSON 502s with timeout, guards lookup re-entry, and translates FR", async () => {
+  it("Wave 2 DOM lifecycle: validates date & contact length, focuses statusBox, renders body.errors/403/429, guards lookup re-entry, and translates fr-CA", async () => {
     const api = loadPure();
     assert.equal(api.isBlockedHost("sub.localhost"), true);
     assert.equal(api.safeHttpsUrl("https://api.localhost/notice"), null);
 
-    const overLenCheck = api.validateDraft({
-      entity_name: "A".repeat(161),
-      entity_domain: "valid.ca",
-      summary: "S".repeat(2001),
-      evidence_urls: [
-        "https://a.ca/1",
-        "https://a.ca/2",
-        "https://a.ca/3",
-        "https://a.ca/4",
-        "https://a.ca/5",
-        "https://a.ca/6",
-      ],
-      reporter_contact: "130-692-544",
-    });
+    const overLenCheck = api.validateDraft(
+      {
+        entity_name: "A".repeat(161),
+        entity_domain: "valid.ca",
+        incident_date: "2026-02-31",
+        summary: "S".repeat(2001),
+        evidence_urls: [
+          "https://a.ca/1",
+          "https://a.ca/2",
+          "https://a.ca/3",
+          "https://a.ca/4",
+          "https://a.ca/5",
+          "https://a.ca/6",
+        ],
+        reporter_contact: "x".repeat(161),
+      },
+      Date.parse("2026-12-27T00:00:00Z"),
+    );
     assert.equal(overLenCheck.ok, false);
     assert.deepEqual({ ...overLenCheck.fieldErrors }, {
       entity: true,
       domain: false,
+      date: true,
       summary: true,
       urls: true,
       contact: true,
     });
 
-    // Simulate full DOM lifecycle to test ARIA updates, AbortSignal.timeout, 502 HTML handling, lookup lock, and FR switch.
+    // Simulate full DOM lifecycle
     const code = readFileSync(JS_PATH, "utf8");
     type FakeNode = {
       id: string;
@@ -188,6 +240,7 @@ describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
       textContent: string;
       hidden: boolean;
       disabled: boolean;
+      focusCount: number;
       attrs: Record<string, string>;
       children: FakeNode[];
       listeners: Record<string, Array<(ev?: unknown) => unknown>>;
@@ -212,6 +265,7 @@ describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
         textContent: "",
         hidden: false,
         disabled: false,
+        focusCount: 0,
         attrs: { ...attrs },
         children: [],
         listeners: {},
@@ -245,7 +299,9 @@ describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
           if (sel === "[aria-invalid]") return allNodes.filter((n) => "aria-invalid" in n.attrs);
           return [];
         },
-        focus() {},
+        focus() {
+          this.focusCount += 1;
+        },
         get firstChild() {
           return this.children[0] ?? null;
         },
@@ -284,6 +340,7 @@ describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
 
     const fetchCalls: Array<{ url: string; hasSignal: boolean }> = [];
     const lookupGate: { release?: () => void } = {};
+    let postScenario: "502" | "400" | "429" = "502";
     const mockFetch = async (url: string, init?: { signal?: unknown }) => {
       fetchCalls.push({ url, hasSignal: Boolean(init && init.signal) });
       if (url.endsWith("/v1/challenge")) {
@@ -294,6 +351,17 @@ describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
         };
       }
       if (url.endsWith("/v1/tips")) {
+        if (postScenario === "400") {
+          return {
+            ok: false,
+            status: 400,
+            text: async () =>
+              JSON.stringify({ error: "schema_validation_failed", errors: ["incident_date invalid"] }),
+          };
+        }
+        if (postScenario === "429") {
+          return { ok: false, status: 429, text: async () => "Rate limited" };
+        }
         return {
           ok: false,
           status: 502,
@@ -304,10 +372,16 @@ describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
         await new Promise<void>((res) => {
           lookupGate.release = res;
         });
+        const sampleTip32 = "tip_" + "0123456789abcdef".repeat(2);
         return {
           ok: true,
           status: 200,
-          text: async () => JSON.stringify({ id: "tip_0123456789abcdef", status: "staged", updated_at: "2026-12-27T00:00:00Z" }),
+          text: async () =>
+            JSON.stringify({
+              id: sampleTip32,
+              status: "staged",
+              updated_at: "2026-12-27T00:00:00Z",
+            }),
         };
       }
       throw new Error("Unexpected URL: " + url);
@@ -357,9 +431,9 @@ describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
     sandbox.globalThis = sandbox;
     vm.runInNewContext(code, sandbox, { filename: "breach-report.js" });
 
-    // Switch to French and verify title + placeholder localization
+    // Switch to French and verify lang="fr-CA", title, and placeholder localization (F-16)
     await frBtn.dispatch("click");
-    assert.equal(docObj.documentElement.getAttribute("lang"), "fr");
+    assert.equal(docObj.documentElement.getAttribute("lang"), "fr-CA");
     assert.match(docObj.title, /Signaler une fuite canadienne potentielle/);
     assert.equal(domainIn.getAttribute("placeholder"), "exemple.ca");
 
@@ -374,15 +448,29 @@ describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
     assert.equal(contactIn.getAttribute("aria-invalid"), null);
     assert.equal(contactIn.getAttribute("aria-describedby"), null);
 
-    // Valid submit hitting HTML 502 from /v1/tips handles non-JSON cleanly in FR without throwing
-    contactIn.value = "security@acme.ca";
+    // Valid submit hitting HTML 502 from /v1/tips handles non-JSON cleanly in FR and focuses statusBox
+    contactIn.value = "4373321211 on Signal";
+    const focusBefore = statusBox.focusCount;
     await form.dispatch("submit");
     assert.equal(submitBtn.disabled, false);
     assert.equal(statusBox.getAttribute("data-tone"), "error");
+    assert.ok(statusBox.focusCount > focusBefore);
     assert.ok(fetchCalls.every((c) => c.hasSignal));
 
-    // Concurrent lookup submit is blocked while in-flight, and missing channel never renders "undefined"
-    receiptIn.value = "tip_0123456789abcdef";
+    // 400 schema_validation_failed surfaces body.errors list (P3-7)
+    postScenario = "400";
+    await form.dispatch("submit");
+    const collectText = (n: FakeNode): string =>
+      (n.textContent || "") + n.children.map(collectText).join("");
+    assert.ok(collectText(statusBox).includes("incident_date invalid"));
+
+    // 429 rate-limit renders distinct 429 message instead of unreachable
+    postScenario = "429";
+    await form.dispatch("submit");
+    assert.ok(collectText(statusBox).includes("429"));
+
+    // Concurrent lookup submit is blocked while in-flight, accepts 32-hex receipt ID, focuses lookupBox
+    receiptIn.value = "tip_" + "0123456789abcdef".repeat(2);
     const p1 = lookupForm.dispatch("submit");
     await Promise.resolve();
     assert.equal(lookupBtn.disabled, true);
@@ -393,8 +481,10 @@ describe("EyeEh public breach report frontend (site/breaches/report/)", () => {
     await p1;
     assert.equal(lookupBtn.disabled, false);
     assert.equal(lookupBox.getAttribute("data-tone"), "ok");
-    const lookupText = lookupBox.children.map((c) => c.textContent).join("");
+    assert.ok(lookupBox.focusCount >= 1);
+    const lookupText = collectText(lookupBox);
     assert.equal(lookupText.includes("undefined"), false);
+    assert.equal(lookupText.includes("Channel="), false);
     assert.match(lookupText, /Statut : staged/);
     assert.match(lookupText, /Mis à jour : 2026-12-27T00:00:00Z/);
   });

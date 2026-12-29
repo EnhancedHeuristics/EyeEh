@@ -146,7 +146,10 @@ function evaluateProbeSignal(input: ConfidenceEvaluationInput): {
 
   let confirmed = false;
   if (state === "impaired") {
-    confirmed = consecutiveFailures >= 2 || attempts >= 2 || phase === "outage";
+    confirmed =
+      consecutiveFailures >= 2 ||
+      phase === "outage" ||
+      (attempts >= 2 && (failureClass === "http_5xx" || failureClass === "assertion"));
   } else if (state === "ok") {
     confirmed = consecutiveSuccesses >= 2 && input.baselineWarm === true;
   }

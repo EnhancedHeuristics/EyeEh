@@ -38,7 +38,7 @@ UUID_RE = re.compile(
 )
 HEX32_RE = re.compile(r"\b[0-9a-f]{32}\b", re.IGNORECASE)
 
-EYEEH_CSS_HREF = "/assets/css/eyeeh.css?v=14"
+EYEEH_CSS_HREF = "/assets/css/eyeeh.css?v=15"
 EDITIONS_CSS_HREF = "/assets/css/editions.css?v=3"
 KNOWLEDGE_CSS_HREF = "/assets/css/knowledge.css?v=3"
 KNOWLEDGE_JS_SRC = "/assets/js/knowledge.js?v=4"
@@ -415,6 +415,19 @@ def validate_configs(kb_cfg: dict, repo_root: Path) -> dict[str, dict]:
                 raise ValueError(f"Unexpected UUID/32-hex ID in {bundle_path}")
             if bundle.get("schema_version") != 1 or bundle.get("slug") != slug:
                 raise ValueError(f"Bundle schema/slug mismatch in {bundle_path}")
+            entry_updated = entry.get("updated_at")
+            bundle_updated = bundle.get("updated_at")
+            if (
+                not isinstance(entry_updated, str)
+                or not entry_updated.strip()
+                or not isinstance(bundle_updated, str)
+                or not bundle_updated.strip()
+                or entry_updated != bundle_updated
+            ):
+                raise ValueError(
+                    f"updated_at mismatch for {slug}: config/knowledgebase.json has {entry_updated!r}, "
+                    f"{bundle_path.name} has {bundle_updated!r}"
+                )
             _walk_urls(bundle, f"knowledgebase/{slug}.json")
             if slug == "registries":
                 _validate_registries_bundle(bundle)
@@ -599,7 +612,7 @@ def resolve_guide_labels(entry: dict, bundle: dict) -> dict[str, str]:
     return out
 
 
-def render_footer(updated_at: str = "2026-12-22") -> str:
+def render_footer(updated_at: str = "2026-12-23") -> str:
     return f"""  <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-meta">
@@ -630,6 +643,8 @@ def render_footer(updated_at: str = "2026-12-22") -> str:
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>
@@ -696,7 +711,7 @@ def render_hub_page(kb_cfg: dict) -> str:
     )
     header = render_header(is_hub=True)
     kb_bar = render_kb_bar(industries, None)
-    footer = render_footer(str(kb_cfg.get("updated_at", "2026-12-22")))
+    footer = render_footer(str(kb_cfg.get("updated_at", "2026-12-23")))
 
     noscript_items = []
     for ind in industries:
@@ -804,7 +819,7 @@ def render_guide_page(kb_cfg: dict, entry: dict, bundle: dict) -> str:
     )
     header = render_header(is_hub=False)
     kb_bar = render_kb_bar(industries, slug)
-    footer = render_footer(str(bundle.get("updated_at", kb_cfg.get("updated_at", "2026-12-22"))))
+    footer = render_footer(str(bundle.get("updated_at", kb_cfg.get("updated_at", "2026-12-23"))))
 
     noscript_modules = "\n".join(
         f'          <li><strong>{esc(m["number"])}. {esc(m["title"])}</strong> ({esc(m["authority"])}): {esc(m["summary"])}</li>'
@@ -937,7 +952,7 @@ def render_registries_page(kb_cfg: dict, bundle: dict) -> str:
     head = render_head(
         title="EyeEh — Canadian Business Registries & Approved Operators Directory",
         description=(
-            "Official federal and 13 provincial/territorial corporate registries, 32 sector licensing registers "
+            "2 official federal and 13 provincial/territorial corporate registries (15 total), 32 sector licensing registers "
             "across all 10 EyeEh sectors, curated approved-operator snapshots, and vendor due-diligence checklist."
         ),
         canonical_url="https://eyeeh.ca/knowledge/registries/",
@@ -991,7 +1006,7 @@ def render_registries_page(kb_cfg: dict, bundle: dict) -> str:
 
     <div class="kb-tabs-wrap">
       <div id="kb-tablist" class="kb-tablist" role="tablist" aria-label="Canadian registries directory sections">
-        <button type="button" role="tab" id="tab-overview" class="kb-tab" aria-selected="true" aria-controls="panel-overview" data-tab="overview">Corporate Registries (CA + 13)</button>
+        <button type="button" role="tab" id="tab-overview" class="kb-tab" aria-selected="true" aria-controls="panel-overview" data-tab="overview">Corporate Registries (2 Fed + 13 PT)</button>
         <button type="button" role="tab" id="tab-sectors" class="kb-tab" aria-selected="false" aria-controls="panel-sectors" data-tab="sectors" tabindex="-1">Sector Licensing Registers</button>
         <button type="button" role="tab" id="tab-operators" class="kb-tab" aria-selected="false" aria-controls="panel-operators" data-tab="operators" tabindex="-1">Approved Operators Snapshot</button>
         <button type="button" role="tab" id="tab-checklist" class="kb-tab" aria-selected="false" aria-controls="panel-checklist" data-tab="checklist" tabindex="-1">Verification Checklist</button>

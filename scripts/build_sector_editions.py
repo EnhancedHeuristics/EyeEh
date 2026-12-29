@@ -69,7 +69,7 @@ UUID_RE = re.compile(
 )
 HEX32_RE = re.compile(r"\b[0-9a-f]{32}\b", re.IGNORECASE)
 
-EYEEH_CSS_HREF = "/assets/css/eyeeh.css?v=14"
+EYEEH_CSS_HREF = "/assets/css/eyeeh.css?v=15"
 EDITIONS_CSS_HREF = "/assets/css/editions.css?v=3"
 SECTOR_JS_SRC = "/assets/js/sector.js?v=2"
 
@@ -231,7 +231,7 @@ def render_edition_bar(sectors: list[dict], active_slug: str | None) -> str:
         )
     if active_slug == "custom":
         items.append(
-            '          <li><a class="edition-chip" href="/sectors/custom/" data-i18n="bc_custom">Custom Edition</a></li>'
+            '          <li><a class="edition-chip" href="/sectors/custom/" aria-current="page" data-i18n="bc_custom">Custom Edition</a></li>'
         )
     items.append(
         '          <li><a class="edition-chip edition-chip--custom" href="/builder/" data-i18n="edition_custom_cta">+ Custom</a></li>'
@@ -318,6 +318,8 @@ def render_footer() -> str:
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>
@@ -418,7 +420,8 @@ def render_hub_page(sectors: list[dict]) -> str:
       </div>
     </section>
 
-    <section aria-labelledby="page-title">
+    <section aria-labelledby="sector-grid-heading">
+      <h2 id="sector-grid-heading" class="visually-hidden" data-i18n="hub_grid_heading">Sector Editions Directory</h2>
       <div id="sector-hub-grid" class="sector-grid"></div>
       <noscript>
         <div class="card noscript-card">
@@ -456,25 +459,35 @@ def render_kb_cta(sector: dict | None) -> str:
     kb = sector.get("knowledgebase")
     if isinstance(kb, dict) and isinstance(kb.get("url"), str) and kb["url"].startswith("/knowledge/"):
         title_en = esc(kb.get("title_en", "Industry Knowledgebase"))
+        title_fr = esc(kb.get("title_fr", kb.get("title_en", "Base de connaissances sectorielle")))
         summary_en = esc(kb.get("summary_en", ""))
+        summary_fr = esc(kb.get("summary_fr", kb.get("summary_en", "")))
         cta_en = esc(kb.get("cta_en", "Open Playbook →"))
-        primary_btn = f'          <a class="btn btn-small btn-primary" href="{esc(kb["url"])}">{cta_en}</a>\n'
+        cta_fr = esc(kb.get("cta_fr", kb.get("cta_en", "Ouvrir le guide →")))
+        primary_btn = (
+            f'          <a id="sector-kb-cta-primary" class="btn btn-small btn-primary" '
+            f'href="{esc(kb["url"])}" data-label-en="{cta_en}" data-label-fr="{cta_fr}">{cta_en}</a>\n'
+        )
     else:
         title_en = esc(f"{sector['name_en']} — Registries & Public Funding")
+        title_fr = esc(f"{sector['name_fr']} — Registres et financement public")
         summary_en = esc(
             "Verify registered Canadian operators and explore federal/provincial funding programs mapped to this sector."
+        )
+        summary_fr = esc(
+            "Vérifiez les exploitants canadiens enregistrés et explorez les programmes de financement fédéraux et provinciaux associés à ce secteur."
         )
         primary_btn = ""
     return (
         '\n      <section class="sector-kb-cta" aria-labelledby="sector-kb-cta-heading">\n'
         '        <div class="sector-kb-cta-copy">\n'
-        f'          <h2 id="sector-kb-cta-heading">{title_en}</h2>\n'
-        f'          <p>{summary_en}</p>\n'
+        f'          <h2 id="sector-kb-cta-heading" data-label-en="{title_en}" data-label-fr="{title_fr}">{title_en}</h2>\n'
+        f'          <p id="sector-kb-cta-summary" data-label-en="{summary_en}" data-label-fr="{summary_fr}">{summary_en}</p>\n'
         '        </div>\n'
         '        <div class="kb-cta-row">\n'
         f"{primary_btn}"
-        f'          <a class="btn btn-small btn-secondary" href="/knowledge/registries/#sector={slug}">Approved &amp; Registered Operators</a>\n'
-        f'          <a class="btn btn-small btn-secondary" href="/knowledge/funding/#sector={slug}">Federal &amp; Provincial Funding</a>\n'
+        f'          <a id="sector-kb-cta-registries" class="btn btn-small btn-secondary" href="/knowledge/registries/#sector={slug}" data-i18n="kb_cta_registries">Approved &amp; Registered Operators</a>\n'
+        f'          <a id="sector-kb-cta-funding" class="btn btn-small btn-secondary" href="/knowledge/funding/#sector={slug}" data-i18n="kb_cta_funding">Federal &amp; Provincial Funding</a>\n'
         '        </div>\n'
         '      </section>'
     )
@@ -614,7 +627,7 @@ def render_edition_page(
         </div>
       </div>
 
-      <aside id="sector-callout" class="ed-callout" aria-labelledby="callout-heading"></aside>
+      <aside id="sector-callout" class="ed-callout" aria-label="Why outages matter in this sector" data-i18n-aria="callout_impact_heading"></aside>
 {render_kb_cta(sector)}
 
       <section class="kpi-section" aria-labelledby="sector-kpi-heading">
@@ -647,7 +660,7 @@ def render_edition_page(
           <ul id="region-matrix" class="region-matrix" role="list"></ul>
         </div>
         <div id="region-table-wrap" class="region-table-wrap" tabindex="0" role="region" aria-labelledby="region-heading" hidden></div>
-        <section id="region-detail" class="region-detail" aria-labelledby="region-detail-title" aria-live="polite" tabindex="-1" hidden></section>
+        <section id="region-detail" class="region-detail" aria-label="Province and territory details" data-i18n-aria="region_detail_aria" aria-live="polite" tabindex="-1" hidden></section>
       </section>
 
       <div class="two-col">

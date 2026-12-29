@@ -5,7 +5,7 @@
 
 import rawCatalog from "../config/services.json" with { type: "json" };
 import { ADAPTER_KINDS, ADVISORY_ADAPTER_KINDS, ASN_ROLES, PROBE_TYPES } from "./types.ts";
-import { validateHttpsUrl } from "./sanitize.ts";
+import { validateHttpsUrl, validatePublicHttpsUrl } from "./sanitize.ts";
 import type {
   AdapterKind,
   CanonicalStatus,
@@ -226,6 +226,24 @@ export function validateCatalog(
     const allowedHosts = Array.isArray(svc.allowed_hosts)
       ? svc.allowed_hosts.filter((h): h is string => typeof h === "string")
       : [];
+    if (
+      typeof svc.official_status_url !== "string" ||
+      validateHttpsUrl(svc.official_status_url, allowedHosts) === null
+    ) {
+      throw new Error(
+        `Service ${slug} official_status_url rejected by HTTPS allowlist: ${String(svc.official_status_url)}`,
+      );
+    }
+    if (svc.probe_docs_url !== null && svc.probe_docs_url !== undefined) {
+      if (
+        typeof svc.probe_docs_url !== "string" ||
+        validatePublicHttpsUrl(svc.probe_docs_url) === null
+      ) {
+        throw new Error(
+          `Service ${slug} probe_docs_url must be null or a valid public HTTPS URL`,
+        );
+      }
+    }
     const adapter = svc.adapter as AdapterKind;
 
     if (adapter === "official_link_only") {
@@ -241,6 +259,15 @@ export function validateCatalog(
       }
       const cfg = svc.probe_config as Record<string, unknown>;
       validateProbeTargetRules(cfg, allowedHosts, `${slug}.probe_config`);
+      if (
+        typeof cfg.degraded_latency_ms !== "number" ||
+        !Number.isFinite(cfg.degraded_latency_ms) ||
+        cfg.degraded_latency_ms < 100
+      ) {
+        throw new Error(
+          `Service ${slug} probe_config.degraded_latency_ms must be a finite number >= 100`,
+        );
+      }
       if (svc.probe_endpoint !== cfg.url) {
         throw new Error(`Service ${slug} probe_endpoint must match probe_config.url`);
       }

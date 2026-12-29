@@ -75,31 +75,99 @@ export const ALLOWED_DATA_TYPES: ReadonlyArray<string> = [
   "unknown",
 ];
 
-const CONTROL_CHARS_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
-const HTML_TAG_RE = /<\/?[a-zA-Z!][^>]{0,200}>/g;
+export const MIN_INCIDENT_DATE = "1990-01-01";
+
+// Strips C0 controls (except \t, \n, \r), DEL, C1 controls (U+0080-U+009F), and Unicode Bidi overrides/isolates.
+const UNSAFE_CONTROLS_RE =
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DOMAIN_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const BLOCKED_SUFFIXES = [
+  ".localhost",
+  ".local",
+  ".internal",
+  ".arpa",
+  ".corp",
+  ".lan",
+  ".localdomain",
+];
 
-export function sanitizeText(value: string): string {
-  return value.replace(CONTROL_CHARS_RE, "").replace(HTML_TAG_RE, "");
+function isAsciiLetter(ch: string | undefined): boolean {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 }
 
-function isBlockedHost(hostname: string): boolean {
+/**
+ * Linear O(n) single-pass HTML tag stripper that handles arbitrarily long tags without
+ * quadratic backtracking while preserving plain mathematical inequalities ("< 500 and > 100").
+ */
+function stripHtmlTagsOnePass(input: string): string {
+  let out = "";
+  let i = 0;
+  const n = input.length;
+  while (i < n) {
+    const lt = input.indexOf("<", i);
+    if (lt === -1) {
+      out += input.slice(i);
+      break;
+    }
+    out += input.slice(i, lt);
+    const next = input[lt + 1];
+    const isTagStart =
+      isAsciiLetter(next) ||
+      next === "!" ||
+      (next === "/" && isAsciiLetter(input[lt + 2]));
+    if (!isTagStart) {
+      out += "<";
+      i = lt + 1;
+      continue;
+    }
+    const gt = input.indexOf(">", lt + 1);
+    if (gt === -1) {
+      out += input.slice(lt);
+      break;
+    }
+    i = gt + 1;
+  }
+  return out;
+}
+
+export function sanitizeText(value: string): string {
+  let cur = value.replace(UNSAFE_CONTROLS_RE, "");
+  // Up to 4 linear passes defeat nested tag reassembly ("<<a >script>..."); if nested
+  // smuggling still mutates after pass 4, strip remaining angle brackets in O(n).
+  for (let pass = 0; pass < 4; pass += 1) {
+    const next = stripHtmlTagsOnePass(cur);
+    if (next === cur) return cur;
+    cur = next;
+  }
+  const verify = stripHtmlTagsOnePass(cur);
+  if (verify !== cur) {
+    return verify.replace(/[<>]/g, "");
+  }
+  return cur;
+}
+
+export function sanitizeReflectedToken(value: unknown, maxLen = 64): string {
+  return String(value ?? "")
+    .replace(/[^\x20-\x7e]/g, "")
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function isBlockedHost(hostname: string): boolean {
   const h = hostname.toLowerCase();
-  if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".")) {
+  if (!h || h === "localhost" || h.endsWith(".")) {
+    return true;
+  }
+  if (BLOCKED_SUFFIXES.some((suffix) => h.endsWith(suffix))) {
     return true;
   }
   if (h.includes(":") || h.includes("[")) return true;
   if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h)) return true;
-  const parts = h.split(".");
-  if (parts.length === 4 && parts.every((p) => /^\d+$/.test(p))) {
-    const a = Number(parts[0]);
-    const b = Number(parts[1]);
-    if (a === 10 || a === 127 || a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-  }
+  if (/^\d+(?:\.\d+){1,3}$/.test(h)) return true;
+  if (!DOMAIN_RE.test(h)) return true;
   return false;
 }
 
@@ -170,6 +238,7 @@ export const TIP_SCHEMA_V1 = {
 
 export function validateTipSubmission(
   raw: unknown,
+  nowMs = Date.now(),
 ): { ok: true; value: BreachTipSubmission } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
@@ -194,7 +263,7 @@ export function validateTipSubmission(
   ]);
   for (const k of Object.keys(obj)) {
     if (!allowedKeys.has(k)) {
-      errors.push(`Unexpected property: ${k}`);
+      errors.push(`Unexpected property: ${sanitizeReflectedToken(k)}`);
     }
   }
 
@@ -245,11 +314,14 @@ export function validateTipSubmission(
     } else {
       const trimmedDate = obj.incident_date.trim();
       const parsedMs = Date.parse(`${trimmedDate}T00:00:00Z`);
+      const maxDateStr = new Date(nowMs + 86_400_000).toISOString().slice(0, 10);
       if (
         !Number.isFinite(parsedMs) ||
         new Date(parsedMs).toISOString().slice(0, 10) !== trimmedDate
       ) {
         errors.push("incident_date is not a valid calendar date.");
+      } else if (trimmedDate < MIN_INCIDENT_DATE || trimmedDate > maxDateStr) {
+        errors.push(`incident_date must be between ${MIN_INCIDENT_DATE} and ${maxDateStr}.`);
       } else {
         incidentDate = trimmedDate;
       }
@@ -268,7 +340,7 @@ export function validateTipSubmission(
     } else {
       for (const item of obj.affected_data_types) {
         if (typeof item !== "string" || !ALLOWED_DATA_TYPES.includes(item)) {
-          errors.push(`Invalid affected_data_types item: ${String(item)}`);
+          errors.push(`Invalid affected_data_types item: ${sanitizeReflectedToken(item)}`);
         } else if (!dataTypes.includes(item)) {
           dataTypes.push(item);
         }
@@ -322,10 +394,17 @@ export function validateTipSubmission(
     errors.push("pow object with challenge_token and nonce is required.");
   } else {
     const p = powRaw as Record<string, unknown>;
+    const allowedPowKeys = new Set(["challenge_token", "nonce"]);
+    for (const pk of Object.keys(p)) {
+      if (!allowedPowKeys.has(pk)) {
+        errors.push(`Unexpected pow property: ${sanitizeReflectedToken(pk)}`);
+      }
+    }
     challengeToken = typeof p.challenge_token === "string" ? p.challenge_token.trim() : "";
-    nonce = typeof p.nonce === "string" ? p.nonce.trim() : "";
-    if (!challengeToken || challengeToken.length > 256) {
-      errors.push("pow.challenge_token is missing or too long.");
+    // Preserve raw nonce bytes without trimming so valid whitespace nonces are not mutated.
+    nonce = typeof p.nonce === "string" ? p.nonce : "";
+    if (!challengeToken || challengeToken.length < 16 || challengeToken.length > 256) {
+      errors.push("pow.challenge_token is missing or invalid length.");
     }
     if (!nonce || nonce.length > 128) {
       errors.push("pow.nonce must be 1–128 characters.");

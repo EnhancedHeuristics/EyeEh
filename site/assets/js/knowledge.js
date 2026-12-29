@@ -68,7 +68,7 @@
   var ALLOWED_TAGS = {
     a: true, article: true, aside: true, button: true, code: true, div: true,
     em: true, h2: true, h3: true, h4: true, input: true, label: true, li: true,
-    meter: true, ol: true, option: true, p: true, pre: true, section: true,
+    meter: true, nav: true, ol: true, option: true, p: true, pre: true, section: true,
     select: true, span: true, strong: true, table: true, tbody: true, td: true,
     th: true, thead: true, tr: true, ul: true
   };
@@ -126,18 +126,11 @@
 
   function isBlockedHost(hostname) {
     var h = String(hostname || "").toLowerCase();
-    if (!h || h === "localhost" || h.endsWith(".local") || h.endsWith(".")) return true;
+    if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".localdomain") || h.endsWith(".arpa") || h.endsWith(".lan") || h.endsWith(".corp") || h.endsWith(".")) return true;
     if (h.indexOf(":") !== -1 || h.indexOf("[") !== -1) return true;
+    if (h.indexOf(".") === -1) return true;
     if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h)) return true;
-    var parts = h.split(".");
-    if (parts.length === 4 && parts.every(function (p) { return /^\d+$/.test(p); })) {
-      var a = Number(parts[0]);
-      var b = Number(parts[1]);
-      if (a === 10 || a === 127 || a === 0) return true;
-      if (a === 169 && b === 254) return true;
-      if (a === 172 && b >= 16 && b <= 31) return true;
-      if (a === 192 && b === 168) return true;
-    }
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(h)) return true;
     return false;
   }
 
@@ -234,7 +227,9 @@
 
   function formatCad(amount) {
     var num = Number(amount);
-    if (!Number.isFinite(num)) return "$0 CAD";
+    var fr = typeof state !== "undefined" && state && state.lang === "fr";
+    if (!Number.isFinite(num)) return fr ? "0 $ CAD" : "$0 CAD";
+    if (fr) return Math.round(num).toLocaleString("fr-CA") + " $ CAD";
     return "$" + Math.round(num).toLocaleString("en-CA") + " CAD";
   }
 
@@ -668,6 +663,9 @@
     if (pageTitleEl && titleText) {
       pageTitleEl.textContent = String(titleText);
     }
+    if (titleText && typeof document.title === "string") {
+      document.title = "EyeEh — " + String(titleText);
+    }
     if (typeof document.querySelector === "function") {
       var taglineEl = document.querySelector(".sector-tagline");
       var subText = state.lang === "fr" ? (data.subtitle_fr || data.subtitle_en) : (data.subtitle_en || data.subtitle_fr);
@@ -716,7 +714,7 @@
   function applyLang(choice) {
     var valid = choice === "fr" ? "fr" : "en";
     state.lang = valid;
-    document.documentElement.setAttribute("lang", valid);
+    document.documentElement.setAttribute("lang", valid === "fr" ? "fr-CA" : "en");
     var idx = valid === "fr" ? 1 : 0;
     document.querySelectorAll("[data-i18n]").forEach(function (node) {
       var key = node.getAttribute("data-i18n");
@@ -726,6 +724,10 @@
       var key = node.getAttribute("data-i18n-aria");
       if (I18N[key]) node.setAttribute("aria-label", I18N[key][idx]);
     });
+    document.querySelectorAll("[data-label-en][data-label-fr]").forEach(function (node) {
+      var lbl = node.getAttribute(valid === "fr" ? "data-label-fr" : "data-label-en");
+      if (lbl) node.textContent = lbl;
+    });
     document.querySelectorAll("[data-lang-choice]").forEach(function (btn) {
       btn.setAttribute("aria-pressed", btn.getAttribute("data-lang-choice") === valid ? "true" : "false");
     });
@@ -733,6 +735,18 @@
     if (liveBtn) {
       var liveAttr = liveBtn.getAttribute(valid === "fr" ? "data-label-fr" : "data-label-en");
       if (liveAttr) liveBtn.textContent = liveAttr;
+    }
+    var hubSearch = document.getElementById("kb-hub-search");
+    if (hubSearch && hubSearch.setAttribute) {
+      hubSearch.setAttribute("placeholder", valid === "fr"
+        ? "Rechercher p. ex. LPRPS, BSIF, Loi 25, santé..."
+        : "Search e.g. PHIPA, OSFI, Law 25, healthcare...");
+    }
+    var mainEl = document.getElementById("main-content");
+    if (mainEl && mainEl.getAttribute && mainEl.getAttribute("data-kb-mode") === "hub" && typeof document.title === "string") {
+      document.title = valid === "fr"
+        ? "EyeEh — Base de connaissances TI pour secteurs réglementés"
+        : "EyeEh — Regulated-Industry IT Knowledgebase";
     }
     langListeners.forEach(function (fn) { fn(valid); });
     try { localStorage.setItem(LANG_STORAGE_KEY, valid); } catch (_e) {}
@@ -820,7 +834,7 @@
       cfg.module_blueprint.forEach(function (m, i) {
         bpGrid.appendChild(el("article", { class: "kb-blueprint-card" }, [
           el("h3", null, (i + 1) + ". " + (state.lang === "fr" ? m.title_fr : m.title_en)),
-          el("p", null, m.summary_en)
+          el("p", null, (state.lang === "fr" && m.summary_fr) ? m.summary_fr : m.summary_en)
         ]));
       });
     }
@@ -938,7 +952,7 @@
       ? "All 10 safeguards marked Yes. Retain verification screenshots and vendor contracts in your PHIPA governance binder."
       : ("All " + sa.questions.length + " safeguards marked Yes. Retain verification screenshots and vendor contracts in your governance binder.");
 
-    function draw() {
+    function draw(focusTarget) {
       clearNode(panel);
       var sec = el("section", { class: "kb-section-block", "aria-labelledby": "kb-sa-h" });
       sec.appendChild(el("h2", { id: "kb-sa-h" }, labels.assessment_heading));
@@ -970,7 +984,7 @@
       resetBtn.addEventListener("click", function () {
         state.assessmentAnswers = {};
         writeStorageJson(state.assessmentKey, state.assessmentAnswers);
-        draw();
+        draw({ kind: "reset" });
         announce(t("Self-assessment answers cleared.", "Réponses d'auto-évaluation effacées."));
       });
 
@@ -1002,6 +1016,7 @@
       prog.appendChild(tg);
       sec.appendChild(prog);
 
+      var btnToFocus = focusTarget && focusTarget.kind === "reset" ? resetBtn : null;
       var qList = el("div", { class: "kb-q-list" });
       sa.questions.forEach(function (q) {
         var ans = state.assessmentAnswers[q.id] || "";
@@ -1015,12 +1030,14 @@
         var yesBtn = el("button", {
           type: "button",
           class: "kb-ans-btn",
+          "data-q-id": q.id,
           "data-choice": "yes",
           "aria-pressed": ans === "yes" ? "true" : "false"
         }, t("Yes (Verified)", "Oui (Vérifié)"));
         var noBtn = el("button", {
           type: "button",
           class: "kb-ans-btn",
+          "data-q-id": q.id,
           "data-choice": "no",
           "aria-pressed": ans === "no" ? "true" : "false"
         }, t("No / Unsure", "Non / Incertain"));
@@ -1028,15 +1045,19 @@
         yesBtn.addEventListener("click", function () {
           state.assessmentAnswers[q.id] = "yes";
           writeStorageJson(state.assessmentKey, state.assessmentAnswers);
-          draw();
+          draw({ kind: "ans", qid: q.id, choice: "yes" });
           announce(t("Question " + q.number + " marked Yes.", "Question " + q.number + " marquée Oui."));
         });
         noBtn.addEventListener("click", function () {
           state.assessmentAnswers[q.id] = "no";
           writeStorageJson(state.assessmentKey, state.assessmentAnswers);
-          draw();
+          draw({ kind: "ans", qid: q.id, choice: "no" });
           announce(t("Question " + q.number + " marked No or Unsure.", "Question " + q.number + " marquée Non ou Incertain."));
         });
+
+        if (focusTarget && focusTarget.kind === "ans" && focusTarget.qid === q.id) {
+          btnToFocus = focusTarget.choice === "no" ? noBtn : yesBtn;
+        }
 
         card.appendChild(el("div", { class: "kb-q-actions", role: "group", "aria-label": t("Answer for question ", "Réponse pour la question ") + q.number }, [yesBtn, noBtn]));
         card.appendChild(el("p", { class: "kb-q-note" }, [el("strong", null, t("Why it matters: ", "Importance : ")), q.why]));
@@ -1047,6 +1068,9 @@
       });
       sec.appendChild(qList);
       panel.appendChild(sec);
+      if (btnToFocus && typeof btnToFocus.focus === "function") {
+        btnToFocus.focus();
+      }
     }
 
     draw();
@@ -1259,11 +1283,12 @@
     if (!attr || typeof attr !== "object") return;
     var kids = [];
     if (attr.title) {
-      kids.push("Compiled from ", el("strong", null, attr.title));
+      kids.push(t("Compiled from ", "Compilé à partir de "), el("strong", null, attr.title));
       if (attr.author) {
-        kids.push(" by ");
-        if (attr.author_url && safeHttpsUrl(attr.author_url)) {
-          kids.push(el("a", { href: attr.author_url, rel: "noopener noreferrer" }, attr.author));
+        kids.push(t(" by ", " par "));
+        var safeAuthorUrl = safeHttpsUrl(attr.author_url);
+        if (safeAuthorUrl) {
+          kids.push(el("a", { href: safeAuthorUrl, rel: "noopener noreferrer" }, attr.author));
         } else {
           kids.push(String(attr.author));
         }
@@ -1291,13 +1316,18 @@
     if (programsMode) {
       appendAttributionPara(headSec, f.attribution);
     } else if (f.attribution) {
+      var safeFundAuthorUrl = safeHttpsUrl(f.attribution.author_url);
       headSec.appendChild(el("p", { class: "section-note" }, [
-        "Adapted from ",
-        el("strong", null, f.attribution.title),
-        " by ",
-        el("a", { href: f.attribution.author_url, rel: "noopener noreferrer" }, f.attribution.author),
+        t("Adapted from ", "Adapté de "),
+        el("strong", null, f.attribution.title || ""),
+        f.attribution.author ? t(" by ", " par ") : null,
+        f.attribution.author
+          ? (safeFundAuthorUrl
+              ? el("a", { href: safeFundAuthorUrl, rel: "noopener noreferrer" }, f.attribution.author)
+              : String(f.attribution.author))
+          : null,
         ". ",
-        f.attribution.note
+        f.attribution.note || ""
       ]));
     }
 
@@ -1515,7 +1545,7 @@
 
     var awMeta = el("p", { class: "results-count", "aria-live": "polite" });
     var awWrap = el("div", { class: "kb-table-wrap", tabindex: "0", role: "region", "aria-labelledby": "kb-faw-h" });
-    var awPager = el("div", { class: "kb-pagination" });
+    var awPager = el("nav", { class: "kb-pagination", "aria-label": t("Verified awards pagination", "Pagination des octrois vérifiés") });
     awSec.appendChild(awMeta);
     awSec.appendChild(awWrap);
     awSec.appendChild(awPager);
@@ -1648,7 +1678,10 @@
         el("p", { class: "kb-card-body" }, d.summary)
       ];
       if (d.url && safeHttpsUrl(d.url)) {
-        kids.push(el("div", { class: "kb-card-actions" }, el("a", { class: "btn btn-small btn-secondary", href: d.url, rel: "noopener noreferrer" }, t("Official Source \u2197", "Source officielle \u2197"))));
+        kids.push(el("div", { class: "kb-card-actions" }, el("a", { class: "btn btn-small btn-secondary", href: d.url, rel: "noopener noreferrer" }, [
+          t("Official Source \u2197", "Source officielle \u2197"),
+          el("span", { class: "visually-hidden" }, " \u2014 " + d.name)
+        ])));
       }
       dGrid.appendChild(el("article", { class: "kb-card" }, kids));
     });
@@ -1666,7 +1699,10 @@
         el("p", { class: "kb-card-body" }, s.note)
       ];
       if (safeHttpsUrl(s.url)) {
-        kids.push(el("div", { class: "kb-card-actions" }, el("a", { class: "btn btn-small btn-secondary", href: s.url, rel: "noopener noreferrer" }, t("Open Official Source \u2197", "Ouvrir la source officielle \u2197"))));
+        kids.push(el("div", { class: "kb-card-actions" }, el("a", { class: "btn btn-small btn-secondary", href: s.url, rel: "noopener noreferrer" }, [
+          t("Open Official Source \u2197", "Ouvrir la source officielle \u2197"),
+          el("span", { class: "visually-hidden" }, " \u2014 " + s.title)
+        ])));
       }
       sGrid.appendChild(el("article", { class: "kb-card" }, kids));
     });
@@ -1705,7 +1741,7 @@
       var labels = resolveLocalizedLabels(data);
       if (tablist && kbTitle) {
         var activeTitle = (state.lang === "fr" ? data.title_fr : data.title_en) || kbTitle;
-        tablist.setAttribute("aria-label", String(activeTitle) + " sections");
+        tablist.setAttribute("aria-label", t(String(activeTitle) + " sections", "Sections : " + String(activeTitle)));
       }
       tabs.forEach(function (tabEl) {
         var tabKey = "tab_" + tabEl.getAttribute("data-tab");
@@ -1925,7 +1961,10 @@
               el("td", null, [el("strong", null, r.registry_name), el("div", { class: "kb-q-note" }, r.authority)]),
               el("td", null, el("span", { class: "kb-badge-level" }, accessLabel(r.access_model))),
               el("td", null, [r.verifies, r.notes ? el("div", { class: "kb-q-note" }, r.notes) : null]),
-              el("td", null, safeHttpsUrl(r.url) ? el("a", { href: r.url, rel: "noopener noreferrer" }, t("Open \u2197", "Ouvrir \u2197")) : "\u2014")
+              el("td", null, safeHttpsUrl(r.url) ? el("a", { href: r.url, rel: "noopener noreferrer" }, [
+                t("Open \u2197", "Ouvrir \u2197"),
+                el("span", { class: "visually-hidden" }, " \u2014 " + r.registry_name)
+              ]) : "\u2014")
             ]));
           });
           tbl.appendChild(tb);
@@ -1978,7 +2017,10 @@
             ];
             if (safeHttpsUrl(r.url)) {
               kids.push(el("div", { class: "kb-card-actions" }, [
-                el("a", { class: "btn btn-small btn-primary", href: r.url, rel: "noopener noreferrer" }, t("Official Register \u2197", "Registre officiel \u2197")),
+                el("a", { class: "btn btn-small btn-primary", href: r.url, rel: "noopener noreferrer" }, [
+                  t("Official Register \u2197", "Registre officiel \u2197"),
+                  el("span", { class: "visually-hidden" }, " \u2014 " + r.register_name)
+                ]),
                 el("a", { class: "btn btn-small btn-secondary", href: "/sectors/" + r.sector_slug + "/" }, t("Sector Status", "État sectoriel"))
               ]));
             }
@@ -2035,7 +2077,10 @@
               el("td", null, sectorLabel(op.sector_slug)),
               el("td", null, [el("strong", null, op.approval_program), el("div", { class: "kb-q-note" }, op.regulator + " \u00b7 " + op.entity_type)]),
               el("td", null, (op.jurisdictions || []).join(", ")),
-              el("td", null, [op.approval_scope, safeHttpsUrl(op.verification_url) ? el("div", null, el("a", { href: op.verification_url, rel: "noopener noreferrer" }, t("Verify Live \u2197", "Vérifier en direct \u2197"))) : null])
+              el("td", null, [op.approval_scope, safeHttpsUrl(op.verification_url) ? el("div", null, el("a", { href: op.verification_url, rel: "noopener noreferrer" }, [
+                t("Verify Live \u2197", "Vérifier en direct \u2197"),
+                el("span", { class: "visually-hidden" }, " \u2014 " + op.name)
+              ])) : null])
             ]));
           });
           tbl.appendChild(tb);
@@ -2083,15 +2128,11 @@
     activate(ctx.tab, false);
     window.addEventListener("hashchange", function () {
       var next = parseContextHash(window.location.hash, VALID_REG_TABS, "overview");
-      if (next.sector !== "all") {
-        regState.secSector = next.sector;
-        regState.opSector = next.sector;
-      }
-      if (next.pt !== "all") {
-        regState.corpPt = next.pt;
-        regState.secPt = next.pt;
-        regState.opPt = next.pt;
-      }
+      regState.secSector = next.sector;
+      regState.opSector = next.sector;
+      regState.corpPt = next.pt;
+      regState.secPt = next.pt;
+      regState.opPt = next.pt;
       if (regRefreshers.corp) regRefreshers.corp();
       if (regRefreshers.sec) regRefreshers.sec();
       if (regRefreshers.op) regRefreshers.op();
@@ -2203,7 +2244,10 @@
               el("p", { class: "kb-q-note" }, [el("strong", null, t("Stacking / Tax: ", "Cumul / Impôt : ")), pr.stacking_note])
             ];
             if (safeHttpsUrl(pr.url)) {
-              kids.push(el("div", { class: "kb-card-actions" }, el("a", { class: "btn btn-small btn-primary", href: pr.url, rel: "noopener noreferrer" }, t("Official Portal \u2197", "Portail officiel \u2197"))));
+              kids.push(el("div", { class: "kb-card-actions" }, el("a", { class: "btn btn-small btn-primary", href: pr.url, rel: "noopener noreferrer" }, [
+                t("Official Portal \u2197", "Portail officiel \u2197"),
+                el("span", { class: "visually-hidden" }, " \u2014 " + pr.name)
+              ])));
             }
             grid.appendChild(el("article", { class: "kb-card" }, kids));
           });
@@ -2234,7 +2278,10 @@
           tb.appendChild(el("tr", null, [
             el("td", null, el("strong", null, taxRow.jurisdiction + " (" + taxRow.code + ")")),
             el("td", null, taxRow.program), el("td", null, taxRow.rate), el("td", null, taxRow.refundable),
-            el("td", null, safeHttpsUrl(taxRow.url) ? el("a", { href: taxRow.url, rel: "noopener noreferrer" }, t("Guide \u2197", "Guide \u2197")) : "\u2014")
+            el("td", null, safeHttpsUrl(taxRow.url) ? el("a", { href: taxRow.url, rel: "noopener noreferrer" }, [
+              t("Guide \u2197", "Guide \u2197"),
+              el("span", { class: "visually-hidden" }, " \u2014 " + taxRow.jurisdiction + " " + taxRow.program)
+            ]) : "\u2014")
           ]));
         });
         tbl.appendChild(tb);
@@ -2276,8 +2323,8 @@
     activate(ctx.tab, false);
     window.addEventListener("hashchange", function () {
       var next = parseContextHash(window.location.hash, VALID_FUND_TABS, "programs");
-      if (next.sector !== "all") fState.sector = next.sector;
-      if (next.pt !== "all") fState.pt = next.pt;
+      fState.sector = next.sector;
+      fState.pt = next.pt;
       if (fundRefresher) fundRefresher();
       activate(next.tab, false);
     });

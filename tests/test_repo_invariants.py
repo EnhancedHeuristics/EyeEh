@@ -17,65 +17,86 @@ def _write_utf8_lf(path: Path, text: str) -> None:
 
 def _populate_valid_site(root: Path, config: dict) -> None:
     site_dir = root / "site"
+    css_link = '<link rel="stylesheet" href="/assets/css/eyeeh.css?v=15">'
+    footer_links = (
+        '<footer><a href="https://govdata.eyeeh.ca">GovData (CA)</a>'
+        '<a href="/privacy/">Privacy</a></footer>'
+    )
     for rel in verify_repo.REQUIRED_SITE_FILES:
         target = site_dir / rel
         if rel == "index.html":
             _write_utf8_lf(
                 target,
-                '<!DOCTYPE html><html lang="en"><head></head><body><h1>EyeEh</h1>'
-                '<script src="/assets/js/eyeeh.js" defer></script></body></html>\n',
+                f'<!DOCTYPE html><html lang="en"><head>{css_link}'
+                '<script src="/assets/js/eyeeh.js" defer></script></head>'
+                f"<body><h1>EyeEh</h1>{footer_links}</body></html>\n",
             )
         elif rel == "breaches/index.html":
             _write_utf8_lf(
                 target,
-                '<!DOCTYPE html><html lang="en"><head></head><body><h1>Breaches</h1>'
-                '<script src="/assets/js/breaches.js?v=5" defer></script></body></html>\n',
+                f'<!DOCTYPE html><html lang="en"><head>{css_link}'
+                '<script src="/assets/js/breaches.js?v=5" defer></script></head>'
+                f"<body><h1>Breaches</h1>{footer_links}</body></html>\n",
             )
         elif rel == "breaches/report/index.html":
             _write_utf8_lf(
                 target,
-                '<!DOCTYPE html><html lang="en"><head></head><body><h1>Report Breach</h1>'
-                '<script src="/assets/js/breach-report.js?v=1" defer></script></body></html>\n',
+                f'<!DOCTYPE html><html lang="en"><head>{css_link}'
+                '<script src="/assets/js/breach-report.js?v=1" defer></script></head>'
+                f"<body><h1>Report Breach</h1>{footer_links}</body></html>\n",
             )
         elif rel == "network/index.html":
             _write_utf8_lf(
                 target,
-                '<!DOCTYPE html><html lang="en"><head></head><body><h1>Network</h1>'
-                '<script src="/assets/js/network.js?v=1" defer></script></body></html>\n',
+                f'<!DOCTYPE html><html lang="en"><head>{css_link}'
+                '<script src="/assets/js/network.js?v=1" defer></script></head>'
+                f"<body><h1>Network</h1>{footer_links}</body></html>\n",
             )
         elif rel == "atlas/index.html":
             _write_utf8_lf(
                 target,
-                '<!DOCTYPE html><html lang="en"><head></head><body><h1>Atlas</h1>'
-                '<script src="/assets/js/atlas.js?v=1" defer></script></body></html>\n',
+                f'<!DOCTYPE html><html lang="en"><head>{css_link}'
+                '<script src="/assets/js/atlas.js?v=1" defer></script></head>'
+                f"<body><h1>Atlas</h1>{footer_links}</body></html>\n",
             )
         elif rel in verify_repo.SECTOR_HTML_REL_PATHS:
             _write_utf8_lf(
                 target,
-                '<!DOCTYPE html><html lang="en"><head></head><body><h1>Sector</h1>'
-                '<script src="/assets/js/sector.js?v=1" defer></script></body></html>\n',
+                f'<!DOCTYPE html><html lang="en"><head>{css_link}'
+                '<script src="/assets/js/sector.js?v=1" defer></script></head>'
+                f"<body><h1>Sector</h1>{footer_links}</body></html>\n",
             )
         elif rel == "builder/index.html":
             _write_utf8_lf(
                 target,
-                '<!DOCTYPE html><html lang="en"><head></head><body><h1>Builder</h1>'
-                '<script src="/assets/js/builder.js?v=1" defer></script></body></html>\n',
+                f'<!DOCTYPE html><html lang="en"><head>{css_link}'
+                '<script src="/assets/js/builder.js?v=1" defer></script></head>'
+                f"<body><h1>Builder</h1>{footer_links}</body></html>\n",
             )
         elif rel in verify_repo.KNOWLEDGE_HTML_REL_PATHS:
             _write_utf8_lf(
                 target,
-                '<!DOCTYPE html><html lang="en"><head></head><body><h1>Knowledge</h1>'
-                '<script src="/assets/js/knowledge.js?v=1" defer></script></body></html>\n',
+                f'<!DOCTYPE html><html lang="en"><head>{css_link}'
+                '<script src="/assets/js/knowledge.js?v=1" defer></script></head>'
+                f"<body><h1>Knowledge</h1>{footer_links}</body></html>\n",
             )
         elif rel == "intelligence/index.html":
             _write_utf8_lf(
                 target,
-                '<!DOCTYPE html><html lang="en"><head></head><body><h1>Intelligence</h1>'
-                '<script src="/assets/js/intelligence.js?v=1" defer></script></body></html>\n',
+                f'<!DOCTYPE html><html lang="en"><head>{css_link}'
+                '<script src="/assets/js/intelligence.js?v=1" defer></script></head>'
+                f"<body><h1>Intelligence</h1>{footer_links}</body></html>\n",
             )
-        elif rel in ("404.html", "privacy/index.html", "region-unavailable/index.html"):
+        elif rel == "privacy/index.html":
             _write_utf8_lf(
-                target, "<!DOCTYPE html><html><body>Static Notice</body></html>\n"
+                target,
+                f'<!DOCTYPE html><html lang="en"><head>{css_link}</head>'
+                f"<body><h1>Privacy</h1>{footer_links}</body></html>\n",
+            )
+        elif rel in ("404.html", "region-unavailable/index.html"):
+            _write_utf8_lf(
+                target,
+                f'<!DOCTYPE html><html><head>{css_link}</head><body>Static Notice</body></html>\n',
             )
         elif rel in (
             "assets/js/eyeeh.js",
@@ -1143,6 +1164,180 @@ class TestRepoInvariants(unittest.TestCase):
             ),
             [],
         )
+
+    def test_wave2_css_footer_bare_cr_e8_and_live_probe_invariants(self) -> None:
+        config, _ = verify_repo.verify_services_config(REPO_ROOT)
+
+        # 1. verify_site rejects inconsistent eyeeh.css versions and missing GovData (CA) / Privacy footer links.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _populate_valid_site(root, config)
+            p = root / "site" / "network" / "index.html"
+            _write_utf8_lf(
+                p, p.read_text(encoding="utf-8").replace("eyeeh.css?v=15", "eyeeh.css?v=14")
+            )
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_site(root, services_config=config)
+            self.assertIn("Inconsistent eyeeh.css", str(ctx.exception))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _populate_valid_site(root, config)
+            p = root / "site" / "breaches" / "index.html"
+            _write_utf8_lf(
+                p, p.read_text(encoding="utf-8").replace("https://govdata.eyeeh.ca", "https://example.ca")
+            )
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_site(root, services_config=config)
+            self.assertIn("govdata.eyeeh.ca", str(ctx.exception))
+
+        # 2. scan_text_hygiene rejects bare CR (\r without \n) under E11.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "bare_cr.txt").write_bytes(b"line1\rline2\n")
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.scan_text_hygiene(root, skip_wiki_dir=False)
+            self.assertIn("bare CR", str(ctx.exception))
+
+        # 3. verify_breach_intake_worker_configs enforces E8 CSP/CORP/HSTS and ceh_waf_5 route alignment.
+        valid_intake_index = (
+            "function baseHeaders(env: Env): Headers {\n"
+            "  return new Headers({\n"
+            '    "Content-Security-Policy": "default-src \'none\'; frame-ancestors \'none\'",\n'
+            '    "Cross-Origin-Resource-Policy": "cross-origin",\n'
+            '    "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",\n'
+            '    "X-Content-Type-Options": "nosniff",\n'
+            '    "X-Frame-Options": "DENY",\n'
+            '    "Referrer-Policy": "no-referrer",\n'
+            "  });\n"
+            "}\n"
+            'if (path === "/" || path === "/v1" || path === "/health" || path === "/v1/schema"'
+            ' || path === "/v1/challenge" || path === "/v1/tips" || path.startsWith("/v1/tips/")'
+            ' || path === "/mcp" || path === "/v1/admin/stats" || path === "/v1/admin/tips"'
+            ' || path.startsWith("/v1/admin/tips/")) {}\n'
+        )
+
+        def _populate_intake_worker(root: Path, index_src: str) -> None:
+            wdir = root / "workers" / "breach-intake"
+            _write_utf8_lf(
+                wdir / "wrangler.jsonc",
+                '{"workers_dev": false, "preview_urls": false, '
+                '"d1_databases": [{"database_id": "<D1_DATABASE_ID>"}]}\n',
+            )
+            _write_utf8_lf(
+                wdir / "cloudflare.config.ts",
+                'export default { name: "eyeeh-breach-intake", workersDev: false, '
+                'previewUrls: false, domains: ["intake.eyeeh.ca"] };\n',
+            )
+            _write_utf8_lf(
+                wdir / "migrations" / "0001_init.sql",
+                "CREATE TABLE IF NOT EXISTS breach_tips (id TEXT);\n"
+                "CREATE TABLE IF NOT EXISTS tip_corroborations (id TEXT);\n"
+                "CREATE TABLE IF NOT EXISTS used_nonces (id TEXT);\n",
+            )
+            _write_utf8_lf(
+                wdir / "migrations" / "0002_quota_ledger.sql",
+                "CREATE TABLE IF NOT EXISTS intake_quota_ledger (submissions INT, d1_writes INT);\n",
+            )
+            _write_utf8_lf(
+                wdir / "migrations" / "0003_receipt_privacy.sql",
+                "ALTER TABLE tip_corroborations ADD COLUMN receipt_id TEXT;\n"
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_tip_corroborations_receipt_id ON tip_corroborations(receipt_id);\n",
+            )
+            _write_utf8_lf(wdir / "src" / "index.ts", index_src)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _populate_intake_worker(root, valid_intake_index)
+            verify_repo.verify_breach_intake_worker_configs(root)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _populate_intake_worker(
+                root, valid_intake_index.replace('"Cross-Origin-Resource-Policy": "cross-origin",\n', "")
+            )
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_breach_intake_worker_configs(root)
+            self.assertIn("Cross-Origin-Resource-Policy", str(ctx.exception))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _populate_intake_worker(
+                root, valid_intake_index + 'if (path === "/v1/debug") {}\n'
+            )
+            with self.assertRaises(AssertionError) as ctx:
+                verify_repo.verify_breach_intake_worker_configs(root)
+            self.assertIn("/v1/debug", str(ctx.exception))
+
+        # 4. verify_live dry-run includes HEAD /health, eyeeh.css?v=15, and HIBP/XposedOrNot warning helper.
+        ok, dry_results = verify_live.run_probes(
+            site_origin="https://eyeeh.ca",
+            data_origin="https://data.eyeeh.ca",
+            pages_origin="https://eyeeh.pages.dev",
+            timeout=5,
+            dry_run=True,
+        )
+        self.assertTrue(ok)
+        dry_by_name = {r["name"]: r for r in dry_results}
+        self.assertIn("intake_health_head", dry_by_name)
+        self.assertEqual(dry_by_name["intake_health_head"]["method"], "HEAD")
+        self.assertEqual(
+            dry_by_name["region_notice_css"]["url"],
+            "https://eyeeh.ca/assets/css/eyeeh.css?v=15",
+        )
+
+        head_spec = verify_live.ProbeSpec(
+            "intake_health_head", "HEAD", "https://intake.eyeeh.ca/health", "ua", "HEAD"
+        )
+        self.assertEqual(
+            verify_live._evaluate_probe(
+                head_spec,
+                200,
+                {"cross-origin-resource-policy": "cross-origin"},
+                b"",
+                "https://eyeeh.ca",
+                effective_geo="ca",
+            ),
+            [],
+        )
+        self.assertTrue(
+            verify_live._evaluate_probe(
+                head_spec,
+                404,
+                {"cross-origin-resource-policy": "cross-origin"},
+                b"",
+                "https://eyeeh.ca",
+                effective_geo="ca",
+            )
+        )
+        self.assertEqual(
+            verify_live._evaluate_probe(
+                head_spec, 403, {}, b"", "https://eyeeh.ca", effective_geo="non-ca"
+            ),
+            [],
+        )
+
+        warns_missing = verify_live._check_breaches_catalog_warnings(
+            {"breaches": [{"source": "ransomfeed"}]}
+        )
+        self.assertEqual(len(warns_missing), 2)
+        self.assertEqual(
+            verify_live._check_breaches_catalog_warnings(
+                {"breaches": [{"source": "hibp"}, {"source": "xposedornot"}]}
+            ),
+            [],
+        )
+
+        # 5. Workflows enforce production env on intelligence-sync and step-summary warning on intake deploy skip.
+        intel_wf = (REPO_ROOT / ".github" / "workflows" / "intelligence-sync.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("environment: production", intel_wf)
+        deploy_wf = (REPO_ROOT / ".github" / "workflows" / "deploy.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("GITHUB_STEP_SUMMARY", deploy_wf)
+        self.assertIn("BREACH_INTAKE_D1_DATABASE_ID", deploy_wf)
 
 
 if __name__ == "__main__":

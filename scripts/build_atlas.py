@@ -106,8 +106,10 @@ UUID_RE = re.compile(
     re.IGNORECASE,
 )
 HEX32_RE = re.compile(r"\b[0-9a-f]{32}\b", re.IGNORECASE)
+IPV4_LABEL_RE = re.compile(r"^(?:\d+|0x[0-9a-f]+)$", re.IGNORECASE)
+DISALLOWED_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".home.arpa")
 
-EYEEH_CSS_HREF = "/assets/css/eyeeh.css?v=14"
+EYEEH_CSS_HREF = "/assets/css/eyeeh.css?v=15"
 EDITIONS_CSS_HREF = "/assets/css/editions.css?v=3"
 KNOWLEDGE_CSS_HREF = "/assets/css/knowledge.css?v=3"
 ATLAS_CSS_HREF = "/assets/css/atlas.css?v=3"
@@ -156,6 +158,10 @@ def _atomic_write_text_lf(path: Path, text: str) -> None:
 
 
 def _check_https_url(url: str, ctx: str) -> None:
+    if not isinstance(url, str) or not url:
+        raise ValueError(f"Unsafe URL in {ctx}: {url!r}")
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() or ch == "\\" for ch in url):
+        raise ValueError(f"Control/whitespace/backslash char in URL at {ctx}: {url!r}")
     parsed = urlparse(url)
     if (
         parsed.scheme != "https"
@@ -166,14 +172,33 @@ def _check_https_url(url: str, ctx: str) -> None:
     ):
         raise ValueError(f"Unsafe URL in {ctx}: {url!r}")
     host = (parsed.hostname or "").lower()
-    if not host or host == "localhost" or host.endswith(".local"):
+    if (
+        not host
+        or "." not in host
+        or host.endswith(".")
+        or "%" in host
+        or "[" in host
+        or "]" in host
+        or ":" in host
+        or host == "localhost"
+        or any(host.endswith(sfx) for sfx in DISALLOWED_HOST_SUFFIXES)
+    ):
         raise ValueError(f"Blocked host in {ctx}: {url!r}")
+    labels = host.split(".")
+    if any(not lbl for lbl in labels) or all(IPV4_LABEL_RE.match(lbl) for lbl in labels):
+        raise ValueError(f"IP literal or malformed host not allowed in {ctx}: {url!r}")
     try:
         ipaddress.ip_address(host)
     except ValueError:
         pass
     else:
         raise ValueError(f"IP literal not allowed in {ctx}: {url!r}")
+    try:
+        ipaddress.ip_network(host, strict=False)
+    except ValueError:
+        pass
+    else:
+        raise ValueError(f"CIDR literal not allowed in {ctx}: {url!r}")
 
 
 def _check_link_url(url: str, internal: bool, ctx: str) -> None:
@@ -543,12 +568,12 @@ def render_page(cfg: dict, data_rev: str = "", tle_rev: str = "1") -> str:
 
     <div class="atlas-tabs-wrap">
       <div id="atlas-tablist" class="atlas-tablist" role="tablist" aria-label="Atlas sections" data-i18n-aria="tabs_aria">
-        <button type="button" id="tab-facilities" class="atlas-tab" role="tab" aria-selected="true" data-tab="facilities" data-i18n="tab_facilities">Facilities Directory</button>
-        <button type="button" id="tab-networks" class="atlas-tab" role="tab" aria-selected="false" data-tab="networks" tabindex="-1" data-i18n="tab_networks">Physical Networks</button>
-        <button type="button" id="tab-satellites" class="atlas-tab" role="tab" aria-selected="false" data-tab="satellites" tabindex="-1" data-i18n="tab_satellites">Satellites</button>
-        <button type="button" id="tab-energy_grid" class="atlas-tab" role="tab" aria-selected="false" data-tab="energy_grid" tabindex="-1" data-i18n="tab_energy_grid">Power Grids &amp; Policy</button>
-        <button type="button" id="tab-corridors" class="atlas-tab" role="tab" aria-selected="false" data-tab="corridors" tabindex="-1" data-i18n="tab_corridors">Regional Corridors</button>
-        <button type="button" id="tab-resources" class="atlas-tab" role="tab" aria-selected="false" data-tab="resources" tabindex="-1" data-i18n="tab_resources">External Resources</button>
+        <button type="button" id="tab-facilities" class="atlas-tab" role="tab" aria-selected="true" aria-controls="panel-facilities" data-tab="facilities" data-i18n="tab_facilities">Facilities Directory</button>
+        <button type="button" id="tab-networks" class="atlas-tab" role="tab" aria-selected="false" aria-controls="panel-networks" data-tab="networks" tabindex="-1" data-i18n="tab_networks">Physical Networks</button>
+        <button type="button" id="tab-satellites" class="atlas-tab" role="tab" aria-selected="false" aria-controls="panel-satellites" data-tab="satellites" tabindex="-1" data-i18n="tab_satellites">Satellites</button>
+        <button type="button" id="tab-energy_grid" class="atlas-tab" role="tab" aria-selected="false" aria-controls="panel-energy_grid" data-tab="energy_grid" tabindex="-1" data-i18n="tab_energy_grid">Power Grids &amp; Policy</button>
+        <button type="button" id="tab-corridors" class="atlas-tab" role="tab" aria-selected="false" aria-controls="panel-corridors" data-tab="corridors" tabindex="-1" data-i18n="tab_corridors">Regional Corridors</button>
+        <button type="button" id="tab-resources" class="atlas-tab" role="tab" aria-selected="false" aria-controls="panel-resources" data-tab="resources" tabindex="-1" data-i18n="tab_resources">External Resources</button>
       </div>
     </div>
 
@@ -559,23 +584,23 @@ def render_page(cfg: dict, data_rev: str = "", tle_rev: str = "1") -> str:
     <section id="panel-facilities" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-facilities" tabindex="0">
       <div id="panel-facilities-inner" class="atlas-tabpanel-inner"></div>
     </section>
-    <section id="panel-networks" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-networks" hidden="until-found">
+    <section id="panel-networks" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-networks" tabindex="0" hidden="until-found">
       <div id="panel-networks-inner" class="atlas-tabpanel-inner"></div>
     </section>
-    <section id="panel-satellites" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-satellites" hidden="until-found">
+    <section id="panel-satellites" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-satellites" tabindex="0" hidden="until-found">
       <div id="panel-satellites-inner" class="atlas-tabpanel-inner"></div>
     </section>
-    <section id="panel-energy_grid" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-energy_grid" hidden="until-found">
+    <section id="panel-energy_grid" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-energy_grid" tabindex="0" hidden="until-found">
       <div id="panel-energy_grid-inner" class="atlas-tabpanel-inner"></div>
     </section>
-    <section id="panel-corridors" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-corridors" hidden="until-found">
+    <section id="panel-corridors" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-corridors" tabindex="0" hidden="until-found">
       <div id="panel-corridors-inner" class="atlas-tabpanel-inner"></div>
     </section>
-    <section id="panel-resources" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-resources" hidden="until-found">
+    <section id="panel-resources" class="atlas-tabpanel" role="tabpanel" aria-labelledby="tab-resources" tabindex="0" hidden="until-found">
       <div id="panel-resources-inner" class="atlas-tabpanel-inner"></div>
     </section>
 
-    <dialog id="atlas-detail-dialog" class="atlas-dialog" aria-labelledby="atlas-dialog-title">
+    <dialog id="atlas-detail-dialog" class="atlas-dialog" closedby="any" aria-labelledby="atlas-dialog-title">
       <div class="atlas-dialog-card">
         <div class="atlas-dialog-head">
           <h2 id="atlas-dialog-title" class="atlas-dialog-title" data-i18n="dialog_default_title">Infrastructure Details</h2>
@@ -619,7 +644,7 @@ def render_page(cfg: dict, data_rev: str = "", tle_rev: str = "1") -> str:
         <p id="footer-non-affiliation">
           <strong>Non-affiliation:</strong> EyeEh is an independent status and Canadian digital infrastructure aggregator operated by TitanHold and is not affiliated with, endorsed by, or sponsored by any listed data-centre operator, carrier, satellite operator, power utility, or regulator. Trademarks belong to their respective owners.
         </p>
-        <p id="footer-privacy" data-i18n="footer_privacy"><strong>Privacy:</strong> This dashboard uses cookieless Cloudflare Web Analytics. Static atlas data runs with zero Worker invocations; external mapping portals are linked directly and attributed.</p>
+        <p id="footer-privacy"><strong data-i18n="footer_privacy_label">Privacy:</strong> <span data-i18n="footer_privacy">This dashboard uses cookieless Cloudflare Web Analytics. Static atlas data runs with zero Worker invocations; external mapping portals are linked directly and attributed.</span></p>
         <p class="footer-links">
           <a href="/" data-i18n="nav_status">Status</a>
           <span aria-hidden="true">&middot;</span>
@@ -634,6 +659,8 @@ def render_page(cfg: dict, data_rev: str = "", tle_rev: str = "1") -> str:
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>
@@ -674,7 +701,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     raw_bytes = cfg_path.read_bytes()
-    if raw_bytes.startswith(b"\xef\xbb\xbf") or b"\r\n" in raw_bytes:
+    if raw_bytes.startswith(b"\xef\xbb\xbf") or b"\r" in raw_bytes:
         print(f"HYGIENE ERROR: {cfg_path} must be BOM-free UTF-8 with LF line endings", file=sys.stderr)
         return 1
     raw_text = raw_bytes.decode("utf-8")

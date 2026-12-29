@@ -74,6 +74,8 @@ class SqliteD1Adapter implements D1LikeDatabase {
       "0009_accuracy_engine.sql",
       "0010_ai_quota_guard.sql",
       "0011_canadian_breach_news_feeds.sql",
+      "0012_drop_duplicate_ai_triggers.sql",
+      "0013_audit_breach_index_and_verification.sql",
     ]) {
       this.db.exec(readFileSync(join(REPO_ROOT, "migrations", "d1", file), "utf8"));
     }
@@ -1599,7 +1601,7 @@ describe("remediation regression coverage (H1, M1-M3, L2, L3, 0008)", () => {
     });
     assert.equal(rogersFallback.status, "operational");
     assert.equal(rogersFallback.probe_phase, "ok");
-    assert.equal(rogersFallback.flap, true);
+    assert.equal(rogersFallback.flap, false);
     assert.match(rogersFallback.status_detail, /direct confirm OK \(ciam\.rogers\.com/);
   });
 
@@ -1638,8 +1640,8 @@ describe("remediation regression coverage (H1, M1-M3, L2, L3, 0008)", () => {
     };
 
     await runPollTick(failingAiEnv, topOfHourMs, makeFakeHealthyFetch());
-    // Tick 1 (02:00Z, top-of-hour): 2 incident AI calls (MAX_AI_CALLS_PER_TICK=2) + 1 breach AI call = 3.
-    assert.equal(aiCalls, 3);
+    // Tick 1 (02:00Z, top-of-hour): 2 incident AI calls (MAX_AI_CALLS_PER_TICK=2); breach AI is staggered to :08Z.
+    assert.equal(aiCalls, 2);
 
     const incRows = d1.db
       .prepare("SELECT incident_id, ai_analysis_json, ai_analyzed_at_ms FROM incidents ORDER BY incident_id ASC")
@@ -1651,20 +1653,21 @@ describe("remediation regression coverage (H1, M1-M3, L2, L3, 0008)", () => {
     assert.equal(slRow.ai_analysis_json, null);
     assert.equal(slRow.ai_analyzed_at_ms, topOfHourMs);
 
+    // Tick 2 at 02:08Z (breach AI window): incidents stay cooled down (0 calls) + 1 breach AI call -> total 3.
+    const breachAiTickMs = topOfHourMs + 8 * 60_000;
+    await runPollTick(failingAiEnv, breachAiTickMs, makeFakeHealthyFetch());
+    assert.equal(aiCalls, 3, "Breach AI runs at :08Z while failed incident AI remains cooled down");
+
     const cooldownRow = d1.db
       .prepare("SELECT payload_json FROM poll_cache WHERE cache_key = 'breach_ai_cooldown'")
       .all() as Array<{ payload_json: string }>;
     assert.equal(cooldownRow.length, 1);
     const parsedCd = JSON.parse(cooldownRow[0].payload_json) as Record<string, number>;
-    assert.ok(parsedCd["hibp:ca-fail"] > topOfHourMs);
+    assert.ok(parsedCd["hibp:ca-fail"] > breachAiTickMs);
 
-    // Repeat tick 2 minutes later (02:02Z): incidents stay on 2h cooldown -> 0 AI calls.
-    await runPollTick(failingAiEnv, topOfHourMs + 120_000, makeFakeHealthyFetch());
-    assert.equal(aiCalls, 3, "Failed incident AI must not re-fire within 2h cooldown");
-
-    // Top-of-hour tick 1h later (03:00Z): both incidents AND breach remain within 2h cooldown -> 0 AI calls.
-    await runPollTick(failingAiEnv, topOfHourMs + 3_600_000, makeFakeHealthyFetch());
-    assert.equal(aiCalls, 3, "Failed incident and breach AI must remain cooled down across top-of-hour");
+    // Breach AI window 1h later (03:08Z): both incidents AND breach remain within 2h cooldown -> 0 AI calls.
+    await runPollTick(failingAiEnv, breachAiTickMs + 3_600_000, makeFakeHealthyFetch());
+    assert.equal(aiCalls, 3, "Failed incident and breach AI must remain cooled down across next hour");
   });
 
   it("Cycle 2: preserves Vantage Hold counters/latency and records held checks in hr_unk", async () => {
@@ -1909,5 +1912,225 @@ describe("remediation regression coverage (H1, M1-M3, L2, L3, 0008)", () => {
     assert.equal(badgeCheckTick.skippedCount, 1, "Unchanged badge rebuilds once when last_changed_at_ms advances");
     const badgeSettledTick = await runPollTick(env, quietHour3, makeFakeHealthyFetch());
     assert.equal(badgeSettledTick.skippedCount, 0, "Settled watermark prevents repeated quiet-tick badge rebuilds");
+  });
+
+  it("Wave 2: migration 0013 index/backfill, catalog breach reservation, rollover self-heal, partial R2 accounting, corroboration & P2-8/P3-2 SQL fixes", async () => {
+    const d1 = new SqliteD1Adapter();
+
+    // Migration 0013: verify idx_breaches_reported_id avoids temp B-tree sort and legacy news verification normalizes cleanly.
+    const plan = d1.db
+      .prepare(
+        "EXPLAIN QUERY PLAN SELECT breach_id FROM breaches WHERE source NOT IN ('hibp', 'xposedornot') ORDER BY reported_at_ms DESC, breach_id ASC LIMIT 250",
+      )
+      .all() as Array<{ detail?: string }>;
+    const planText = plan.map((r) => String(r.detail ?? "")).join(" | ");
+    assert.match(planText, /idx_breaches_reported_id/);
+    assert.equal(/USE TEMP B-TREE FOR ORDER BY/i.test(planText), false);
+
+    d1.db.exec(`
+      INSERT INTO breaches (breach_id, source, entity_name, domain, title, summary, breach_date, reported_at_ms, pwn_count, data_classes_json, sector, severity, verification, is_canadian, reference_url, attribution, updated_at_ms)
+      VALUES ('legacy:news', 'globalnews_ca', 'Global News', 'globalnews.ca', 'Legacy news', 'desc', '2026-01-01', ${NOW_MS - 10_000}, NULL, '[]', 'News', 'medium', 'confirmed_breach', 1, 'https://globalnews.ca/1', 'Global News', ${NOW_MS - 10_000});
+    `);
+    d1.db.exec(
+      readFileSync(join(REPO_ROOT, "migrations", "d1", "0013_audit_breach_index_and_verification.sql"), "utf8"),
+    );
+    const normalizedRow = d1.db
+      .prepare("SELECT verification FROM breaches WHERE breach_id = 'legacy:news'")
+      .get() as { verification: string };
+    assert.equal(normalizedRow.verification, "news_report");
+
+    // Live P1-1: loadRecentBreaches reserves up to 50 HIBP/XposedOrNot rows despite 260 newer news rows.
+    const insertBreachStmt = d1.db.prepare(`
+      INSERT OR REPLACE INTO breaches (
+        breach_id, source, entity_name, domain, title, summary, breach_date, reported_at_ms,
+        pwn_count, data_classes_json, sector, severity, verification, is_canadian, reference_url, attribution, updated_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 'Sec', 'high', ?, 1, 'https://example.ca/', 'Attr', ?)
+    `);
+    for (let i = 0; i < 260; i += 1) {
+      insertBreachStmt.run(
+        `news:${String(i).padStart(3, "0")}`,
+        "globalnews_ca",
+        `News ${i}`,
+        "globalnews.ca",
+        `Headline ${i}`,
+        "Summary",
+        "2026-12-21",
+        NOW_MS - i * 1000,
+        null,
+        "news_report",
+        NOW_MS,
+      );
+    }
+    for (let i = 0; i < 12; i += 1) {
+      insertBreachStmt.run(
+        `hibp:ca-${i}`,
+        i % 2 === 0 ? "hibp" : "xposedornot",
+        `CanadaCorp ${i}`,
+        `corp${i}.ca`,
+        `CanadaCorp ${i} breach`,
+        "Exposed emails",
+        "2024-01-01",
+        NOW_MS - 100 * 86_400_000 - i * 1000,
+        50000,
+        "confirmed_breach",
+        NOW_MS,
+      );
+    }
+    const recentBreaches = await loadRecentBreaches(d1, 250);
+    assert.equal(recentBreaches.rows.length, 250);
+    const catalogLoaded = recentBreaches.rows.filter((r) => r.source === "hibp" || r.source === "xposedornot");
+    assert.equal(catalogLoaded.length, 12);
+
+    // P2-8: persistVendorAdvisories refreshes updated_at_ms when title/summary are unchanged.
+    const advBase = {
+      incident_id: "aws:adv-refresh",
+      slug: "aws",
+      vendor_incident_id: "adv-refresh",
+      title: "Ongoing Montreal degradation",
+      summary: "Still investigating",
+      impact: "degraded" as const,
+      status: "investigating",
+      vendor_url: "https://status.aws.amazon.com/",
+      regions: ["ca-central-1"],
+      ca_impacted: true,
+      started_at_ms: NOW_MS - 20 * 3_600_000,
+      updated_at_ms: NOW_MS - 10 * 3_600_000,
+      resolved_at_ms: null,
+      source: "vendor_advisory" as const,
+    };
+    await persistVendorAdvisories(d1, [{ slug: "aws", fetched: true, notModified: false, failed: false, authoritative: false, isRssWindowed: true, httpStatus: 200, etag: null, lastModified: null, contentSha256: "h1", incidents: [advBase] }], NOW_MS);
+    const refreshRes = await persistVendorAdvisories(
+      d1,
+      [{ slug: "aws", fetched: true, notModified: false, failed: false, authoritative: false, isRssWindowed: true, httpStatus: 200, etag: null, lastModified: null, contentSha256: "h2", incidents: [{ ...advBase, updated_at_ms: NOW_MS }] }],
+      NOW_MS,
+    );
+    assert.equal(refreshRes.incidentsMutated, true);
+    const refreshedRow = d1.db
+      .prepare("SELECT updated_at_ms FROM incidents WHERE incident_id = 'aws:adv-refresh'")
+      .get() as { updated_at_ms: number };
+    assert.equal(refreshedRow.updated_at_ms, NOW_MS);
+
+    // P3-2: upsertNetworkIspStates commits NULL -> 10 ioda_ping_latest transitions.
+    const baseIsp: NetworkIspStateRow = {
+      asn: 852,
+      slug: "telus",
+      name: "TELUS",
+      tier: "national",
+      region: "CA",
+      announced: 1,
+      holder: "TELUS",
+      v4_prefixes_ris: 500,
+      v6_prefixes_ris: 50,
+      v4_ips: 100000,
+      v6_48s: null,
+      ris_peers_v4_seeing: 300,
+      ris_peers_v4_total: 320,
+      ris_peers_v6_seeing: 250,
+      ris_peers_v6_total: 260,
+      observed_neighbours: 40,
+      ioda_bgp_latest: 500,
+      ioda_bgp_baseline: 500,
+      ioda_ping_latest: null,
+      atlas_probes_connected: 20,
+      atlas_probes_disconnected: 1,
+      atlas_anchors: 2,
+      last_ripestat_at_ms: NOW_MS,
+      last_ioda_at_ms: NOW_MS,
+      last_atlas_at_ms: NOW_MS,
+      status: "operational",
+      status_detail: "ok",
+      updated_at_ms: NOW_MS,
+    };
+    await upsertNetworkIspStates(d1, [baseIsp]);
+    const pingTransition = await upsertNetworkIspStates(d1, [{ ...baseIsp, ioda_ping_latest: 10 }]);
+    assert.deepEqual(pingTransition.changedAsns, [852]);
+    const storedPing = d1.db
+      .prepare("SELECT ioda_ping_latest FROM network_isp_state WHERE asn = 852")
+      .get() as { ioda_ping_latest: number | null };
+    assert.equal(storedPing.ioda_ping_latest, 10);
+
+    // P2-7: runPollTick populates incident corroboration columns & state_transitions.confidence_score.
+    const spyR2 = new SpyR2();
+    const env: Env = {
+      EYEEH_DB: d1,
+      EYEEH_SNAPSHOTS: spyR2,
+      PUBLIC_DATA_ORIGIN: "https://data.eyeeh.ca",
+      PUBLIC_SITE_ORIGIN: "https://eyeeh.ca",
+      SHARD_COUNT: "3",
+    };
+    const tick1 = Date.parse("2026-12-22T02:10:00.000Z"); // shard 2
+    await runPollTick(env, tick1, makeFakeHealthyFetch());
+    // Force a status transition on shard 2 service 'cloudflare' (operational -> degraded on 1st failure).
+    await runPollTick(env, tick1 + 360_000, async (url) => {
+      if (url.includes("api.cloudflare.com")) {
+        return new Response("upstream error", { status: 503 });
+      }
+      return makeFakeHealthyFetch()(url);
+    });
+    const transRow = d1.db
+      .prepare("SELECT confidence_score FROM state_transitions WHERE slug = 'cloudflare' ORDER BY observed_at_ms DESC LIMIT 1")
+      .get() as { confidence_score: number | null } | undefined;
+    assert.ok(transRow && typeof transRow.confidence_score === "number" && transRow.confidence_score >= 0);
+
+    const openAdv = d1.db
+      .prepare("SELECT confidence_level, corroboration_json FROM incidents WHERE incident_id = 'aws:adv-refresh'")
+      .get() as { confidence_level: string | null; corroboration_json: string | null };
+    assert.ok(openAdv.confidence_level !== null);
+    assert.ok(openAdv.corroboration_json !== null);
+
+    // P2-1: Rollover self-heal recovers prior-hour shard flushes missing from poll_cache on :02Z.
+    const prevHourBucket = Date.parse("2026-12-22T02:00:00.000Z");
+    d1.db.exec(`
+      INSERT OR REPLACE INTO hourly_rollups (slug, hour_bucket_ms, checks_total, checks_operational, checks_degraded, checks_outage, checks_maintenance, checks_unknown, worst_status, avg_latency_ms, max_latency_ms, checks_flap, latency_sum_ms, latency_count)
+      VALUES ('github', ${prevHourBucket}, 10, 10, 0, 0, 0, 0, 'operational', 50, 80, 0, 500, 10);
+      INSERT OR REPLACE INTO poll_cache (cache_key, payload_json, updated_at_ms)
+      VALUES ('hourly_prev_23h', '{"v":3,"end_bucket_ms":${prevHourBucket},"tuples":[]}', ${prevHourBucket});
+    `);
+    await runPollTick(env, Date.parse("2026-12-22T03:02:00.000Z"), makeFakeHealthyFetch());
+    const healedCache = d1.db
+      .prepare("SELECT payload_json FROM poll_cache WHERE cache_key = 'hourly_prev_23h'")
+      .get() as { payload_json: string };
+    assert.ok(healedCache.payload_json.includes('"github"'), "Rollover self-heal must restore missing prior-hour shard flush into poll_cache");
+
+    // P2-2: Partial R2 publish failure accurately accounts r2_class_a and persists succeeded digests.
+    const d1Partial = new SqliteD1Adapter();
+    let putCount = 0;
+    const flakyR2: R2LikeBucket = {
+      async put() {
+        putCount += 1;
+        if (putCount === 2) {
+          throw new Error("Simulated transient R2 failure on PUT #2");
+        }
+      },
+    };
+    const partialEnv: Env = {
+      EYEEH_DB: d1Partial,
+      EYEEH_SNAPSHOTS: flakyR2,
+      PUBLIC_DATA_ORIGIN: "https://data.eyeeh.ca",
+      PUBLIC_SITE_ORIGIN: "https://eyeeh.ca",
+      SHARD_COUNT: "3",
+    };
+    await assert.rejects(
+      () => runPollTick(partialEnv, Date.parse("2026-12-22T04:10:00.000Z"), makeFakeHealthyFetch()),
+      /Simulated transient R2 failure/,
+    );
+    const ledgerAfterFail = d1Partial.db
+      .prepare("SELECT r2_class_a FROM quota_ledger WHERE utc_day = '2026-12-22'")
+      .get() as { r2_class_a: number };
+    assert.equal(ledgerAfterFail.r2_class_a, 1);
+    const persistedDigests = d1Partial.db
+      .prepare("SELECT artifact_key FROM artifact_digests")
+      .all() as Array<{ artifact_key: string }>;
+    assert.equal(persistedDigests.length, 1);
+
+    // P3-1: interac declares aws:ca-central-1 in both config/services.json and catalog-fallback.json.
+    assert.deepEqual(SERVICES_BY_SLUG.get("interac")?.ca_cloud_regions, ["aws:ca-central-1"]);
+    const fallbackDoc = JSON.parse(
+      readFileSync(join(REPO_ROOT, "site", "assets", "data", "catalog-fallback.json"), "utf8"),
+    ) as { services: Array<{ slug: string; ca_cloud_regions: string[] }> };
+    assert.deepEqual(
+      fallbackDoc.services.find((s) => s.slug === "interac")?.ca_cloud_regions,
+      ["aws:ca-central-1"],
+    );
   });
 });

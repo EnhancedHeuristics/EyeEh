@@ -5,13 +5,20 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
 
 import { createWorkerHandler } from "../../workers/breach-intake/src/index.ts";
-import { countLeadingZeroBits, issueChallenge, verifyChallengeSolution } from "../../workers/breach-intake/src/pow.ts";
+import {
+  computeEffectiveDifficultyBits,
+  countLeadingZeroBits,
+  issueChallenge,
+  verifyChallengeSolution,
+} from "../../workers/breach-intake/src/pow.ts";
 import { detectProhibitedPiiOrSecrets, passesLuhn } from "../../workers/breach-intake/src/privacy.ts";
+import { sanitizeText, validateEvidenceUrl } from "../../workers/breach-intake/src/schema.ts";
 import {
   INITIAL_ESTIMATED_D1_WRITES,
   NONCE_CLEANUP_LIMIT,
   computeTipFingerprint,
-  consumeNonce,
+  consumeNonceAndReserveQuotaAtomic,
+  getPublicTipReceipt,
 } from "../../workers/breach-intake/src/storage.ts";
 import type { D1Database, D1PreparedStatement, Env } from "../../workers/breach-intake/src/types.ts";
 
@@ -31,15 +38,23 @@ const MIGRATION_0003_PATH = join(
   "migrations",
   "0003_receipt_privacy.sql",
 );
+const MIGRATION_0004_PATH = join(
+  REPO_ROOT,
+  "workers",
+  "breach-intake",
+  "migrations",
+  "0004_receipt_oracle_and_triage_hardening.sql",
+);
 const TEST_POW_SECRET = "test-pow-secret-key-for-unit-tests-only-123456";
 const TEST_ADMIN_TOKEN = "test-admin-token-for-unit-tests-only-1234567890";
 
-function createTestD1(opts: { rowsWrittenPerChange?: number } = {}): D1Database {
+function createTestD1(opts: { rowsWrittenPerChange?: number; onQuery?: (sql: string) => void } = {}): D1Database {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON;");
   sqlite.exec(readFileSync(MIGRATION_PATH, "utf8"));
   sqlite.exec(readFileSync(MIGRATION_0002_PATH, "utf8"));
   sqlite.exec(readFileSync(MIGRATION_0003_PATH, "utf8"));
+  sqlite.exec(readFileSync(MIGRATION_0004_PATH, "utf8"));
 
   function makeStmt(query: string, values: unknown[] = []): D1PreparedStatement {
     return {
@@ -47,11 +62,13 @@ function createTestD1(opts: { rowsWrittenPerChange?: number } = {}): D1Database 
         return makeStmt(query, next);
       },
       async first<T = Record<string, unknown>>() {
+        opts.onQuery?.(query);
         const stmt = sqlite.prepare(query);
         const row = stmt.get(...(values as Array<string | number | null>));
         return (row ?? null) as T | null;
       },
       async run<T = Record<string, unknown>>() {
+        opts.onQuery?.(query);
         const stmt = sqlite.prepare(query);
         const info = stmt.run(...(values as Array<string | number | null>));
         const changes = Number(info.changes ?? 0);
@@ -66,6 +83,7 @@ function createTestD1(opts: { rowsWrittenPerChange?: number } = {}): D1Database 
         };
       },
       async all<T = Record<string, unknown>>() {
+        opts.onQuery?.(query);
         const stmt = sqlite.prepare(query);
         const rows = stmt.all(...(values as Array<string | number | null>));
         return { success: true, results: rows as T[], meta: {} };
@@ -104,12 +122,14 @@ async function solvePow(challengeToken: string, bits: number): Promise<string> {
   throw new Error("Could not solve PoW within test iteration bound");
 }
 
-function makeEnv(opts: { rowsWrittenPerChange?: number } = {}): Env {
+function makeEnv(
+  opts: { rowsWrittenPerChange?: number; onQuery?: (sql: string) => void; powBits?: string } = {},
+): Env {
   return {
     DB: createTestD1(opts),
     POW_SECRET: TEST_POW_SECRET,
     ADMIN_TOKEN: TEST_ADMIN_TOKEN,
-    POW_DIFFICULTY_BITS: "8",
+    POW_DIFFICULTY_BITS: opts.powBits ?? "8",
     POW_TTL_SECONDS: "600",
     MAX_BODY_BYTES: "32768",
     ALLOWED_ORIGIN: "https://eyeeh.ca",
@@ -136,15 +156,38 @@ function validTipBase(overrides: Record<string, unknown> = {}) {
 }
 
 describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
-  it("handles service descriptor, health, schema, submission, replay, dedup, receipt privacy, and admin triage", async () => {
+  it("handles service descriptor, HEAD/GET health & schema, submission, replay, dedup, receipt privacy, and admin triage", async () => {
     let nowMs = Date.parse("2026-12-23T12:00:00Z");
     const env = makeEnv();
     const worker = createWorkerHandler({ nowMs: () => nowMs });
 
     const rootRes = await worker.fetch(new Request("https://intake.eyeeh.ca/"), env);
     assert.equal(rootRes.status, 200);
+    assert.equal(rootRes.headers.get("content-security-policy"), "default-src 'none'; frame-ancestors 'none'");
+    assert.equal(rootRes.headers.get("cross-origin-resource-policy"), "cross-origin");
+    assert.match(rootRes.headers.get("strict-transport-security") ?? "", /max-age=63072000/);
     const rootJson = (await rootRes.json()) as { service: string; status: string };
     assert.equal(rootJson.status, "private-staging-only");
+
+    // HEAD routes return 200 with empty body (Live P3-1)
+    for (const headPath of ["/", "/v1", "/health", "/v1/schema"]) {
+      const headRes = await worker.fetch(
+        new Request(`https://intake.eyeeh.ca${headPath}`, { method: "HEAD" }),
+        env,
+      );
+      assert.equal(headRes.status, 200, `Expected 200 for HEAD ${headPath}`);
+      assert.equal(await headRes.text(), "");
+    }
+
+    // OPTIONS preflight has Access-Control-Max-Age and no Content-Type on 204
+    const optRes = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/v1/tips", { method: "OPTIONS" }),
+      env,
+    );
+    assert.equal(optRes.status, 204);
+    assert.equal(optRes.headers.get("access-control-max-age"), "600");
+    assert.equal(optRes.headers.get("content-type"), null);
+    assert.equal(optRes.headers.get("cross-origin-resource-policy"), "cross-origin");
 
     const healthRes = await worker.fetch(new Request("https://intake.eyeeh.ca/health"), env);
     assert.equal(healthRes.status, 200);
@@ -158,11 +201,15 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     const ch1 = (await ch1Res.json()) as { challenge_token: string; difficulty_bits: number };
     const nonce1 = await solvePow(ch1.challenge_token, ch1.difficulty_bits);
 
-    // Submit valid tip
+    // Submit valid tip (128-bit tip_<32-hex> receipt ID)
     const submit1 = await worker.fetch(
       new Request("https://intake.eyeeh.ca/v1/tips", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "User-Agent": "TestBrowser/1.0" },
+        headers: {
+          "Content-Type": "application/json",
+          "Origin": "https://eyeeh.ca",
+          "User-Agent": "TestBrowser/1.0",
+        },
         body: JSON.stringify({
           ...validTipBase(),
           pow: { challenge_token: ch1.challenge_token, nonce: nonce1 },
@@ -172,7 +219,7 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     );
     assert.equal(submit1.status, 201);
     const s1 = (await submit1.json()) as Record<string, unknown>;
-    assert.match(String(s1.id), /^tip_[0-9a-f]{16}$/);
+    assert.match(String(s1.id), /^tip_[0-9a-f]{32}$/);
     assert.equal(s1.status, "staged");
     assert.equal("channel" in s1, false);
     assert.equal("deduplicated" in s1, false);
@@ -229,8 +276,11 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     assert.equal("reporter_contact" in receipt, false);
 
     // Second submission for same entity within 30d corroborates internally & escalates to private_sensitive,
-    // while returning a unique per-submission receipt ID and uniform 201 response (no enumeration oracle).
+    // while returning a unique per-submission receipt ID and NEVER mutating primary receipt's visible updated_at.
     nowMs += 3600_000;
+    const longCorrSummary =
+      "Internal staff noticed unpatched portal access exposing appointment metadata and notified leadership. " +
+      "Additional forensic context ".repeat(35);
     const ch2 = (await (
       await worker.fetch(new Request("https://intake.eyeeh.ca/v1/challenge"), env)
     ).json()) as { challenge_token: string; difficulty_bits: number };
@@ -242,8 +292,10 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
         body: JSON.stringify({
           ...validTipBase({
             reporter_role: "employee_whistleblower",
-            summary:
-              "Internal staff noticed unpatched portal access exposing appointment metadata and notified leadership.",
+            severity: "critical",
+            incident_date: "2026-12-21",
+            affected_data_types: ["health_records", "customer_records"],
+            summary: longCorrSummary,
           }),
           pow: { challenge_token: ch2.challenge_token, nonce: nonce2 },
         }),
@@ -252,11 +304,18 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     );
     assert.equal(submit2.status, 201);
     const s2 = (await submit2.json()) as Record<string, unknown>;
-    assert.match(String(s2.id), /^tip_[0-9a-f]{16}$/);
+    assert.match(String(s2.id), /^tip_[0-9a-f]{32}$/);
     assert.notEqual(s2.id, s1.id);
     assert.equal("deduplicated" in s2, false);
     assert.equal("corroborations" in s2, false);
     assert.equal("channel" in s2, false);
+
+    // Primary receipt's visible updated_at MUST NOT jump after corroboration (P1-1 oracle closed!)
+    const receipt1AfterCorr = (await (
+      await worker.fetch(new Request(`https://intake.eyeeh.ca/v1/tips/${String(s1.id)}`), env)
+    ).json()) as { status: string; created_at: string; updated_at: string };
+    assert.equal(receipt1AfterCorr.status, "staged");
+    assert.equal(receipt1AfterCorr.updated_at, receipt.created_at);
 
     // Second submitter can look up status using their own unique receipt ID
     const receipt2Res = await worker.fetch(
@@ -302,12 +361,13 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     );
     assert.equal(patchRes.status, 200);
 
-    // Primary receipt reflects updated review status, while corroboration receipt stays
-    // isolated at status="staged" with created_at === updated_at (no cross-submitter oracle).
+    // Primary receipt now reflects updated review status AND new status_updated_at,
+    // while corroboration receipt stays isolated at status="staged" with created_at === updated_at.
     const receipt1Updated = (await (
       await worker.fetch(new Request(`https://intake.eyeeh.ca/v1/tips/${String(s1.id)}`), env)
-    ).json()) as { status: string };
+    ).json()) as { status: string; created_at: string; updated_at: string };
     assert.equal(receipt1Updated.status, "reviewing");
+    assert.notEqual(receipt1Updated.updated_at, receipt1Updated.created_at);
 
     const receipt2Updated = (await (
       await worker.fetch(new Request(`https://intake.eyeeh.ca/v1/tips/${String(s2.id)}`), env)
@@ -325,7 +385,7 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     const stats = (await statsRes.json()) as { by_status: Array<{ status: string; count: number }> };
     assert.equal(stats.by_status[0].status, "reviewing");
 
-    // Admin detail endpoint returns full tip + corroborations_list including private receipt_id
+    // Admin detail endpoint returns full tip + corroborations_list with full summary (>500 chars) & metadata
     const detailRes = await worker.fetch(
       new Request(`https://intake.eyeeh.ca/v1/admin/tips/${String(s1.id)}`, {
         headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
@@ -335,12 +395,27 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     assert.equal(detailRes.status, 200);
     const detail = (await detailRes.json()) as {
       id: string;
-      corroborations_list: Array<{ reporter_role: string; receipt_id: string }>;
+      corroborations_total: number;
+      corroborations_list: Array<{
+        reporter_role: string;
+        receipt_id: string;
+        summary_note: string;
+        severity: string;
+        incident_date: string;
+        affected_data_types_json: string;
+        sensitivity_reasons_json: string;
+      }>;
     };
     assert.equal(detail.id, s1.id);
+    assert.equal(detail.corroborations_total, 1);
     assert.equal(detail.corroborations_list.length, 1);
     assert.equal(detail.corroborations_list[0].reporter_role, "employee_whistleblower");
     assert.equal(detail.corroborations_list[0].receipt_id, s2.id);
+    assert.ok(detail.corroborations_list[0].summary_note.length > 900);
+    assert.equal(detail.corroborations_list[0].severity, "critical");
+    assert.equal(detail.corroborations_list[0].incident_date, "2026-12-21");
+    assert.ok(detail.corroborations_list[0].affected_data_types_json.includes("health_records"));
+    assert.ok(detail.corroborations_list[0].sensitivity_reasons_json.includes("role:employee_whistleblower"));
 
     // Daily quota circuit breaker returns 503 AND performs ZERO nonce writes once cap is reached
     await env.DB.prepare(
@@ -420,6 +495,7 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     // RAMQ & PHN patterns trigger 422 health_card_identifier
     for (const bad of [
       "Leaked Quebec RAMQ: ABCD 1234 5678 in clinic export.",
+      "Found unlabeled Quebec card TREM 8504 1912 in clinic export.",
       "Found BC PHN #9876 543 210 in misconfigured support ticket.",
     ]) {
       const r = await worker.fetch(
@@ -499,8 +575,15 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     );
     assert.equal(huge.status, 413);
 
-    // Invalid evidence URLs (including *.localhost SSRF parity) -> 400
-    for (const unsafeUrl of ["https://127.0.0.1/secret", "https://sub.localhost/secret"]) {
+    // Invalid evidence URLs (including public IPs, CGNAT, single-label, *.internal, *.localhost) -> 400
+    for (const unsafeUrl of [
+      "https://127.0.0.1/secret",
+      "https://sub.localhost/secret",
+      "https://100.64.0.1/admin",
+      "https://8.8.8.8/leak",
+      "https://intranet/secret",
+      "https://metadata.google.internal/computeMetadata/v1/",
+    ]) {
       const badUrl = await worker.fetch(
         new Request("https://intake.eyeeh.ca/v1/tips", {
           method: "POST",
@@ -515,8 +598,8 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
       assert.equal(badUrl.status, 400, `Expected 400 for unsafe URL ${unsafeUrl}`);
     }
 
-    // Rolled-over impossible calendar dates (e.g. Feb 31, Apr 31) -> 400
-    for (const badDate of ["2026-02-31", "2026-04-31"]) {
+    // Rolled-over impossible calendar dates & out-of-range dates -> 400
+    for (const badDate of ["2026-02-31", "2026-04-31", "1980-01-01", "2099-01-01"]) {
       const badDateRes = await worker.fetch(
         new Request("https://intake.eyeeh.ca/v1/tips", {
           method: "POST",
@@ -528,19 +611,21 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
         }),
         env,
       );
-      assert.equal(badDateRes.status, 400, `Expected 400 for impossible date ${badDate}`);
-      const badDateJson = (await badDateRes.json()) as { errors: string[] };
-      assert.ok(badDateJson.errors.some((e) => e.includes("valid calendar date")));
+      assert.equal(badDateRes.status, 400, `Expected 400 for invalid date ${badDate}`);
     }
 
-    // Construct Luhn-valid synthetic SIN dynamically (046-454-286 is CRA sample SIN)
-    const sampleSin = "046-454-286";
+    // Construct Luhn-valid synthetic SIN dynamically
     assert.equal(passesLuhn("130692544"), true);
     const cases: Array<[string, string]> = [
       ["canadian_sin_pattern", `Found exposed record with SIN 130-692-544 in summary text.`],
       ["health_card_identifier", `Exposed Ontario OHIP card 1234-567-890-AB in portal log.`],
       ["pem_private_key", `Leaked key -----BEGIN` + ` RSA PRIVATE KEY----- in repo dump.`],
+      ["pem_private_key", `Leaked key -----BEGIN` + ` PGP PRIVATE KEY BLOCK----- in backup.`],
       ["secret_or_api_token", `Exposed token ` + `AKIA` + `IOSFODNN7EXAMPLE in public paste.`],
+      ["secret_or_api_token", `Exposed temp token ` + `ASIA` + `IOSFODNN7EXAMPLE in log.`],
+      ["secret_or_api_token", `Exposed key AIzaSyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe in bundle.`],
+      ["secret_or_api_token", `Leaked Authorization: Bearer tok_example_secret_value_1234567890 in trace.`],
+      ["secret_or_api_token", `Leaked postgres://admin:Sup3rS3cret!@db.example.ca/prod in config.`],
     ];
     for (const [expectedReason, text] of cases) {
       const res = await worker.fetch(
@@ -554,12 +639,11 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
         }),
         env,
       );
-      assert.equal(res.status, 422, `Expected 422 for ${expectedReason}`);
+      assert.equal(res.status, 422, `Expected 422 for ${expectedReason}: ${text}`);
       const json = (await res.json()) as { error: string; reasons: string[] };
       assert.equal(json.error, "pii_or_secret_detected");
       assert.ok(json.reasons.includes(expectedReason), `Missing ${expectedReason} in ${json.reasons}`);
     }
-    assert.ok(sampleSin.length > 0);
   });
 
   it("supports stateless Streamable HTTP MCP (POST /mcp) and rejects GET /mcp", async () => {
@@ -642,7 +726,7 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     };
     assert.equal(subJson.result.isError, false);
     const receipt = JSON.parse(subJson.result.content[0].text) as Record<string, unknown>;
-    assert.match(String(receipt.id), /^tip_[0-9a-f]{16}$/);
+    assert.match(String(receipt.id), /^tip_[0-9a-f]{32}$/);
     assert.equal("channel" in receipt, false);
     assert.equal("corroborations" in receipt, false);
     // Verify internally routed to private_sensitive via admin API
@@ -657,18 +741,41 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     assert.equal(adminMcp.channel, "private_sensitive");
   });
 
-  it("consumes PoW nonce before reserving quota, rejects malformed tokens, and propagates D1 errors", async () => {
+  it("consumes PoW nonce atomically, rejects malformed/non-canonical tokens, and propagates D1 errors", async () => {
     const env = makeEnv();
     const worker = createWorkerHandler();
     const ch = await issueChallenge(TEST_POW_SECRET, 8, 600);
     const nonce = await solvePow(ch.challenge_token, ch.difficulty_bits);
 
-    // Non-canonical token (leading zero in difficulty bits) rejected even with valid HMAC payload
+    // Non-canonical token (leading zero in difficulty bits) rejected
     const parts = ch.challenge_token.split(".");
     const nonCanonical = `${parts[0]}.${parts[1]}.0${parts[2]}.${parts[3]}.${parts[4]}`;
     const ncCheck = await verifyChallengeSolution(TEST_POW_SECRET, nonCanonical, nonce);
     assert.equal(ncCheck.ok, false);
     assert.equal(ncCheck.errorCode, "invalid_challenge_token");
+
+    // Non-canonical base64url trailing 2-bit variant rejected (P3-1)
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const lastChar = parts[4].slice(-1);
+    const idx = alphabet.indexOf(lastChar);
+    const altChar = alphabet[(idx & ~3) | ((idx + 1) & 3)];
+    const altSigToken = `${parts[0]}.${parts[1]}.${parts[2]}.${parts[3]}.${parts[4].slice(0, -1)}${altChar}`;
+    const altNonce = await solvePow(altSigToken, 8);
+    const altCheck = await verifyChallengeSolution(TEST_POW_SECRET, altSigToken, altNonce);
+    assert.equal(altCheck.ok, false);
+    assert.equal(altCheck.errorCode, "invalid_challenge_signature");
+
+    // Minimum difficulty floor enforced (P3-1)
+    const floorCheck = await verifyChallengeSolution(TEST_POW_SECRET, ch.challenge_token, nonce, Date.now(), {
+      minDifficultyBits: 12,
+    });
+    assert.equal(floorCheck.ok, false);
+    assert.equal(floorCheck.errorCode, "insufficient_difficulty");
+
+    // Direct secret validation fail-closed (P3-1)
+    const emptySecCheck = await verifyChallengeSolution("   ", ch.challenge_token, nonce);
+    assert.equal(emptySecCheck.ok, false);
+    assert.equal(emptySecCheck.errorCode, "server_misconfigured");
 
     // Trailing junk in expStr rejected
     const junkExp = `${parts[0]}.${parts[1]}.${parts[2]}.${parts[3]}_junk.${parts[4]}`;
@@ -703,7 +810,7 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
       .first<{ submissions: number }>();
     assert.equal(ledger?.submissions, 1);
 
-    // consumeNonce propagates D1 errors instead of returning false (409)
+    // consumeNonceAndReserveQuotaAtomic propagates D1 errors instead of returning replayed
     const brokenDb: D1Database = {
       prepare() {
         return {
@@ -725,7 +832,18 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
         throw new Error("D1 outage");
       },
     };
-    await assert.rejects(() => consumeNonce(brokenDb, "cid12345", 2_000_000_000, 1_900_000_000), /D1 outage/);
+    await assert.rejects(
+      () =>
+        consumeNonceAndReserveQuotaAtomic(
+          brokenDb,
+          "cid12345",
+          2_000_000_000,
+          1_900_000_000,
+          "2026-12-23",
+          "2026-12-23T12:00:00.000Z",
+        ),
+      /D1 outage/,
+    );
   });
 
   it("Cycle 5: bounds expired nonce cleanup, reconciles actual D1 rows_written, hardens PII/ReDoS, NFKD fingerprints, and enforces strict MCP id types", async () => {
@@ -735,7 +853,8 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     const env = makeEnv({ rowsWrittenPerChange: 4 });
     const worker = createWorkerHandler({ nowMs: () => nowMs });
 
-    // 1. Seed 75 expired nonces; verify cleanup is strictly bounded to NONCE_CLEANUP_LIMIT (50)
+    // 1. Seed 75 expired nonces; verify cleanup is strictly bounded to NONCE_CLEANUP_LIMIT (3)
+    assert.equal(NONCE_CLEANUP_LIMIT, 3);
     for (let i = 0; i < 75; i += 1) {
       await env.DB.prepare("INSERT INTO used_nonces (challenge_id, expires_at) VALUES (?, ?)")
         .bind(`expired_${i}`, nowSec - 100 - i)
@@ -765,7 +884,7 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
       .first<{ c: number }>();
     assert.equal(remainingExpired?.c, 75 - NONCE_CLEANUP_LIMIT);
 
-    // 2. Verify actual D1 rows_written reconciliation (1 nonce + 50 deletes + 1 quota + 1 tip = 53 changes * 4 + 1 reconcile = 213)
+    // 2. Verify actual D1 rows_written reconciliation (1 nonce + 3 deletes + 1 quota + 1 tip = 6 changes * 4 + 1 reconcile = 25)
     const ledger = await env.DB.prepare(
       "SELECT submissions, d1_writes FROM intake_quota_ledger WHERE utc_day = ?",
     )
@@ -774,7 +893,42 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     assert.equal(ledger?.submissions, 1);
     assert.equal(ledger?.d1_writes, (1 + NONCE_CLEANUP_LIMIT + 1 + 1) * 4 + 1);
 
-    // 3. Exhaust d1_writes quota (2495 + 10 > 2500) -> 503 with ZERO writes to used_nonces
+    // 3. Headroom-aware cleanup: when remaining write headroom < 50 (e.g. d1_writes = 2460),
+    //    submission succeeds without deleting expired nonces so 2,500 cap is not overshot.
+    await env.DB.prepare(
+      "UPDATE intake_quota_ledger SET submissions = 10, d1_writes = 2460 WHERE utc_day = ?",
+    )
+      .bind("2026-12-23")
+      .run();
+    const expiredBeforeLowHeadroom = await env.DB.prepare(
+      "SELECT COUNT(*) AS c FROM used_nonces WHERE expires_at < ?",
+    )
+      .bind(nowSec)
+      .first<{ c: number }>();
+    const chLow = (await (
+      await worker.fetch(new Request("https://intake.eyeeh.ca/v1/challenge"), env)
+    ).json()) as { challenge_token: string; difficulty_bits: number };
+    const nonceLow = await solvePow(chLow.challenge_token, chLow.difficulty_bits);
+    const lowRes = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/v1/tips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...validTipBase({ entity_name: "Low Headroom Corp" }),
+          pow: { challenge_token: chLow.challenge_token, nonce: nonceLow },
+        }),
+      }),
+      env,
+    );
+    assert.equal(lowRes.status, 201);
+    const expiredAfterLowHeadroom = await env.DB.prepare(
+      "SELECT COUNT(*) AS c FROM used_nonces WHERE expires_at < ?",
+    )
+      .bind(nowSec)
+      .first<{ c: number }>();
+    assert.equal(expiredAfterLowHeadroom?.c, expiredBeforeLowHeadroom?.c);
+
+    // 4. Exhaust d1_writes quota (2495 + 18 > 2500) -> 503 with ZERO writes to used_nonces
     await env.DB.prepare(
       "UPDATE intake_quota_ledger SET submissions = 10, d1_writes = 2495 WHERE utc_day = ?",
     )
@@ -804,7 +958,7 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     }>();
     assert.equal(totalNoncesAfter?.c, totalNoncesBefore?.c);
 
-    // 4. NFKD + \p{L}\p{N} fingerprinting preserves non-Latin scripts and folds accents
+    // 5. NFKD + \p{L}\p{N} fingerprinting preserves non-Latin scripts and folds accents
     const baseSub = validTipBase() as Parameters<typeof computeTipFingerprint>[0];
     const fpJp1 = await computeTipFingerprint({ ...baseSub, entity_name: "株式会社テスト", entity_domain: null }, nowMs);
     const fpJp2 = await computeTipFingerprint({ ...baseSub, entity_name: "株式会社別の会社", entity_domain: null }, nowMs);
@@ -813,7 +967,7 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     const fpFr2 = await computeTipFingerprint({ ...baseSub, entity_name: "Quebec Telecom" }, nowMs);
     assert.equal(fpFr1, fpFr2);
 
-    // 5. Privacy hardening: NFKC full-width digits, zero-width \p{Cf}, dot/slash separators, entity_domain scan, linear PEM regex
+    // 6. Privacy hardening: NFKC full-width digits, zero-width \p{Cf}, \p{Mn} CGJ/VS, Unicode dashes, dot/slash, entity_domain, linear PEM
     const zwSin = detectProhibitedPiiOrSecrets({
       ...baseSub,
       summary: "Obfuscated SIN 130\u200B.692\u200C/544 in text.",
@@ -852,7 +1006,7 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
     assert.equal(redosCheck.ok, true);
     assert.ok(elapsedMs < 50, `Expected linear PEM regex <50ms, took ${elapsedMs.toFixed(2)}ms`);
 
-    // 6. Strict MCP JSON-RPC id type checking (rejects object, array, boolean)
+    // 7. Strict MCP JSON-RPC id type checking (rejects object, array, boolean)
     for (const badId of [{ nested: 1 }, [1, 2], true, false]) {
       const badRes = await worker.fetch(
         new Request("https://intake.eyeeh.ca/mcp", {
@@ -881,8 +1035,7 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
       assert.equal(okJson.id, goodId);
     }
 
-    // 7. Concurrent burst at cap boundary (submissions = 249): atomic batch accepts 1, rejects 3 with 503,
-    //    and writes ONLY 1 row into used_nonces (zero extra nonce inserts for rejected burst requests).
+    // 8. Concurrent burst at cap boundary (submissions = 249): atomic batch accepts 1, rejects 3 with 503
     const burstEnv = makeEnv();
     const burstWorker = createWorkerHandler({ nowMs: () => nowMs });
     await burstEnv.DB.prepare(
@@ -926,5 +1079,389 @@ describe("EyeEh Public Breach Intake Worker (intake.eyeeh.ca)", () => {
       c: number;
     }>();
     assert.equal(burstNonces?.c, 1);
+  });
+
+  it("Wave 2 security hardening: migration 0004 preservation, sinkhole fix, privacy evasions/FPs, CORS/Origin/CT, UNION ALL timing, PIPEDA delete, adaptive PoW, sanitizeText, and MCP strictness", async () => {
+    // 1. Verify migration 0004 preserves existing rows inside a single transaction with PRAGMA foreign_keys = ON
+    const migDb = new DatabaseSync(":memory:");
+    migDb.exec("PRAGMA foreign_keys = ON;");
+    migDb.exec(readFileSync(MIGRATION_PATH, "utf8"));
+    migDb.exec(readFileSync(MIGRATION_0002_PATH, "utf8"));
+    migDb.exec(readFileSync(MIGRATION_0003_PATH, "utf8"));
+    migDb
+      .prepare(
+        `INSERT INTO breach_tips (
+          id, fingerprint, entity_name, sector_slug, jurisdiction, incident_category,
+          severity, summary, reporter_role, channel, status, created_at, updated_at
+        ) VALUES ('tip_0123456789abcdef', 'fp_legacy', 'Legacy Corp', 'other', 'ON', 'suspected_exposure',
+          'high', 'Existing pre-migration tip record for migration check.', 'public_observer',
+          'private_triage', 'staged', '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z')`,
+      )
+      .run();
+    migDb
+      .prepare(
+        `INSERT INTO tip_corroborations (tip_id, receipt_id, reporter_role, created_at)
+         VALUES ('tip_0123456789abcdef', 'tip_fedcba9876543210', 'journalist', '2026-12-03T00:00:00Z')`,
+      )
+      .run();
+    migDb.exec("BEGIN");
+    migDb.exec(readFileSync(MIGRATION_0004_PATH, "utf8"));
+    migDb.exec("COMMIT");
+    const migratedTip = migDb
+      .prepare("SELECT id, status_updated_at FROM breach_tips WHERE id = 'tip_0123456789abcdef'")
+      .get() as { id: string; status_updated_at: string };
+    assert.equal(migratedTip.status_updated_at, "2026-12-02T00:00:00Z");
+    const migratedCorr = migDb
+      .prepare("SELECT receipt_id FROM tip_corroborations WHERE receipt_id = 'tip_fedcba9876543210'")
+      .get() as { receipt_id: string };
+    assert.equal(migratedCorr.receipt_id, "tip_fedcba9876543210");
+    assert.deepEqual(migDb.prepare("PRAGMA foreign_key_check").all(), []);
+
+    // 2. Verify rejected tip NEVER sinkholes subsequent genuine whistleblower reports (P1-1)
+    let nowMs = Date.parse("2026-12-23T12:00:00Z");
+    let queryCount = 0;
+    const env = makeEnv({
+      onQuery: () => {
+        queryCount += 1;
+      },
+    });
+    const worker = createWorkerHandler({ nowMs: () => nowMs });
+
+    const submit = async (overrides: Record<string, unknown>) => {
+      const ch = (await (
+        await worker.fetch(new Request("https://intake.eyeeh.ca/v1/challenge"), env)
+      ).json()) as { challenge_token: string; difficulty_bits: number };
+      const nonce = await solvePow(ch.challenge_token, ch.difficulty_bits);
+      return worker.fetch(
+        new Request("https://intake.eyeeh.ca/v1/tips", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...validTipBase(overrides),
+            pow: { challenge_token: ch.challenge_token, nonce },
+          }),
+        }),
+        env,
+      );
+    };
+
+    const rSquat = await submit({ entity_name: "Target Hospital", entity_domain: "targethosp.ca" });
+    assert.equal(rSquat.status, 201);
+    const jSquat = (await rSquat.json()) as { id: string };
+
+    // Admin rejects squat tip
+    const rejectRes = await worker.fetch(
+      new Request(`https://intake.eyeeh.ca/v1/admin/tips/${jSquat.id}`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${TEST_ADMIN_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ status: "rejected" }),
+      }),
+      env,
+    );
+    assert.equal(rejectRes.status, 200);
+
+    // Real whistleblower submits -> creates a NEW staged tip instead of being buried under rejected row!
+    nowMs += 600_000;
+    const rWhistle = await submit({
+      entity_name: "Target Hospital",
+      entity_domain: "targethosp.ca",
+      reporter_role: "employee_whistleblower",
+      summary: "Real whistleblower disclosing unauthorized portal access impacting clinical schedules.",
+    });
+    assert.equal(rWhistle.status, 201);
+    const jWhistle = (await rWhistle.json()) as { id: string };
+    assert.notEqual(jWhistle.id, jSquat.id);
+
+    const stagedList = (await (
+      await worker.fetch(new Request("https://intake.eyeeh.ca/v1/admin/tips?status=staged", {
+        headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+      }), env)
+    ).json()) as { count: number; tips: Array<{ id: string; channel: string }> };
+    assert.equal(stagedList.count, 1);
+    assert.equal(stagedList.tips[0].id, jWhistle.id);
+    assert.equal(stagedList.tips[0].channel, "private_sensitive");
+
+    // 3. Corroboration of private_sensitive tip by public_observer NEVER downgrades channel (P2-2)
+    nowMs += 600_000;
+    const rPubCorr = await submit({
+      entity_name: "Target Hospital",
+      entity_domain: "targethosp.ca",
+      reporter_role: "public_observer",
+      summary: "Public observer also noticed outage and error messages on patient portal.",
+    });
+    assert.equal(rPubCorr.status, 201);
+    const jPubCorr = (await rPubCorr.json()) as { id: string };
+
+    // Single-query UNION ALL timing parity for BOTH primary tip AND corroboration receipt (P2-1)
+    queryCount = 0;
+    const primaryReceipt = await getPublicTipReceipt(env.DB, jWhistle.id);
+    assert.equal(queryCount, 1);
+    assert.equal(primaryReceipt?.id, jWhistle.id);
+
+    queryCount = 0;
+    const corrReceipt = await getPublicTipReceipt(env.DB, jPubCorr.id);
+    assert.equal(queryCount, 1);
+    assert.equal(corrReceipt?.id, jPubCorr.id);
+
+    // Admin detail resolves corroboration receipt ID & confirms channel stayed private_sensitive (P2-2 & P2-7)
+    const corrDetailRes = await worker.fetch(
+      new Request(`https://intake.eyeeh.ca/v1/admin/tips/${jPubCorr.id}`, {
+        headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+      }),
+      env,
+    );
+    assert.equal(corrDetailRes.status, 200);
+    const corrDetail = (await corrDetailRes.json()) as {
+      id: string;
+      channel: string;
+      corroborations: number;
+      matched_corroboration_receipt_id: string;
+    };
+    assert.equal(corrDetail.id, jWhistle.id);
+    assert.equal(corrDetail.channel, "private_sensitive");
+    assert.equal(corrDetail.corroborations, 2);
+    assert.equal(corrDetail.matched_corroboration_receipt_id, jPubCorr.id);
+
+    // Authenticated DELETE removes single corroboration without deleting parent tip, then deletes parent tip (P2-7)
+    const delCorrRes = await worker.fetch(
+      new Request(`https://intake.eyeeh.ca/v1/admin/tips/${jPubCorr.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+      }),
+      env,
+    );
+    assert.equal(delCorrRes.status, 200);
+    const delCorrJson = (await delCorrRes.json()) as { ok: boolean; scope: string; parent_tip_id: string };
+    assert.equal(delCorrJson.scope, "corroboration");
+    assert.equal(delCorrJson.parent_tip_id, jWhistle.id);
+
+    const parentAfterCorrDel = (await (
+      await worker.fetch(
+        new Request(`https://intake.eyeeh.ca/v1/admin/tips/${jWhistle.id}`, {
+          headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+        }),
+        env,
+      )
+    ).json()) as { corroborations: number };
+    assert.equal(parentAfterCorrDel.corroborations, 1);
+
+    const delTipRes = await worker.fetch(
+      new Request(`https://intake.eyeeh.ca/v1/admin/tips/${jWhistle.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+      }),
+      env,
+    );
+    assert.equal(delTipRes.status, 200);
+    const afterDelCheck = await worker.fetch(
+      new Request(`https://intake.eyeeh.ca/v1/tips/${jWhistle.id}`),
+      env,
+    );
+    assert.equal(afterDelCheck.status, 404);
+
+    // Legacy 16-hex receipt IDs remain backward compatible
+    await env.DB.prepare(
+      `INSERT INTO breach_tips (
+        id, fingerprint, entity_name, sector_slug, jurisdiction, incident_category,
+        severity, summary, reporter_role, channel, status, created_at, updated_at, status_updated_at
+      ) VALUES ('tip_0123456789abcdef', 'fp_legacy_compat', 'Legacy Co', 'other', 'ON', 'suspected_exposure',
+        'low', 'Legacy 16-hex receipt compatibility check summary.', 'public_observer',
+        'private_triage', 'staged', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
+    ).run();
+    const legacyReceipt = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/v1/tips/tip_0123456789abcdef"),
+      env,
+    );
+    assert.equal(legacyReceipt.status, 200);
+
+    // 4. Privacy evasions blocked & legitimate-tip false positives allowed (P1-2 & P1-3)
+    const baseSub = validTipBase() as Parameters<typeof detectProhibitedPiiOrSecrets>[0];
+    for (const bypassSub of [
+      { ...baseSub, summary: "Leaked SIN 130\u2013692\u2013544 in exported sheet." },
+      { ...baseSub, summary: "Leaked SIN 130\u2011692\u2011544 in exported sheet." },
+      { ...baseSub, summary: "Leaked SIN 130\u034F-692-544 in exported sheet." },
+      { ...baseSub, summary: "-----BEGIN RSA PRI\uFE0FVATE KEY-----" },
+      { ...baseSub, summary: "a@example.ca,Passw0rd1!\nb@example.ca,Passw0rd2!" },
+      { ...baseSub, summary: "  a@example.ca:Passw0rd1! (admin)\n  b@example.ca:Passw0rd2! (user)" },
+    ]) {
+      assert.equal(detectProhibitedPiiOrSecrets(bypassSub).ok, false);
+    }
+
+    for (const legitimateSub of [
+      { ...baseSub, reporter_contact: "4373321211 on Signal" },
+      { ...baseSub, summary: "Incident lasted from 2024 2025 affecting port 8080 8443 logs." },
+      {
+        ...baseSub,
+        evidence_urls: ["https://web.archive.org/web/20261229065838/https://example.ca/notice"],
+      },
+      { ...baseSub, summary: "Observed egress traffic to 198.168.106.1 in firewall logs." },
+      { ...baseSub, evidence_urls: ["https://example.ca/news/130692544/breach-story"] },
+      { ...baseSub, summary: "Charity filing BN 130692544 RR0001 disclosed vendor exposure." },
+    ]) {
+      const res = detectProhibitedPiiOrSecrets(legitimateSub);
+      assert.equal(res.ok, true, `Unexpected false positive: ${JSON.stringify(res.reasons)}`);
+    }
+
+    // 5. Content-Type: application/json & Origin enforcement on POST /v1/tips & POST /mcp (P2-3)
+    const ctReject = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/v1/tips", {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: "{}",
+      }),
+      env,
+    );
+    assert.equal(ctReject.status, 415);
+
+    const originReject = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/v1/tips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "https://evil.example" },
+        body: "{}",
+      }),
+      env,
+    );
+    assert.equal(originReject.status, 403);
+
+    const mcpOriginReject = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "https://evil.example" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      }),
+      env,
+    );
+    assert.equal(mcpOriginReject.status, 403);
+
+    // 6. Invalid UTF-8 bytes rejected with 400 (P3-8)
+    const badUtf8 = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/v1/tips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]),
+      }),
+      env,
+    );
+    assert.equal(badUtf8.status, 400);
+
+    // 7. Linear sanitizeText blocks nested tag smuggling, >200-char tags, C1 controls & Bidi overrides (P2-4, P2-5)
+    assert.equal(sanitizeText("<<a >script>alert(1)<</a >/script>"), "alert(1)");
+    assert.equal(sanitizeText(`<script ${"a".repeat(250)}>alert(1)</script>`), "alert(1)");
+    assert.equal(sanitizeText("Clean \u009b31m\u202etext < 500 and > 100"), "Clean 31mtext < 500 and > 100");
+    assert.equal(validateEvidenceUrl("https://100.64.0.1/admin"), null);
+    assert.equal(validateEvidenceUrl("https://8.8.8.8/leak"), null);
+    assert.equal(validateEvidenceUrl("https://intranet/secret"), null);
+    assert.equal(validateEvidenceUrl("https://metadata.google.internal/computeMetadata/v1/"), null);
+
+    // 8. Adaptive PoW difficulty scaling (P1-4)
+    assert.equal(computeEffectiveDifficultyBits(18, 0), 18);
+    assert.equal(computeEffectiveDifficultyBits(18, 50), 20);
+    assert.equal(computeEffectiveDifficultyBits(18, 150), 22);
+    assert.equal(computeEffectiveDifficultyBits(22, 200), 24);
+    assert.equal(computeEffectiveDifficultyBits(26, 200), 26);
+
+    const adaptEnv = makeEnv({ powBits: "18" });
+    const adaptWorker = createWorkerHandler({ nowMs: () => nowMs });
+    await adaptEnv.DB.prepare(
+      "INSERT INTO intake_quota_ledger (utc_day, submissions, d1_writes, updated_at) VALUES (?, 60, 800, ?)",
+    )
+      .bind("2026-12-23", new Date(nowMs).toISOString())
+      .run();
+    const adaptCh = (await (
+      await adaptWorker.fetch(new Request("https://intake.eyeeh.ca/v1/challenge"), adaptEnv)
+    ).json()) as { difficulty_bits: number };
+    assert.equal(adaptCh.difficulty_bits, 20);
+
+    // 9. MCP strict notification/id, additionalProperties, and truncated error reflection (P3-3, P3-4)
+    const notifWithId = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 5, method: "notifications/initialized" }),
+      }),
+      env,
+    );
+    assert.equal(notifWithId.status, 400);
+
+    const idlessPing = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", method: "ping" }),
+      }),
+      env,
+    );
+    assert.equal(idlessPing.status, 202);
+
+    const extraArg = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 6,
+          method: "tools/call",
+          params: { name: "get_intake_schema", arguments: { junk: true } },
+        }),
+      }),
+      env,
+    );
+    const extraArgJson = (await extraArg.json()) as { error: { code: number } };
+    assert.equal(extraArgJson.error.code, -32602);
+
+    const longMethod = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "m".repeat(500) }),
+      }),
+      env,
+    );
+    const longMethodJson = (await longMethod.json()) as { error: { message: string } };
+    assert.ok(longMethodJson.error.message.length < 100);
+
+    // 10. Extra pow property rejected & whitespace nonce preserved without trimming (P3-2, P3-4)
+    const chWs = (await (
+      await worker.fetch(new Request("https://intake.eyeeh.ca/v1/challenge"), env)
+    ).json()) as { challenge_token: string; difficulty_bits: number };
+    const extraPowRes = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/v1/tips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...validTipBase({ entity_name: "Extra Pow Corp" }),
+          pow: { challenge_token: chWs.challenge_token, nonce: "0", extra: 1 },
+        }),
+      }),
+      env,
+    );
+    assert.equal(extraPowRes.status, 400);
+
+    const enc = new TextEncoder();
+    let paddedNonce = "";
+    for (let i = 0; i < 500_000; i += 1) {
+      const candidate = ` ${i} `;
+      const h = await crypto.subtle.digest("SHA-256", enc.encode(`${chWs.challenge_token}:${candidate}`));
+      if (countLeadingZeroBits(new Uint8Array(h)) >= chWs.difficulty_bits) {
+        paddedNonce = candidate;
+        break;
+      }
+    }
+    assert.ok(paddedNonce.length > 0);
+    const wsNonceRes = await worker.fetch(
+      new Request("https://intake.eyeeh.ca/v1/tips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...validTipBase({ entity_name: "Whitespace Nonce Corp" }),
+          pow: { challenge_token: chWs.challenge_token, nonce: paddedNonce },
+        }),
+      }),
+      env,
+    );
+    assert.equal(wsNonceRes.status, 201);
   });
 });

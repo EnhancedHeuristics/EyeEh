@@ -99,6 +99,13 @@ jobs:
         run: |
           if [ -z "${BREACH_INTAKE_D1_DATABASE_ID}" ]; then
             echo "::warning::Skipping eyeeh-breach-intake deploy (BREACH_INTAKE_D1_DATABASE_ID secret not set)."
+            {
+              echo "### Warning: Skipped \`eyeeh-breach-intake\` Deployment"
+              echo ""
+              echo "The \`BREACH_INTAKE_D1_DATABASE_ID\` secret is not configured in the \`production\` GitHub Environment."
+              echo "D1 migrations in \`workers/breach-intake/migrations/\` and Worker code in \`workers/breach-intake/src/\` were **not** deployed to \`intake.eyeeh.ca\`."
+              echo "Set \`BREACH_INTAKE_D1_DATABASE_ID\` in repository Settings -> Environments -> \`production\` to enable automated breach-intake deployments."
+            } >> "${GITHUB_STEP_SUMMARY}"
             exit 0
           fi
           CI=true npx cf d1 migrations apply "${BREACH_INTAKE_D1_DATABASE_ID}" --dir workers/breach-intake/migrations

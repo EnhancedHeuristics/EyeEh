@@ -380,22 +380,46 @@ describe("Custom Builder Pure Engine & Studio Contracts (builder.js)", () => {
     assert.equal(share.url.includes("internal.bank.example.ca"), false);
     assert.equal(share.url.includes("secret-internal"), false);
 
-    // Roundtrip buildWallboardHref -> eyeeh.js parseWallboardHash
+    // Roundtrip buildWallboardHref -> eyeeh.js parseWallboardHash (including scale=large)
     const eyeehPure = loadPureFromFile(
       join(SITE_DIR, "assets", "js", "eyeeh.js"),
       "__EYEEH_PURE__",
     ) as {
       parseWallboardHash: (hash: string) => {
         active: boolean;
-        config: { scope: string; slugs: string[]; refreshSec: number };
+        config: { scope: string; slugs: string[]; scale: string; refreshSec: number };
       };
     };
-    const wbHref = pure.buildWallboardHref(cfg, true);
+    const cfgLarge = pure.normalizeBuilderConfig(
+      {
+        title: "Large NOC",
+        base: "financial-services",
+        serviceTiers: { critical: ["interac"], high: ["aws"], supporting: [] },
+        display: {
+          scale: "large",
+          rotateSec: 30,
+          widgets: { banner: true, kpis: false, network: true, services: true, incidents: true, breaches: true },
+        },
+      },
+      ["interac", "aws"],
+    );
+    const wbHref = pure.buildWallboardHref(cfgLarge, true);
     const wbParsed = eyeehPure.parseWallboardHash(wbHref.slice(1));
     assert.equal(wbParsed.active, true);
     assert.equal(wbParsed.config.scope, "custom");
+    assert.equal(wbParsed.config.scale, "large");
     assert.deepEqual([...wbParsed.config.slugs], ["interac", "aws"]);
     assert.ok(wbParsed.config.refreshSec >= 60);
+
+    // Roundtrip #custom= preserves sc, rot, w
+    const largeShare = pure.buildCustomShareUrl(cfgLarge, "https://eyeeh.ca");
+    const largeParsed = pure.parseEditionHash(largeShare.hash) as {
+      display: { scale: string; rotateSec: number; widgets: { kpis: boolean; breaches: boolean } };
+    };
+    assert.equal(largeParsed.display.scale, "large");
+    assert.equal(largeParsed.display.rotateSec, 30);
+    assert.equal(largeParsed.display.widgets.kpis, false);
+    assert.equal(largeParsed.display.widgets.breaches, true);
   });
 
   it("enforces E6/E10/E11/E12 custom endpoint validation and emits safe curl test snippets", () => {
@@ -476,6 +500,28 @@ describe("Custom Builder Pure Engine & Studio Contracts (builder.js)", () => {
     assert.ok(bundle.files["exports/services.csv"].includes(`"'=CMD|Bank FX API"`));
     assert.ok(bundle.files["README-DEPLOY.md"].includes("\\$0/month"));
     assert.equal(/s-maxage/i.test(bundle.files["site/_headers"]), false);
+    assert.equal(bundle.files["site/_headers"].includes("Strict-Transport-Security:"), true);
+    assert.equal(bundle.files["site/_headers"].includes("Content-Security-Policy-Report-Only:"), true);
+    assert.equal(bundle.files["site/_headers"].includes("/assets/css/*"), true);
+
+    const parsedServicesCustom = JSON.parse(bundle.files["services.custom.json"]) as {
+      edition_profile: { sla_target_pct: number; latency_budget_ms: number };
+    };
+    assert.equal(parsedServicesCustom.edition_profile.sla_target_pct, 99.95);
+    assert.equal(parsedServicesCustom.edition_profile.latency_budget_ms, 1500);
+
+    // Non-sector blueprints emit based_on: null for CLI roundtrip compatibility
+    const blankBundle = pure.buildByosBundleFiles(
+      pure.normalizeBuilderConfig({
+        title: "Blank Test",
+        base: "blank",
+        serviceTiers: { critical: ["interac"], high: [], supporting: [] },
+      }),
+      servicesCfg.services,
+      networksCfg,
+    );
+    const blankProfile = JSON.parse(blankBundle.files["eyeeh-profile.json"]) as { based_on: unknown };
+    assert.equal(blankProfile.based_on, null);
 
     const zipBytes = pure.buildStoreZip(bundle.files);
     const parsedZip = parseZipEntries(zipBytes);
@@ -815,6 +861,33 @@ describe("Sector Editions & EYEEH-SHELL-CORE Parity (sector.js)", () => {
     assert.equal(sectorJs.includes("createTimeoutSignal(10000)"), true);
 
     assert.equal(editionsCss.includes("--ed-band-ready-border: #10b981;"), true);
+    assert.equal(editionsCss.includes("--ed-band-watch-border: #fbbf24;"), true);
+    assert.equal(editionsCss.includes("--ed-band-atrisk-border: #fb923c;"), true);
+    assert.equal(editionsCss.includes("--ed-band-impaired-border: #f87171;"), true);
+
+    // Wave 2: Prometheus export keeps metric families strictly contiguous with # HELP/# TYPE for latency
+    const sectorPureProm = loadPureFromFile(SECTOR_JS_PATH, "__EYEEH_SECTOR_PURE__") as {
+      buildSectorPrometheus: (slug: string, readiness: unknown, rows: unknown[]) => string;
+    };
+    const promText = sectorPureProm.buildSectorPrometheus(
+      "financial-services",
+      { band: "ready", score: 100, coveragePct: 100 },
+      [
+        { slug: "interac", tier: "critical", status: "operational", latency_ms: 82 },
+        { slug: "moneris", tier: "critical", status: "operational", latency_ms: 115 },
+      ],
+    );
+    const upIdxLast = promText.lastIndexOf("eyeeh_service_up{");
+    const latHelpIdx = promText.indexOf("# HELP eyeeh_service_latency_ms");
+    const latTypeIdx = promText.indexOf("# TYPE eyeeh_service_latency_ms gauge");
+    const latFirstIdx = promText.indexOf("eyeeh_service_latency_ms{");
+    assert.ok(upIdxLast > 0 && latHelpIdx > upIdxLast && latTypeIdx > latHelpIdx && latFirstIdx > latTypeIdx);
+
+    assert.equal(sectorJs.includes("kb_cta_registries"), true);
+    assert.equal(sectorJs.includes("kb_cta_funding"), true);
+    assert.equal(sectorJs.includes('box.setAttribute("aria-labelledby", "callout-heading")'), true);
+    assert.equal(sectorJs.includes('detailEl.setAttribute("aria-labelledby", "region-detail-title")'), true);
+    assert.equal(sectorJs.includes('safe === "fr" ? "fr-CA" : "en"'), true);
     assert.equal(builderJs.includes("if (slugEl) slugEl.value = \"\";"), true);
     assert.equal(builderJs.includes("if (catEl) catEl.value = \"\";"), true);
     assert.equal(builderJs.includes("if (offUrlEl) offUrlEl.value = \"\";"), true);

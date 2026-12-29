@@ -702,6 +702,9 @@
 @media (pointer: coarse) {
   .atlas-pt-tile,
   .atlas-tab,
+  .atlas-row-btn,
+  .atlas-pager .btn,
+  .atlas-dialog .btn,
   .atlas-field input[type="search"],
   .atlas-field select {
     min-block-size: 44px;

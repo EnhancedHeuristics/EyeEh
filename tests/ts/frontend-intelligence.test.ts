@@ -271,6 +271,9 @@ describe("EyeEh /intelligence/ frontend", () => {
     assert.equal(api.safeHttpsUrl("https://www.canlii.org/en/"), "https://www.canlii.org/en/");
     assert.equal(api.safeHttpsUrl("javascript:alert(1)"), null);
     assert.equal(api.safeHttpsUrl("https://127.0.0.1/"), null);
+    assert.equal(api.safeHttpsUrl("https://1.2.3.4/"), null);
+    assert.equal(api.safeHttpsUrl("https://100.64.0.1/"), null);
+    assert.equal(api.safeHttpsUrl("https://intranet/"), null);
     assert.equal(api.safeHttpsUrl("https://foo.localhost/"), null);
     assert.equal(api.safeHttpsUrl("https://foo.internal/"), null);
 
@@ -497,5 +500,50 @@ describe("EyeEh /intelligence/ frontend", () => {
     assert.ok(env.allText(entPanel).includes("Page 3 of 3"));
     assert.ok(env.allText(litPanel).includes("Page 2 of 2"));
     assert.ok(env.allText(srcPanel).includes("Standby / Skipped"));
+  });
+
+  it("Wave 2: degrades gracefully on partial snapshot failure (Promise.allSettled), sets fr-CA + document.title, uses <nav> paginators, and supports footer_privacy_label", async () => {
+    const partialEnv = createIntelAppSandbox(async (url) => {
+      if (url.includes("entities-index")) {
+        return {
+          ok: true,
+          json: async () => ({
+            snapshot_date: "2026-12-28",
+            summary: { total_entities: 10, impacted_entities: 2, total_impacts: 3 },
+            entities: [
+              {
+                name: "Test Bank",
+                sector: "financial-services",
+                jurisdiction: "ON",
+                jurisdictions: ["ON"],
+                registry_source: "osfi_frfi",
+                standing: "active",
+                impact_score: 20,
+                breach_count: 1,
+                advisory_count: 0,
+                litigation_count: 0,
+                verification_url: "https://www.osfi-bsif.gc.ca/en",
+              },
+            ],
+          }),
+        };
+      }
+      return { ok: false, status: 503 };
+    });
+
+    await partialEnv.app.boot();
+    assert.equal(partialEnv.elementsById.get("intel-error")!.hidden, false);
+    assert.equal(partialEnv.elementsById.get("intel-kpi-entities")!.textContent, "10");
+    assert.equal(partialEnv.elementsById.get("intel-kpi-cases")!.textContent, "\u2014");
+    const entPanel = partialEnv.elementsById.get("panel-entities")!;
+    assert.ok(partialEnv.allText(entPanel).includes("Test Bank"));
+    const navPager = partialEnv.collectAll(entPanel).find((n) => n.tagName === "NAV");
+    assert.ok(navPager, "Entities pagination must use <nav>");
+
+    partialEnv.app.applyLang("fr");
+    const code = readFileSync(JS_PATH, "utf8");
+    assert.equal(code.includes("footer_privacy_label"), true);
+    assert.equal(code.includes('window.addEventListener("hashchange"'), true);
+    assert.equal(code.includes('state.lang === "fr" ? "fr-CA" : "en"'), true);
   });
 });

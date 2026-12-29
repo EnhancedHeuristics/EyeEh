@@ -18,9 +18,9 @@
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="EyeEh — Report a Potential Canadian Data Breach">
   <meta name="twitter:description" content="Submit a sanitized, PII-free potential breach tip to EyeEh's private triage queue.">
-  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=14">
+  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=15">
   <link rel="stylesheet" href="/assets/css/knowledge.css?v=3">
-  <script src="/assets/js/breach-report.js?v=3" defer></script>
+  <script src="/assets/js/breach-report.js?v=4" defer></script>
 </head>
 <body>
   <a id="skip-link" href="#main-content" class="skip-link visually-hidden" data-i18n="skip_to_main">Skip to main content</a>
@@ -92,7 +92,7 @@
       <p class="sector-tagline" data-i18n="page_tagline">Tips enter EyeEh's private staging queue (intake.eyeeh.ca) for human verification before anything is published. Submitting here does NOT replace mandatory statutory reporting to CCCS, OPC, IPC, OIPC, or CAI.</p>
     </section>
 
-    <div class="br-safety-banner" role="alert">
+    <div class="br-safety-banner" role="note">
       <strong data-i18n="safety_title">Do NOT submit personal, health, or secret data:</strong>
       <span data-i18n="safety_body">Never paste SINs, health card numbers (OHIP), patient charts, payment card numbers, passwords, private keys, API tokens, or stolen data dumps. Automated checks in your browser and on the server block sensitive identifiers immediately.</span>
     </div>
@@ -206,7 +206,7 @@
 
         <div class="br-field">
           <label for="br-urls" data-i18n="lbl_urls">Public Evidence / Official Notice URLs (optional, up to 5 HTTPS links, one per line)</label>
-          <textarea id="br-urls" name="evidence_urls" placeholder="https://example.ca/security-notice" data-i18n-placeholder="ph_urls"></textarea>
+          <textarea id="br-urls" name="evidence_urls" maxlength="3000" placeholder="https://example.ca/security-notice" data-i18n-placeholder="ph_urls"></textarea>
         </div>
 
         <div class="br-field">
@@ -226,11 +226,11 @@
 
     <section class="br-form-card" aria-labelledby="br-lookup-heading">
       <h2 id="br-lookup-heading" data-i18n="lookup_heading">Check Tip Receipt Status</h2>
-      <p class="br-hint" data-i18n="lookup_note">Enter your receipt ID (e.g. tip_0123456789abcdef) to check its review status. No entity, summary text, or submission counts are ever returned publicly.</p>
+      <p class="br-hint" data-i18n="lookup_note">Enter your receipt ID (e.g. tip_0123456789abcdef&hellip;) to check its review status. No entity, summary text, or submission counts are ever returned publicly.</p>
       <form id="br-lookup-form" class="br-form-actions" novalidate>
         <div class="br-field">
           <label for="br-receipt-id" class="visually-hidden" data-i18n="lbl_receipt_id">Tip Receipt ID</label>
-          <input id="br-receipt-id" type="text" placeholder="tip_0123456789abcdef" data-i18n-placeholder="ph_receipt_id" maxlength="32" autocomplete="off">
+          <input id="br-receipt-id" type="text" placeholder="tip_0123456789abcdef..." data-i18n-placeholder="ph_receipt_id" maxlength="40" autocomplete="off">
         </div>
         <button type="submit" id="br-lookup-btn" class="btn btn-secondary" data-i18n="btn_lookup">Check Status</button>
       </form>
@@ -269,35 +269,39 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-meta">
-        <p><strong>Privacy guarantee:</strong> No tracking cookies, no raw client IP storage, and private triage quarantine only.</p>
+        <p><strong data-i18n="footer_privacy_label">Privacy guarantee:</strong> <span data-i18n="footer_privacy_body">No tracking cookies, no raw client IP storage, and private triage quarantine only.</span></p>
       </div>
       <div class="footer-disclosures">
         <p class="footer-links">
-          <a href="/">Status</a>
+          <a href="/" data-i18n="nav_status">Status</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="/sectors/">Sectors</a>
+          <a href="/sectors/" data-i18n="nav_sectors">Sectors</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="/network/">Network (CA)</a>
+          <a href="/network/" data-i18n="nav_network">Network (CA)</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="/atlas/">Atlas</a>
+          <a href="/atlas/" data-i18n="nav_atlas">Atlas</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="/breaches/">Breaches</a>
+          <a href="/breaches/" data-i18n="nav_breaches">Breaches</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="/knowledge/">Knowledge</a>
+          <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="/builder/">Custom Builder</a>
+          <a id="footer-intelligence-link" href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer" data-i18n="footer_govdata">GovData (CA)</a>
+          <span aria-hidden="true">&middot;</span>
+          <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>
           <a href="mailto:security@titanhold.ca">security@titanhold.ca</a>
           <span aria-hidden="true">&middot;</span>
           <span>+1 (437) 332-1211 (<a href="https://t.me/TitanHoldCA" rel="noopener noreferrer">Telegram TitanHoldCA</a> / Signal)</span>
           <span aria-hidden="true">&middot;</span>
-          <a href="https://github.com/TitanHold/EyeEh" rel="noopener noreferrer">GitHub Repository</a>
+          <a href="https://github.com/TitanHold/EyeEh" rel="noopener noreferrer" data-i18n="footer_github">GitHub Repository</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="/privacy/">Privacy Policy</a>
+          <a href="/privacy/" data-i18n="footer_privacy_policy">Privacy Policy</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">Security Policy</a>
+          <a href="https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer" data-i18n="footer_security_policy">Security Policy</a>
           <span aria-hidden="true">&middot;</span>
-          <span>Apache-2.0 License &copy; 2026 Andrew Paolucci</span>
+          <span data-i18n="footer_license">Apache-2.0 License &copy; 2026 Andrew Paolucci</span>
         </p>
       </div>
     </div>

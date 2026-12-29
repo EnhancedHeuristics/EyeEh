@@ -200,6 +200,13 @@ def build_probe_matrix(
             expected="HTTP 200 JSON ok=true with CORP: cross-origin",
         ),
         ProbeSpec(
+            name="intake_health_head",
+            method="HEAD",
+            url=f"{intake}/health",
+            user_agent=DEFAULT_UA,
+            expected="HTTP 200 empty-body HEAD health check with CORP: cross-origin",
+        ),
+        ProbeSpec(
             name="intake_schema",
             method="GET",
             url=f"{intake}/v1/schema",
@@ -586,6 +593,7 @@ def _evaluate_probe(
         "network_xml_rss",
         "breaches_json",
         "intake_health",
+        "intake_health_head",
         "intake_schema",
         "intake_cors_preflight",
         "intake_mcp_init",
@@ -718,6 +726,13 @@ def _evaluate_probe(
         else:
             if doc.get("ok") is not True:
                 errs.append(f"expected ok=true, got {doc!r}")
+    elif spec.name == "intake_health_head":
+        if status != 200:
+            errs.append(f"expected HTTP 200 for HEAD /health, got {status}")
+        if hdrs.get("cross-origin-resource-policy", "").lower() != "cross-origin":
+            errs.append(f"expected CORP=cross-origin, got {hdrs.get('cross-origin-resource-policy')!r}")
+        if raw:
+            errs.append(f"expected empty body for HEAD /health, got {len(raw)} bytes")
     elif spec.name == "intake_schema":
         if status != 200:
             errs.append(f"expected HTTP 200, got {status}")
@@ -907,6 +922,23 @@ def _evaluate_probe(
     return errs
 
 
+def _check_breaches_catalog_warnings(doc: dict[str, Any]) -> list[str]:
+    """Return non-blocking visibility warnings if HIBP or XposedOrNot entries are missing."""
+    warns: list[str] = []
+    breaches = doc.get("breaches") or []
+    src_counts: dict[str, int] = {}
+    for item in breaches:
+        if isinstance(item, dict):
+            src = str(item.get("source") or "")
+            src_counts[src] = src_counts.get(src, 0) + 1
+    for required_catalog in ("hibp", "xposedornot"):
+        if src_counts.get(required_catalog, 0) == 0:
+            warns.append(
+                f"confirmed breach catalog {required_catalog!r} has 0 visible entries in /v1/breaches.json"
+            )
+    return warns
+
+
 def run_probes(
     site_origin: str,
     data_origin: str,
@@ -931,7 +963,7 @@ def run_probes(
             ProbeSpec(
                 "region_notice_css",
                 "GET",
-                f"{site}/assets/css/eyeeh.css?v=14",
+                f"{site}/assets/css/eyeeh.css?v=15",
                 ua,
                 "HTTP 200 text/css stylesheet for dashboard and regional notice",
             ),
@@ -999,6 +1031,19 @@ def run_probes(
                 effective_geo=effective_geo,
                 data_origin=data_origin,
             )
+            warns: list[str] = []
+            if (
+                spec.name == "breaches_json"
+                and effective_geo == "ca"
+                and status == 200
+                and not errs
+            ):
+                try:
+                    warns = _check_breaches_catalog_warnings(
+                        json.loads(raw.decode("utf-8"))
+                    )
+                except Exception:
+                    warns = []
             ok = len(errs) == 0
             results.append(
                 {
@@ -1010,6 +1055,7 @@ def run_probes(
                     "cf_cache_status": hdrs.get("cf-cache-status"),
                     "ok": ok,
                     "errors": errs,
+                    "warnings": warns,
                 }
             )
         except Exception as exc:
@@ -1084,6 +1130,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  [{tag}] {item['name']}: HTTP {code}{suffix}")
                 for err in item["errors"]:
                     print(f"         - {err}")
+                for warn in item.get("warnings") or []:
+                    print(f"         [WARN] {warn}")
 
     return 0 if ok else 1
 

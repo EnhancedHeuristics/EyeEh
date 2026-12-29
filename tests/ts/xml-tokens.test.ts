@@ -132,4 +132,32 @@ describe("parseFeedXml (linear-time non-DTD XML token parser)", () => {
     assert.equal(parsed.entries[1].link, "https://status.example/self/2");
     assert.equal(parsed.entries[1].summary, "Second item intact");
   });
+
+  it("Wave 2: skips foreign XML namespaces, prevents atom:link self clobbering RSS link, seals duplicate fields, and clamps NaN maxEntries (P1-3, P3-3)", () => {
+    const rss = `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <item>
+      <guid>item-1</guid>
+      <title>Primary Headline</title>
+      <title>Duplicate Ignored</title>
+      <atom:link rel="self" href="https://news.example.ca/self"/>
+      <link>https://news.example.ca/article/1</link>
+      <media:group>
+        <media:title>Thumbnail Caption Should Be Skipped</media:title>
+        <media:description>Media Desc Should Be Skipped</media:description>
+      </media:group>
+      <description>Article body text.</description>
+      <pubDate>Sun, 20 Dec 2026 04:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>`;
+
+    const parsed = parseFeedXml(rss, Number.NaN);
+    assert.equal(parsed.format, "rss");
+    assert.equal(parsed.entries.length, 1);
+    assert.equal(parsed.entries[0].title, "Primary Headline");
+    assert.equal(parsed.entries[0].link, "https://news.example.ca/article/1");
+    assert.equal(parsed.entries[0].summary, "Article body text.");
+  });
 });

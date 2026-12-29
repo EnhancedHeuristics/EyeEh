@@ -433,7 +433,7 @@
   function applyLangChoice(choice, doc, btns) {
     var safe = choice === "fr" ? "fr" : "en";
     if (doc && doc.documentElement) {
-      doc.documentElement.setAttribute("lang", safe);
+      doc.documentElement.setAttribute("lang", safe === "fr" ? "fr-CA" : "en");
     }
     if (btns) {
       for (var i = 0; i < btns.length; i += 1) {
@@ -1269,7 +1269,7 @@
     }
 
     var allowedParamKeys = Object.create(null);
-    var allowList = ["v", "base", "b", "t", "n", "sub", "sla", "lat", "c", "h", "s", "prov", "rg", "asn", "kw", "wb", "noc", "kiosk", "d", "cols", "sort", "ref"];
+    var allowList = ["v", "base", "b", "t", "n", "sub", "sla", "lat", "c", "h", "s", "prov", "rg", "asn", "kw", "wb", "noc", "kiosk", "d", "cols", "sc", "sort", "ref", "rot", "w"];
     for (var ak = 0; ak < allowList.length; ak += 1) {
       allowedParamKeys[allowList[ak]] = true;
     }
@@ -1301,6 +1301,33 @@
 
     var colsRaw = String(params.get("cols") || "3").trim().toLowerCase();
     var cols = WALLBOARD_COLS.indexOf(colsRaw) !== -1 ? colsRaw : "3";
+
+    var scaleRaw = String(params.get("sc") || "normal").trim().toLowerCase();
+    var scale = scaleRaw === "large" ? "large" : "normal";
+
+    var rotNum = Number(params.get("rot"));
+    var rotateSec = Number.isFinite(rotNum) && rotNum > 0
+      ? Math.max(10, Math.min(300, Math.round(rotNum)))
+      : 0;
+
+    var allowedWidgetMap = { b: true, k: true, n: true, s: true, i: true, r: true };
+    var parsedWidgets = null;
+    var wRaw = params.get("w");
+    if (wRaw !== null && wRaw !== "") {
+      var wParts = String(wRaw).toLowerCase().split(",");
+      var wOut = [];
+      var wSeen = Object.create(null);
+      for (var wi = 0; wi < wParts.length; wi += 1) {
+        var wk = wParts[wi].trim();
+        if (allowedWidgetMap[wk] && !wSeen[wk]) {
+          wSeen[wk] = true;
+          wOut.push(wk);
+        }
+      }
+      if (wOut.length > 0) {
+        parsedWidgets = wOut;
+      }
+    }
 
     var sortRaw = String(params.get("sort") || "severity").trim().toLowerCase();
     var sort = WALLBOARD_SORTS.indexOf(sortRaw) !== -1 ? sortRaw : "severity";
@@ -1430,8 +1457,11 @@
         kiosk: kioskVal === "1" || kioskVal === "true",
         density: density,
         cols: cols,
+        scale: scale,
         sort: sort,
-        refreshSec: ref
+        refreshSec: ref,
+        rotateSec: rotateSec,
+        widgets: parsedWidgets
       }
     };
   }
@@ -1541,13 +1571,42 @@
 
     var density = WALLBOARD_DENSITIES.indexOf(src.density) !== -1 ? src.density : "compact";
     var cols = WALLBOARD_COLS.indexOf(String(src.cols || "3")) !== -1 ? String(src.cols || "3") : "3";
+    var scale = src.scale === "large" ? "large" : "normal";
     var sort = WALLBOARD_SORTS.indexOf(src.sort) !== -1 ? src.sort : "severity";
     var ref = isFiniteNum(src.refreshSec) ? Math.max(60, Math.min(600, Math.round(src.refreshSec))) : 120;
+    var rot = isFiniteNum(src.rotateSec) && src.rotateSec > 0
+      ? Math.max(10, Math.min(300, Math.round(src.rotateSec)))
+      : 0;
 
     params.set("d", density);
     params.set("cols", cols);
+    if (scale === "large") params.set("sc", "large");
     params.set("sort", sort);
     params.set("ref", String(ref));
+    if (rot > 0) params.set("rot", String(rot));
+
+    var wCodes = [];
+    if (Array.isArray(src.widgets)) {
+      var allowedW = { b: true, k: true, n: true, s: true, i: true, r: true };
+      var seenW = Object.create(null);
+      for (var wi = 0; wi < src.widgets.length; wi += 1) {
+        var wk = String(src.widgets[wi] || "").trim().toLowerCase();
+        if (allowedW[wk] && !seenW[wk]) {
+          seenW[wk] = true;
+          wCodes.push(wk);
+        }
+      }
+    } else if (src.widgets && typeof src.widgets === "object") {
+      if (src.widgets.banner !== false) wCodes.push("b");
+      if (src.widgets.kpis !== false) wCodes.push("k");
+      if (src.widgets.network !== false) wCodes.push("n");
+      wCodes.push("s");
+      if (src.widgets.incidents !== false) wCodes.push("i");
+      if (src.widgets.breaches) wCodes.push("r");
+    }
+    if (wCodes.length > 0) {
+      params.set("w", wCodes.join(","));
+    }
 
     return "#custom=" + params.toString();
   }
@@ -1561,7 +1620,7 @@
     params.set("kiosk", cfg.kiosk ? "1" : "0");
     params.set("d", WALLBOARD_DENSITIES.indexOf(cfg.density) !== -1 ? cfg.density : "compact");
     params.set("c", WALLBOARD_COLS.indexOf(String(cfg.cols || "3")) !== -1 ? String(cfg.cols || "3") : "3");
-    params.set("sc", "normal");
+    params.set("sc", cfg.scale === "large" ? "large" : "normal");
     params.set("sort", WALLBOARD_SORTS.indexOf(cfg.sort) !== -1 ? cfg.sort : "severity");
     params.set("scope", "custom");
 
@@ -1964,6 +2023,12 @@
       btn_pause_poll: "Pause auto-refresh",
       btn_resume_poll: "Resume auto-refresh",
       sr_new_tab: " (opens in new tab)",
+      hub_grid_heading: "Canadian Sector Editions Directory",
+      kb_cta_registries: "Approved & Registered Operators",
+      kb_cta_funding: "Federal & Provincial Funding",
+      region_detail_aria: "Province and territory details",
+      ann_copied: "Copied to clipboard.",
+      ann_copy_failed: "Could not copy. Select and copy manually.",
       ann_lang: "Language set to English.",
       ann_theme: "Color theme set to {theme}.",
       ann_sorted_worst: "Regions sorted by severity.",
@@ -2113,6 +2178,12 @@
       btn_pause_poll: "Mettre en pause l'actualisation",
       btn_resume_poll: "Reprendre l'actualisation",
       sr_new_tab: " (s'ouvre dans un nouvel onglet)",
+      hub_grid_heading: "Répertoire des éditions sectorielles canadiennes",
+      kb_cta_registries: "Exploitants approuvés et inscrits",
+      kb_cta_funding: "Financement fédéral et provincial",
+      region_detail_aria: "Détails de la province ou du territoire",
+      ann_copied: "Copié dans le presse-papiers.",
+      ann_copy_failed: "Impossible de copier. Copiez manuellement.",
       ann_lang: "Langue réglée sur le français.",
       ann_theme: "Thème de couleur réglé sur {theme}.",
       ann_sorted_worst: "Régions triées par gravité.",
@@ -2336,6 +2407,7 @@
       "# HELP eyeeh_service_up Service operational indicator (1=operational/maintenance, 0=impacted/unknown)",
       "# TYPE eyeeh_service_up gauge"
     ];
+    var latencyLines = [];
     var list = Array.isArray(rows) ? rows : [];
     for (var i = 0; i < list.length; i += 1) {
       var r = list[i];
@@ -2343,7 +2415,14 @@
       var up = r.status === "operational" || r.status === "maintenance" ? 1 : 0;
       lines.push('eyeeh_service_up{sector="' + safeSector + '",service="' + r.slug + '",tier="' + (r.tier || "supporting") + '"} ' + up);
       if (isFiniteNum(r.latency_ms)) {
-        lines.push('eyeeh_service_latency_ms{sector="' + safeSector + '",service="' + r.slug + '"} ' + Math.round(r.latency_ms));
+        latencyLines.push('eyeeh_service_latency_ms{sector="' + safeSector + '",service="' + r.slug + '"} ' + Math.round(r.latency_ms));
+      }
+    }
+    if (latencyLines.length > 0) {
+      lines.push("# HELP eyeeh_service_latency_ms Latest measured direct-probe latency in milliseconds");
+      lines.push("# TYPE eyeeh_service_latency_ms gauge");
+      for (var j = 0; j < latencyLines.length; j += 1) {
+        lines.push(latencyLines[j]);
       }
     }
     return lines.join("\n") + "\n";
@@ -2481,6 +2560,7 @@
     networkSnap: null,
     incidentsSnap: null,
     breachesSnap: null,
+    lastAuxFetchMs: 0,
     customParsed: null,
     hubProvince: "all",
     hubRegime: "all",
@@ -2544,6 +2624,16 @@
       if (aKey && Object.prototype.hasOwnProperty.call(I18N.en, aKey)) {
         ariaNodes[j].setAttribute("aria-label", tr(aKey));
       }
+    }
+    var bilingNodes = document.querySelectorAll("[data-label-en][data-label-fr]");
+    for (var b = 0; b < bilingNodes.length; b += 1) {
+      var lbl = bilingNodes[b].getAttribute(app.lang === "fr" ? "data-label-fr" : "data-label-en");
+      if (lbl) bilingNodes[b].textContent = lbl;
+    }
+    var sortBtn = getEl("region-sort-btn");
+    if (sortBtn) {
+      sortBtn.setAttribute("aria-pressed", app.regionSort === "severity" ? "true" : "false");
+      sortBtn.textContent = app.regionSort === "severity" ? tr("region_sort_map") : tr("region_sort_worst");
     }
   }
 
@@ -2617,10 +2707,13 @@
             keywords: Array.isArray(first.keywords) ? first.keywords : [],
             density: first.density || "compact",
             cols: first.cols || "3",
+            scale: first.scale === "large" ? "large" : "normal",
             sort: first.sort || "severity",
             refreshSec: isFiniteNum(first.refreshSec) ? Math.max(60, first.refreshSec) : 120,
+            rotateSec: isFiniteNum(first.rotateSec) ? first.rotateSec : 0,
             noc: Boolean(first.noc),
-            kiosk: Boolean(first.kiosk)
+            kiosk: Boolean(first.kiosk),
+            widgets: first.widgets || null
           };
         }
       }
@@ -2657,9 +2750,11 @@
           noc: cfg.noc !== false,
           density: cfg.density || "compact",
           cols: cfg.cols || "3",
+          scale: cfg.scale === "large" ? "large" : "normal",
           sort: cfg.sort || "severity",
           refreshSec: Math.max(60, cfg.refreshSec || 120),
-          widgets: ["b", "k", "s", "i", "r"]
+          rotateSec: isFiniteNum(cfg.rotateSec) ? cfg.rotateSec : 0,
+          widgets: Array.isArray(cfg.widgets) && cfg.widgets.length > 0 ? cfg.widgets : ["b", "k", "s", "i", "r"]
         },
         baseSlug: cfg.base || "custom"
       };
@@ -3089,8 +3184,10 @@
         kiosk: false,
         density: wbPreset.density || "compact",
         cols: wbPreset.cols || "3",
+        scale: wbPreset.scale === "large" ? "large" : "normal",
         sort: wbPreset.sort || "severity",
         slugs: allSlugs,
+        rotateSec: isFiniteNum(wbPreset.rotateSec) ? wbPreset.rotateSec : 0,
         refreshSec: wbPreset.refreshSec || 120,
         widgets: wbPreset.widgets || ["b", "k", "s", "i", "r"]
       }));
@@ -3103,9 +3200,10 @@
         kiosk: true,
         density: wbPreset.density || "compact",
         cols: wbPreset.cols || "3",
+        scale: wbPreset.scale === "large" ? "large" : "normal",
         sort: wbPreset.sort || "severity",
         slugs: allSlugs,
-        rotateSec: 30,
+        rotateSec: isFiniteNum(wbPreset.rotateSec) && wbPreset.rotateSec > 0 ? wbPreset.rotateSec : 30,
         refreshSec: wbPreset.refreshSec || 120,
         widgets: wbPreset.widgets || ["b", "k", "s", "i", "r"]
       }));
@@ -3210,7 +3308,7 @@
             validUrl
               ? el("a", { class: "ext-link", href: validUrl, target: "_blank", rel: "noopener noreferrer" }, [
                   app.lang === "fr" ? "Source" : "Official guidance",
-                  el("span", { class: "visually-hidden" }, tr("sr_new_tab"))
+                  el("span", { class: "visually-hidden" }, " \u2014 " + String(fw.code || fwName || "") + tr("sr_new_tab"))
                 ])
               : null
           ]),
@@ -3228,9 +3326,10 @@
 
     box.appendChild(el("div", { class: "ed-callout-grid" }, [leftCol, rightCol]));
     box.appendChild(el("p", { class: "ed-callout-disclaimer" }, tr("callout_disclaimer")));
+    box.setAttribute("aria-labelledby", "callout-heading");
   }
 
-  function renderKpis(rows, incCount, breachCount) {
+  function renderKpis(rows, incCount, breachCount, focusKpiKey) {
     var strip = getEl("sector-kpis");
     if (!strip) {
       return;
@@ -3260,6 +3359,7 @@
     ];
 
     clearNode(strip);
+    var kpiFocusBtn = null;
     for (var d = 0; d < defs.length; d += 1) {
       (function (def) {
         var btn = el("button", {
@@ -3283,11 +3383,15 @@
             return;
           }
           app.kpiFilter = app.kpiFilter === def.key ? "all" : def.key;
-          renderKpis(app.currentRows, incCount, breachCount);
+          renderKpis(app.currentRows, incCount, breachCount, def.key);
           renderTiers(app.currentRows);
         });
+        if (focusKpiKey && def.key === focusKpiKey) kpiFocusBtn = btn;
         strip.appendChild(btn);
       })(defs[d]);
+    }
+    if (kpiFocusBtn && typeof kpiFocusBtn.focus === "function") {
+      kpiFocusBtn.focus();
     }
   }
 
@@ -3349,12 +3453,13 @@
     };
   }
 
-  function renderTiers(rows) {
+  function renderTiers(rows, focusSupportingToggle) {
     var container = getEl("tier-groups");
     if (!container) {
       return;
     }
     clearNode(container);
+    var toggleBtnToFocus = null;
 
     var filtered = [];
     for (var i = 0; i < rows.length; i += 1) {
@@ -3443,7 +3548,10 @@
             row.uptime_24h_pct !== null
               ? el("span", { class: "tier-uptime" }, "24h " + row.uptime_24h_pct + "%")
               : null,
-            el("a", { class: "tier-details-link", href: "/#service=" + row.slug }, tr("tier_details") + " \u203a")
+            el("a", { class: "tier-details-link", href: "/#service=" + row.slug }, [
+              tr("tier_details") + " \u203a",
+              el("span", { class: "visually-hidden" }, " \u2014 " + row.display_name)
+            ])
           ])
         ]);
       }));
@@ -3459,8 +3567,9 @@
           }, app.supportingExpanded ? tr("tier_show_less", { count: count }) : tr("tier_show_more", { count: count }));
           toggleBtn.addEventListener("click", function () {
             app.supportingExpanded = !app.supportingExpanded;
-            renderTiers(app.currentRows);
+            renderTiers(app.currentRows, true);
           });
+          if (focusSupportingToggle) toggleBtnToFocus = toggleBtn;
           headRight.push(toggleBtn);
         })(bucket.length, listEl);
       }
@@ -3475,9 +3584,12 @@
         ])
       );
     }
+    if (toggleBtnToFocus && typeof toggleBtnToFocus.focus === "function") {
+      toggleBtnToFocus.focus();
+    }
   }
 
-  function renderRegions(sector) {
+  function renderRegions(sector, focusRegionCode) {
     var matrixEl = getEl("region-matrix");
     var tableWrap = getEl("region-table-wrap");
     var detailEl = getEl("region-detail");
@@ -3522,6 +3634,7 @@
     clearNode(matrixEl);
 
     var selectedObj = null;
+    var regionBtnToFocus = null;
     for (var k = 0; k < displayList.length; k += 1) {
       (function (reg) {
         var stMeta = deriveStatusMeta(reg.state);
@@ -3539,6 +3652,7 @@
         var btn = el("button", {
           type: "button",
           class: "region-tile",
+          "data-region-code": reg.code,
           "data-state": reg.state,
           "aria-pressed": isSel ? "true" : "false",
           "aria-controls": "region-detail"
@@ -3566,13 +3680,19 @@
             var nextHash = app.selectedRegionCode ? "#region=" + app.selectedRegionCode.toLowerCase() : "";
             window.history.replaceState(null, "", window.location.pathname + window.location.search + nextHash);
           }
-          renderRegions(sector);
+          renderRegions(sector, reg.code);
         });
+        if (focusRegionCode && reg.code === focusRegionCode) {
+          regionBtnToFocus = btn;
+        }
 
         matrixEl.appendChild(
           el("li", { class: "region-cell", "data-region": reg.code.toLowerCase() }, [btn])
         );
       })(displayList[k]);
+    }
+    if (regionBtnToFocus && typeof regionBtnToFocus.focus === "function") {
+      regionBtnToFocus.focus();
     }
 
     /* Toggle Matrix vs Canonical Accessible Table */
@@ -3594,6 +3714,7 @@
         detailEl.removeAttribute("hidden");
         renderRegionDetail(detailEl, selectedObj, sector);
       } else {
+        detailEl.removeAttribute("aria-labelledby");
         detailEl.setAttribute("hidden", "");
       }
     }
@@ -3653,8 +3774,9 @@
 
     var closeBtn = el("button", { type: "button", id: "region-detail-close", class: "btn-link" }, tr("region_detail_close"));
     closeBtn.addEventListener("click", function () {
+      var prevCode = reg.code;
       app.selectedRegionCode = null;
-      renderRegions(sector);
+      renderRegions(sector, prevCode);
     });
 
     var netItems = reg.networks.map(function (n) {
@@ -3703,6 +3825,7 @@
         closeBtn
       ])
     );
+    detailEl.setAttribute("aria-labelledby", "region-detail-title");
 
     detailEl.appendChild(
       el("div", { class: "region-detail-grid" }, [
@@ -3781,7 +3904,7 @@
                 link
                   ? el("a", { class: "ext-link", href: link, target: "_blank", rel: "noopener noreferrer" }, [
                       app.lang === "fr" ? "Avis fournisseur" : "Vendor notice",
-                      el("span", { class: "visually-hidden" }, tr("sr_new_tab"))
+                      el("span", { class: "visually-hidden" }, " \u2014 " + String(inc.title || inc.service_name || "") + tr("sr_new_tab"))
                     ])
                   : null
               ])
@@ -3832,7 +3955,7 @@
                 srcUrl
                   ? el("a", { class: "ext-link", href: srcUrl, target: "_blank", rel: "noopener noreferrer" }, [
                       app.lang === "fr" ? "Voir la source" : "View source",
-                      el("span", { class: "visually-hidden" }, tr("sr_new_tab"))
+                      el("span", { class: "visually-hidden" }, " \u2014 " + String(b.entity_name || b.entity || b.title || "") + tr("sr_new_tab"))
                     ])
                   : null
               ])
@@ -3907,7 +4030,12 @@
     var copyShareBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, tr("btn_copy"));
     copyShareBtn.addEventListener("click", function () {
       copyText(shareUrl).then(function (ok) {
-        if (ok) applyCopyFeedback(copyShareBtn, tr("btn_copied"), tr("btn_copy"));
+        if (ok) {
+          applyCopyFeedback(copyShareBtn, tr("btn_copied"), tr("btn_copy"));
+          announce(tr("ann_copied"), true);
+        } else {
+          announce(tr("ann_copy_failed"), true);
+        }
       });
     });
 
@@ -3959,14 +4087,24 @@
     var copyMdBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, tr("btn_copy"));
     copyMdBtn.addEventListener("click", function () {
       copyText(snippets.markdown).then(function (ok) {
-        if (ok) applyCopyFeedback(copyMdBtn, tr("btn_copied"), tr("btn_copy"));
+        if (ok) {
+          applyCopyFeedback(copyMdBtn, tr("btn_copied"), tr("btn_copy"));
+          announce(tr("ann_copied"), true);
+        } else {
+          announce(tr("ann_copy_failed"), true);
+        }
       });
     });
 
     var copyHtmlBtn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, tr("btn_copy"));
     copyHtmlBtn.addEventListener("click", function () {
       copyText(snippets.html).then(function (ok) {
-        if (ok) applyCopyFeedback(copyHtmlBtn, tr("btn_copied"), tr("btn_copy"));
+        if (ok) {
+          applyCopyFeedback(copyHtmlBtn, tr("btn_copied"), tr("btn_copy"));
+          announce(tr("ann_copied"), true);
+        } else {
+          announce(tr("ann_copy_failed"), true);
+        }
       });
     });
 
@@ -3981,7 +4119,12 @@
       var btn = el("button", { type: "button", class: "btn btn-small btn-secondary" }, tr("btn_copy"));
       btn.addEventListener("click", function () {
         copyText(fd.url).then(function (ok) {
-          if (ok) applyCopyFeedback(btn, tr("btn_copied"), tr("btn_copy"));
+          if (ok) {
+            applyCopyFeedback(btn, tr("btn_copied"), tr("btn_copy"));
+            announce(tr("ann_copied"), true);
+          } else {
+            announce(tr("ann_copy_failed"), true);
+          }
         });
       });
       return el("li", { class: "endpoint-item" }, [
@@ -4280,6 +4423,26 @@
       app.regionsCfg = configs[1];
       renderActiveView();
 
+      function refreshSectorAuxFeeds(force) {
+        if (app.mode !== "edition" && app.mode !== "custom") return;
+        var now = Date.now();
+        if (!force && app.lastAuxFetchMs > 0 && now - app.lastAuxFetchMs < 300000) return;
+        app.lastAuxFetchMs = now;
+        fetchStaticJson(INCIDENTS_URL)
+          .then(function (data) {
+            app.incidentsSnap = data;
+            renderEditionPage();
+          })
+          .catch(function () { /* fallback to status.json active_incidents */ });
+
+        fetchStaticJson(BREACHES_URL)
+          .then(function (data) {
+            app.breachesSnap = data;
+            renderEditionPage();
+          })
+          .catch(function () { /* non-fatal */ });
+      }
+
       app.statusPoller = createPoller({
         url: STATUS_URL,
         baseMs: 120000,
@@ -4288,6 +4451,7 @@
           app.statusSnap = data;
           app.fallbackMode = false;
           renderActiveView();
+          refreshSectorAuxFeeds(false);
         },
         onError: function () {
           if (!app.statusSnap) {
@@ -4324,19 +4488,7 @@
       app.netPoller.start();
 
       if (app.mode === "edition" || app.mode === "custom") {
-        fetchStaticJson(INCIDENTS_URL)
-          .then(function (data) {
-            app.incidentsSnap = data;
-            renderEditionPage();
-          })
-          .catch(function () { /* fallback to status.json active_incidents */ });
-
-        fetchStaticJson(BREACHES_URL)
-          .then(function (data) {
-            app.breachesSnap = data;
-            renderEditionPage();
-          })
-          .catch(function () { /* non-fatal */ });
+        refreshSectorAuxFeeds(true);
       }
     });
   }

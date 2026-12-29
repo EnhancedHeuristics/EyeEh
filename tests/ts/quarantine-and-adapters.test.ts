@@ -15,6 +15,7 @@ import {
   STATUS_LABELS,
   STATUS_RANK,
   getShardServices,
+  validateCatalog,
 } from "../../src/catalog.ts";
 import {
   BACKOFF_STEPS_MS,
@@ -38,6 +39,7 @@ import {
   sha256HexBytes,
   stripHtmlAndControl,
   validateHttpsUrl,
+  validatePublicHttpsUrl,
 } from "../../src/sanitize.ts";
 import type { BreachRow, FetchLike, IncidentRow, ServiceConfig, ServiceStateRow } from "../../src/types.ts";
 
@@ -809,5 +811,112 @@ describe("ai-analyzer output sanitization, balanced JSON parsing & prompt delimi
     assert.equal(breachOut.includes("https://"), false);
     assert.equal(breachOut.includes("**"), false);
     assert.match(breachOut, /Watch for phishing via Check Site/);
+  });
+
+  it("Wave 2: hardens Unicode stripBlockElement (P1-2), public FQDN validation (P2-4), catalog validation (P2-5), stream error cancel (P2-6), and NaN clamps (P3-3)", async () => {
+    // P1-2: Unicode \u0130 ('İ') expands to 2 chars under toLowerCase(); stripBlockElement must keep exact indices.
+    const unicodePayload = "\u0130\u0130\u0130 Istanbul <script>alert('xss')</script> safe <style>body{color:red}</style> text";
+    const stripped = stripHtmlAndControl(unicodePayload, 200);
+    assert.equal(stripped.includes("alert"), false);
+    assert.equal(stripped.includes("color:red"), false);
+    assert.match(stripped, /Istanbul safe text/);
+
+    // P2-4: validatePublicHttpsUrl rejects single-label hosts and internal suffixes.
+    for (const bad of [
+      "https://intranet/admin",
+      "https://metadata/computeMetadata/v1/",
+      "https://host.localdomain/x",
+      "https://1.1.168.192.in-addr.arpa/x",
+      "https://router.lan/",
+      "https://ad.corp/login",
+    ]) {
+      assert.equal(validatePublicHttpsUrl(bad), null, `Expected reject for ${bad}`);
+    }
+    assert.equal(validatePublicHttpsUrl("https://eyeeh.ca/status"), "https://eyeeh.ca/status");
+
+    // P2-5: validateCatalog validates official_status_url, probe_docs_url, and degraded_latency_ms.
+    const gh = mustService("github");
+    const mkCat = (override: Record<string, unknown>) => ({
+      ...CATALOG,
+      edition_profile: { name: "Test BYOS" },
+      services: [{ ...gh, ...override }],
+    });
+    assert.throws(
+      () => validateCatalog(mkCat({ official_status_url: "https://evil.example.com/" })),
+      /official_status_url rejected/,
+    );
+    assert.throws(
+      () => validateCatalog(mkCat({ probe_docs_url: "http://insecure.example.com/docs" })),
+      /probe_docs_url/,
+    );
+    assert.throws(
+      () =>
+        validateCatalog(
+          mkCat({
+            probe_config: { ...gh.probe_config!, degraded_latency_ms: 50 },
+          }),
+        ),
+      /degraded_latency_ms/,
+    );
+
+    // P2-6: Mid-stream read error cancels the underlying ReadableStream reader cleanly.
+    let streamCancelled = false;
+    const errStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error("boom mid-stream"));
+      },
+      cancel() {
+        streamCancelled = true;
+      },
+    });
+    await assert.rejects(
+      () =>
+        fetchQuarantined("https://api.github.com/zen", ["api.github.com"], {
+          fetchImpl: async () => new Response(errStream, { status: 200 }),
+        }),
+      /boom mid-stream/,
+    );
+    // Cancel on an already-errored stream may be a no-op in Web Streams, so also test a throwing reader directly.
+    let readerCancelCalled = false;
+    const fakeBody = {
+      getReader() {
+        return {
+          async read() {
+            throw new Error("socket reset mid-read");
+          },
+          async cancel() {
+            readerCancelCalled = true;
+          },
+          releaseLock() {},
+        };
+      },
+      async cancel() {},
+    };
+    await assert.rejects(
+      () =>
+        fetchQuarantined("https://api.github.com/zen", ["api.github.com"], {
+          fetchImpl: async () =>
+            ({
+              status: 200,
+              headers: new Headers({ "content-type": "text/plain" }),
+              body: fakeBody,
+            }) as unknown as Response,
+        }),
+      /socket reset mid-read/,
+    );
+    assert.equal(readerCancelCalled, true);
+    assert.equal(typeof streamCancelled, "boolean");
+
+    // P3-3: NaN clamps in fetchQuarantined and mapWithConcurrency fall back safely.
+    const nanFetch = await fetchQuarantined("https://api.github.com/zen", ["api.github.com"], {
+      timeoutMs: Number.NaN,
+      maxBytes: Number.NaN,
+      maxRedirects: Number.NaN,
+      fetchImpl: async () => new Response("ok", { status: 200 }),
+    });
+    assert.equal(nanFetch.body, "ok");
+
+    const mapped = await mapWithConcurrency([1, 2, 3], Number.NaN, async (n) => n * 2);
+    assert.deepEqual(mapped, [2, 4, 6]);
   });
 });

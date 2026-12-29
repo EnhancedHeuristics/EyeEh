@@ -11,14 +11,14 @@ Every contributor, maintainer, and automated agent working on **EyeEh** (`https:
    - Centralized entity impact & legal litigation intelligence (`/intelligence/`) runs via scheduled GitHub Actions (`intelligence-sync.yml`, 0 Cloudflare Crons) syncing metadata-only snapshots into `eyeeh-entities` D1 and `site/assets/data/` (zero full-text judgment mirroring; CanLII ToS compliant).
 
 2. **`E2` — Route-less Single-Cron Poller:**
-   - Worker `eyeeh-poller` has `workersDev: false`, `previewUrls: false`, **zero** HTTP routes or custom domains, and **zero** Cloudflare API tokens or third-party secrets.
+   - Worker `eyeeh-poller` has `workersDev: false`, `previewUrls: false`, **zero** HTTP routes or custom domains, and ships with **zero** Cloudflare API tokens or third-party secrets in repository code or config (only an explicit owner-approved optional read-only `RADAR_API_TOKEN` runtime secret exception is permitted for Cloudflare Radar Canadian BGP/DNS telemetry; never committed or declared in `wrangler.jsonc`/`cloudflare.config.ts`).
    - Uses **1 Cron Trigger** (`*/2 * * * *`), staying strictly within the shared Cloudflare account's 5-Cron Free-tier limit.
 
 3. **`E3` — Sharded Polling & Free-Tier Compute Bounds:**
    - `33` services are partitioned across `3` deterministic shards of `11` services per tick (`6`-minute full cycle).
    - Max `4` concurrent outbound fetches (of Cloudflare's `6` simultaneous connection limit), each with `AbortSignal.timeout(4000)`.
    - Mandatory `await res.body?.cancel()` on unused, `304`, non-`200`, or oversized response bodies.
-   - Each shard performs `20`/`19`/`18` service + advisory fetches (`<= 40` worst-case external subrequests including scheduled `:00`–`:08`/`:30`–`:38` breach or `:12`–`:58` network batches and redirect hops, within the `50` subrequest cap); probe lightweight documented platform/API/OIDC/gateway endpoints directly with `<= 128 KB` streaming probe caps (`<= 512 KB` advisories) so parsing stays inside the `10 ms` Free CPU limit.
+   - Each shard performs `19`/`20`/`18` service + advisory fetches across Shards `0`/`1`/`2` (`<= 40` worst-case external subrequests including scheduled `:00`–`:08`/`:30`–`:38` breach or `:12`–`:58` network batches and redirect hops, within the `50` subrequest cap); probe lightweight documented platform/API/OIDC/gateway endpoints directly with `<= 128 KB` streaming probe caps (`<= 512 KB` advisories) so parsing stays inside the `10 ms` Free CPU limit.
    - **Zero** Cloudflare Workflows (to avoid the `3,000` steps/day Free-tier cap).
 
 4. **`E4` — Edge Cache-Busting, RFC 9111 `Cache-Control` & Random-Path `404` R2 Class B Shield:**

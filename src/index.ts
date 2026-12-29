@@ -11,7 +11,7 @@
 import { fetchDueCanadianBreachFeeds } from "./adapters/breach-feeds.ts";
 import { fetchDueCanadianNetworkHealth } from "./adapters/network-health.ts";
 import { fetchRadarCaSummary } from "./adapters/radar-ca.ts";
-import { pollPlatformProbe } from "./adapters/platform-probe.ts";
+import { pollPlatformProbe, reconcileTickLatencyModels } from "./adapters/platform-probe.ts";
 import { pollVendorAdvisory } from "./adapters/vendor-advisories.ts";
 import {
   VENDOR_DNS_META_KEY,
@@ -43,7 +43,10 @@ import {
   buildIncidentsJson,
   buildNetworkCaJson,
   buildStatusJson,
+  computeStatusAccuracySnapshot,
+  deduplicateBreaches,
 } from "./artifacts/json.ts";
+import type { DeduplicatedBreach } from "./artifacts/json.ts";
 import {
   buildBreachesRssXml,
   buildNetworkRssXml,
@@ -61,6 +64,7 @@ import {
   loadEnrichedRansomLookIds,
   loadFeedSyncStates,
   loadHourlyRollups24h,
+  loadHourlyRollupsForBucket,
   loadNetworkDnsStates,
   loadNetworkIspStates,
   loadNetworkMeta,
@@ -73,6 +77,7 @@ import {
   persistShardResults,
   persistVendorAdvisories,
   pruneRetentionTick,
+  reconcileVanishedRadarEvents,
   refreshDailyRollups,
   reserveAiQuota,
   reserveQuota,
@@ -81,6 +86,8 @@ import {
   toUtcDay,
   updateBreachAiSummary,
   updateIncidentAiAnalysis,
+  updateIncidentCorroboration,
+  updateTransitionConfidenceScores,
   upsertArtifactDigests,
   upsertBreaches,
   upsertFeedSyncStates,
@@ -90,6 +97,7 @@ import {
   upsertNetworkMeta,
   upsertPollCache,
 } from "./d1-ledger.ts";
+import type { IncidentCorroborationUpdate, TransitionConfidenceUpdate } from "./d1-ledger.ts";
 import { MAX_CONCURRENCY, mapWithConcurrency } from "./quarantine-fetch.ts";
 import { computeR2Key, publishArtifactsDelta } from "./r2-publisher.ts";
 import type { PublishArtifactItem } from "./r2-publisher.ts";
@@ -410,6 +418,8 @@ export async function runPollTick(
   let actualReads = reservation.rowsRead;
   let actualWrites = reservation.rowsWritten;
   let r2ClassA = 0;
+  const uploadedDigests: ArtifactDigestRow[] = [];
+  let digestsPersisted = false;
   let reconciledQuota = false;
 
   try {
@@ -486,10 +496,11 @@ export async function runPollTick(
       existingDigests.has(computeR2Key("/v1/breaches.json")) &&
       existingDigests.has(computeR2Key("/breaches.xml"));
     const needBreaches =
-      minuteOfHour <= 9 ||
-      (minuteOfHour >= 30 && minuteOfHour <= 39) ||
+      (minuteOfHour >= 2 && minuteOfHour <= 9) ||
+      (minuteOfHour >= 32 && minuteOfHour <= 39) ||
       !hasBreachDigests;
     const isNetworkWindow = !needBreaches && minuteOfHour >= 12 && !isQuarterHour;
+    const isBreachAiWindow = minuteOfHour >= 8 && minuteOfHour <= 9;
 
     const shardServices = getShardServices(shard);
     const dueServices: ServiceConfig[] = [];
@@ -525,7 +536,7 @@ export async function runPollTick(
       0,
     );
     const iodaFallback = dueServices.some((svc) => svc.probe_type === "bgp_as_overview") ? 1 : 0;
-    const breachSubrequests = needBreaches ? (minuteOfHour % 30 === 0 ? 10 : 12) : 0;
+    const breachSubrequests = needBreaches ? (minuteOfHour % 30 <= 1 ? 10 : 12) : 0;
     const networkSubrequests = isNetworkWindow ? 8 : 0;
     const { reserved: reservedSubrequests } = computeExtraSubrequestBudget({
       probeTargets,
@@ -557,17 +568,16 @@ export async function runPollTick(
       },
     );
 
-    // Stamp modal Worker colo across polled services and apply 1-tick probe-vantage hold if triggered.
-    // Note (Cycle 3): updateLatencyModel currently runs inside pollPlatformProbe (src/adapters/platform-probe.ts);
-    // decoupling it in Cycle 3 allows observedColo to use tickColo before finalizing EWMA.
+    // Stamp modal Worker colo across polled services, reconcile non-CF colo-shift latency EWMA,
+    // and apply 1-tick probe-vantage hold if triggered.
     const tickColo = selectTickColo(pollResults.map((r) => r.colo));
-    if (tickColo) {
-      for (const r of pollResults) {
-        if (!r.colo) {
-          r.colo = tickColo;
-        }
-      }
-    }
+    reconcileTickLatencyModels(
+      pollResults,
+      statesMap,
+      SERVICES_BY_SLUG,
+      openAdvisorySlugs,
+      tickColo,
+    );
 
     const vantageEval = detectAndApplyVantageHold(
       (shard % 3) as 0 | 1 | 2,
@@ -750,16 +760,19 @@ export async function runPollTick(
       }
     }
 
-    // Scheduled Canadian & global breach / cyber advisory sync (<=3 feeds/tick at :00-:09 & :30-:39 or cold start).
+    // Scheduled Canadian & global breach / cyber advisory sync (<=3 feeds/tick at :02-:09 & :32-:39 or cold start).
     let needBreachPublish = !hasBreachDigests;
     let breachRows = [] as Awaited<ReturnType<typeof loadRecentBreaches>>["rows"];
+    let dedupedBreaches: DeduplicatedBreach[] = [];
     let feedSyncRows: FeedSyncStateRow[] = [...syncMap.values()];
     if (needBreaches) {
-      // Keep worst-case external subrequests strictly <= 40/50 via hoisted SubrequestBudget.
-      const maxBreachBatch = minuteOfHour % 30 === 0 ? 2 : 3;
+      // Keep worst-case external subrequests strictly <= 40/50 via hoisted SubrequestBudget
+      // and avoid parsing multi-MiB bulk catalogs on :00 top-of-hour ticks.
+      const maxBreachBatch = minuteOfHour % 30 <= 1 ? 2 : 3;
+      const allowLargeCatalogs = !isTopOfHour;
       const prevRl = syncMap.get("ransomlook_leaks");
       let enrichedRlIds: Set<string> | undefined;
-      if (!prevRl || nowMs - prevRl.last_synced_at_ms >= 60 * 60_000) {
+      if (!prevRl || nowMs - prevRl.last_synced_at_ms >= 6 * 60 * 60_000) {
         const enrichedRes = await loadEnrichedRansomLookIds(env.EYEEH_DB);
         actualReads += enrichedRes.rowsRead;
         actualWrites += enrichedRes.rowsWritten;
@@ -771,6 +784,7 @@ export async function runPollTick(
         fetchImpl,
         maxBreachBatch,
         enrichedRlIds,
+        allowLargeCatalogs,
       );
       if (fetchedBreaches.breaches.length > 0) {
         const bUp = await upsertBreaches(env.EYEEH_DB, fetchedBreaches.breaches);
@@ -796,8 +810,9 @@ export async function runPollTick(
         actualReads += loadedBreaches.rowsRead;
         actualWrites += loadedBreaches.rowsWritten;
         breachRows = loadedBreaches.rows;
+        dedupedBreaches = deduplicateBreaches(breachRows);
 
-        if (env.AI && isTopOfHour && breachRows.length > 0) {
+        if (env.AI && isBreachAiWindow && dedupedBreaches.length > 0) {
           const breachQuotaCheck = await loadTodayQuotaUsage(env.EYEEH_DB, utcDay);
           actualReads += breachQuotaCheck.rowsRead;
           actualWrites += breachQuotaCheck.rowsWritten;
@@ -821,7 +836,10 @@ export async function runPollTick(
           }
           const candidate =
             breachQuotaCheck.aiCalls < BREACH_AI_DAILY_BUDGET
-              ? pickBreachAiCandidate(breachRows, cooldownIds)
+              ? pickBreachAiCandidate(
+                  dedupedBreaches.map((entry) => entry.row),
+                  cooldownIds,
+                )
               : null;
           if (candidate) {
             const aiQuota = await reserveAiQuota(env.EYEEH_DB, utcDay, 1, nowMs);
@@ -952,6 +970,26 @@ export async function runPollTick(
             actualReads += reUp.rowsRead;
             actualWrites += reUp.rowsWritten;
           }
+          if (radarRes.succeededDatasources.length > 0) {
+            const activeByDs = new Map<string, string[]>();
+            for (const ev of radarRes.events) {
+              if (ev.ended_at_ms !== null) continue;
+              let list = activeByDs.get(ev.datasource);
+              if (!list) {
+                list = [];
+                activeByDs.set(ev.datasource, list);
+              }
+              list.push(ev.event_id);
+            }
+            const recUp = await reconcileVanishedRadarEvents(
+              env.EYEEH_DB,
+              radarRes.succeededDatasources,
+              activeByDs,
+              nowMs,
+            );
+            actualReads += recUp.rowsRead;
+            actualWrites += recUp.rowsWritten;
+          }
           const radarSyncRow: FeedSyncStateRow = {
             feed_key: "net_radar_ca",
             etag: null,
@@ -1066,14 +1104,35 @@ export async function runPollTick(
         if (parsed.end_bucket_ms === currentBucketMs - HOUR_MS) {
           cacheDirty = true;
         }
-        const flushedPast = persistRes.flushedHourlyRows.filter(
-          (row) => row.hour_bucket_ms >= minWindowBucketMs && row.hour_bucket_ms < currentBucketMs,
-        );
-        if (flushedPast.length > 0) {
-          pastCompletedRows = mergeHourlyRowsAdditive(decoded, flushedPast);
-          cacheDirty = true;
+        const prevBucketMs = currentBucketMs - HOUR_MS;
+        if (minuteOfHour <= 7 && prevBucketMs >= minWindowBucketMs) {
+          // Self-heal the just-completed hour bucket from D1 during the :00-:07 rollover window
+          // so any shard flush aborted before poll_cache upsert recovers within 2 minutes.
+          const prevBucketDb = await loadHourlyRollupsForBucket(env.EYEEH_DB, prevBucketMs);
+          actualReads += prevBucketDb.rowsRead;
+          actualWrites += prevBucketDb.rowsWritten;
+          const olderDecoded = decoded.filter((row) => row.hour_bucket_ms < prevBucketMs);
+          const olderFlushed = persistRes.flushedHourlyRows.filter(
+            (row) => row.hour_bucket_ms >= minWindowBucketMs && row.hour_bucket_ms < prevBucketMs,
+          );
+          const prevBucketCachedCount = decoded.filter((row) => row.hour_bucket_ms === prevBucketMs).length;
+          pastCompletedRows = mergeHourlyRowsAdditive(
+            mergeHourlyRowsAdditive(olderDecoded, olderFlushed),
+            prevBucketDb.rows,
+          );
+          if (prevBucketDb.rows.length > 0 || prevBucketCachedCount > 0 || olderFlushed.length > 0) {
+            cacheDirty = true;
+          }
         } else {
-          pastCompletedRows = decoded;
+          const flushedPast = persistRes.flushedHourlyRows.filter(
+            (row) => row.hour_bucket_ms >= minWindowBucketMs && row.hour_bucket_ms < currentBucketMs,
+          );
+          if (flushedPast.length > 0) {
+            pastCompletedRows = mergeHourlyRowsAdditive(decoded, flushedPast);
+            cacheDirty = true;
+          } else {
+            pastCompletedRows = decoded;
+          }
         }
       }
     } catch {
@@ -1085,7 +1144,12 @@ export async function runPollTick(
   const bufferedRows = extractBufferedHourlyRows(statesMap.values(), minWindowBucketMs);
   if (pastCompletedRows !== null) {
     if (cacheDirty && cacheLoad.available) {
-      const tuples = pastCompletedRows.map(toHourlyTupleV3);
+      const sortedPast = [...pastCompletedRows].sort((a, b) =>
+        a.hour_bucket_ms !== b.hour_bucket_ms
+          ? a.hour_bucket_ms - b.hour_bucket_ms
+          : a.slug.localeCompare(b.slug),
+      );
+      const tuples = sortedPast.map(toHourlyTupleV3);
       const cacheSave = await upsertPollCache(
         env.EYEEH_DB,
         HOURLY_CACHE_KEY,
@@ -1100,7 +1164,13 @@ export async function runPollTick(
     const hourlyResDb = await loadHourlyRollups24h(env.EYEEH_DB, minWindowBucketMs);
     actualReads += hourlyResDb.rowsRead;
     actualWrites += hourlyResDb.rowsWritten;
-    const completedDbRows = hourlyResDb.rows.filter((row) => row.hour_bucket_ms < currentBucketMs);
+    const completedDbRows = hourlyResDb.rows
+      .filter((row) => row.hour_bucket_ms < currentBucketMs)
+      .sort((a, b) =>
+        a.hour_bucket_ms !== b.hour_bucket_ms
+          ? a.hour_bucket_ms - b.hour_bucket_ms
+          : a.slug.localeCompare(b.slug),
+      );
     hourlyRows = mergeHourlyRowsAdditive(hourlyResDb.rows, bufferedRows);
     if (cacheLoad.available) {
       const tuples = completedDbRows.map(toHourlyTupleV3);
@@ -1120,9 +1190,10 @@ export async function runPollTick(
     isQuarterHour ||
     persistRes.statusChanged ||
     !existingDigests.has(computeR2Key("/v1/history-24h.json"));
-  // Refresh daily rollups & 90d snapshot every 3 hours (plus 00:00 UTC fold & cold start) to keep D1 writes well under 25k/day.
+  // Refresh daily rollups & 90d snapshot every 3 hours (00:00 UTC midnight fold + 03:46..21:46 on lightest Shard 2 + cold start).
   const needHistory90d =
-    (isTopOfHour && hourOfDay % 3 === 0) ||
+    (hourOfDay === 0 && isTopOfHour) ||
+    (hourOfDay > 0 && hourOfDay % 3 === 0 && (minuteOfHour === 46 || minuteOfHour === 47)) ||
     !existingDigests.has(computeR2Key("/v1/history-90d.json"));
 
   let dailyRows = [] as Awaited<ReturnType<typeof loadDailyRollups90d>>["rows"];
@@ -1146,6 +1217,79 @@ export async function runPollTick(
     actualReads += dailyRes.rowsRead;
     actualWrites += dailyRes.rowsWritten;
     dailyRows = dailyRes.rows;
+  }
+
+  // Compute publish-time AccuracySnapshot once and persist incident corroboration &
+  // state_transitions confidence scores before serializing status.json / incidents.json.
+  const accuracySnap = computeStatusAccuracySnapshot({
+    catalog: CATALOG,
+    states: statesMap,
+    incidents: incidentsRes.rows,
+    generatedAtMs: nowMs,
+    feedSyncStates: feedSyncRows,
+    vendorDnsBySlug,
+    networkIsps: statusNetworkIsps,
+    networkDns: statusNetworkDns,
+    vantage: vantageEval.vantage,
+  });
+
+  const incidentCorrUpdates: IncidentCorroborationUpdate[] = [];
+  let publicCorroborationChanged = false;
+  for (const inc of incidentsRes.rows) {
+    if (inc.resolved_at_ms !== null) continue;
+    const assessment = accuracySnap.assessmentsBySlug.get(inc.slug);
+    if (!assessment) continue;
+    const nextLevel = assessment.confidence.level;
+    const nextCause = assessment.suspected_cause?.label ?? null;
+    const nextCorrJson = JSON.stringify({
+      score: assessment.confidence.score,
+      independent: assessment.confidence.independent,
+      of: assessment.confidence.of,
+      ca_reachability: assessment.ca_reachability,
+      cause_type: assessment.suspected_cause?.type ?? null,
+      cause_key: assessment.suspected_cause?.key ?? null,
+      cluster_id: assessment.suspected_cause?.cluster_id ?? null,
+    });
+    const publicFieldChanged =
+      (inc.confidence_level ?? null) !== nextLevel ||
+      (inc.suspected_cause ?? null) !== nextCause;
+    if (publicFieldChanged || (inc.corroboration_json ?? null) !== nextCorrJson) {
+      if (publicFieldChanged) {
+        publicCorroborationChanged = true;
+      }
+      incidentCorrUpdates.push({
+        incident_id: inc.incident_id,
+        confidence_level: nextLevel,
+        suspected_cause: nextCause,
+        corroboration_json: nextCorrJson,
+      });
+      inc.confidence_level = nextLevel;
+      inc.suspected_cause = nextCause;
+      inc.corroboration_json = nextCorrJson;
+    }
+  }
+  if (incidentCorrUpdates.length > 0) {
+    const corrUp = await updateIncidentCorroboration(env.EYEEH_DB, incidentCorrUpdates);
+    actualReads += corrUp.rowsRead;
+    actualWrites += corrUp.rowsWritten;
+  }
+
+  if (persistRes.changedSlugs.length > 0) {
+    const transitionUpdates: TransitionConfidenceUpdate[] = [];
+    for (const ch of persistRes.changedSlugs) {
+      const assessment = accuracySnap.assessmentsBySlug.get(ch.slug);
+      if (!assessment) continue;
+      transitionUpdates.push({
+        slug: ch.slug,
+        observedAtMs: ch.observedAtMs,
+        confidenceScore: assessment.confidence.score,
+      });
+    }
+    if (transitionUpdates.length > 0) {
+      const trUp = await updateTransitionConfidenceScores(env.EYEEH_DB, transitionUpdates);
+      actualReads += trUp.rowsRead;
+      actualWrites += trUp.rowsWritten;
+    }
   }
 
   const incidentsChanged =
@@ -1195,10 +1339,12 @@ export async function runPollTick(
     digest: ArtifactDigestRow | undefined,
     expectedContentType: string,
     expectedCacheControl: string,
+    extraChanged = false,
   ): boolean => {
     const settledMs = digest ? Math.max(digest.published_at_ms, checkedIncMs) : 0;
     return (
       incidentsChanged ||
+      extraChanged ||
       isTopOfHour ||
       !digest ||
       settledMs < maxIncidentUpdatedMs ||
@@ -1227,6 +1373,7 @@ export async function runPollTick(
           networkIsps: statusNetworkIsps,
           networkDns: statusNetworkDns,
           vantage: vantageEval.vantage,
+          accuracySnap,
         }),
       ),
       contentType: CONTENT_TYPE_JSON,
@@ -1234,7 +1381,14 @@ export async function runPollTick(
     },
   ];
 
-  if (needIncidentArtifact(existingDigests.get(incidentsKey), CONTENT_TYPE_JSON, CACHE_CONTROL_SLOW)) {
+  if (
+    needIncidentArtifact(
+      existingDigests.get(incidentsKey),
+      CONTENT_TYPE_JSON,
+      CACHE_CONTROL_SLOW,
+      publicCorroborationChanged,
+    )
+  ) {
     artifacts.push({
       key: incidentsKey,
       body: JSON.stringify(
@@ -1297,7 +1451,11 @@ export async function runPollTick(
       {
         key: computeR2Key("/v1/breaches.json"),
         body: JSON.stringify(
-          buildBreachesJson({ breaches: breachRows, feedSyncStates: feedSyncRows }),
+          buildBreachesJson({
+            breaches: breachRows,
+            feedSyncStates: feedSyncRows,
+            deduplicated: dedupedBreaches,
+          }),
         ),
         contentType: CONTENT_TYPE_JSON,
         cacheControl: CACHE_CONTROL_SLOW,
@@ -1306,6 +1464,7 @@ export async function runPollTick(
         key: computeR2Key("/breaches.xml"),
         body: buildBreachesRssXml({
           breaches: breachRows,
+          deduplicated: dedupedBreaches,
           dataOrigin: env.PUBLIC_DATA_ORIGIN,
           siteOrigin: env.PUBLIC_SITE_ORIGIN,
         }),
@@ -1404,10 +1563,22 @@ export async function runPollTick(
     }
   }
 
-    const pub = await publishArtifactsDelta(env.EYEEH_SNAPSHOTS, existingDigests, artifacts, nowMs);
+    const pub = await publishArtifactsDelta(
+      env.EYEEH_SNAPSHOTS,
+      existingDigests,
+      artifacts,
+      nowMs,
+      {
+        onPut: (digest) => {
+          r2ClassA += 1;
+          uploadedDigests.push(digest);
+        },
+      },
+    );
     r2ClassA = pub.r2ClassA;
 
     const digestUpsertRes = await upsertArtifactDigests(env.EYEEH_DB, pub.updatedDigests);
+    digestsPersisted = true;
     actualReads += digestUpsertRes.rowsRead;
     actualWrites += digestUpsertRes.rowsWritten;
 
@@ -1480,6 +1651,15 @@ export async function runPollTick(
     console.log(JSON.stringify({ event: "poll_tick", ...summary }));
     return summary;
   } finally {
+    if (!digestsPersisted && uploadedDigests.length > 0) {
+      try {
+        const partialUp = await upsertArtifactDigests(env.EYEEH_DB, uploadedDigests);
+        actualReads += partialUp.rowsRead;
+        actualWrites += partialUp.rowsWritten;
+      } catch {
+        // Best-effort digest persistence after partial R2 failure.
+      }
+    }
     if (!reconciledQuota) {
       try {
         await adjustQuotaDelta(

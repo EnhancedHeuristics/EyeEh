@@ -181,7 +181,10 @@ class TestSatellitesTle(unittest.TestCase):
 
         fake_opener = mock.Mock()
         fake_opener.open.return_value = _OversizeResp(b"A" * 2048)
-        with mock.patch.object(tle, "_build_safe_https_opener", return_value=fake_opener):
+        with (
+            mock.patch.object(tle, "_resolve_and_verify_global_ips", return_value=None),
+            mock.patch.object(tle, "_build_safe_https_opener", return_value=fake_opener),
+        ):
             with self.assertRaises(ValueError):
                 tle._http_get_text("https://celestrak.org/pub/satcat.csv", max_bytes=1024)
 
@@ -196,6 +199,69 @@ class TestSatellitesTle(unittest.TestCase):
                     REPO_ROOT / "site" / "assets" / "data" / "tle",
                     atlas_tmp,
                 )
+
+    def test_wave2_debris_stale_epoch_url_dns_and_cr_hardening(self) -> None:
+        # 1. AKM debris and [-] non-operational markers are rejected
+        self.assertIsNone(tle.classify_spacecraft("INTELSAT 901 AKM", 91100, None))
+        self.assertIsNone(tle.classify_spacecraft("ANIK F1 [-]", 91101, None))
+        self.assertIsNone(tle.classify_spacecraft("GALAXY 11 [ - ]", 91102, None))
+
+        # 2. Stale TLE epoch (> 45 days) dropped when SATCAT is absent, kept when SATCAT active or cutoff disabled
+        stale_l1 = _fix_checksum("1 28378U 04027A   25001.50000000  .00000100  00000-0  00000-0 0  999")
+        fresh_l1 = _fix_checksum(RCM1_L1)
+        recs = [
+            (28378, "ANIK F2", stale_l1, _fix_checksum(ANIK_F2_L2)),
+            (44323, "RCM-1", fresh_l1, _fix_checksum(RCM1_L2)),
+        ]
+        cat_filtered, _ = tle.build_tle_catalog(
+            recs, {}, None, "2026-12-26T23:00:00Z", "Test", "https://celestrak.org/"
+        )
+        self.assertEqual([r[0] for r in cat_filtered["spacecraft"]], [44323])
+
+        cat_disabled, _ = tle.build_tle_catalog(
+            recs, {}, None, "2026-12-26T23:00:00Z", "Test", "https://celestrak.org/", max_epoch_age_days=0
+        )
+        self.assertEqual({r[0] for r in cat_disabled["spacecraft"]}, {28378, 44323})
+
+        cat_satcat, _ = tle.build_tle_catalog(
+            recs,
+            {"28378": {"OWNER": "CA", "OPS_STATUS_CODE": "+", "OBJECT_TYPE": "PAY"}},
+            None,
+            "2026-12-26T23:00:00Z",
+            "Test",
+            "https://celestrak.org/",
+        )
+        self.assertEqual({r[0] for r in cat_satcat["spacecraft"]}, {28378, 44323})
+
+        # 3. URL control/whitespace/backslash rejection
+        for bad_url in (
+            "https://celestrak.org/pub/satcat.csv\r\nX-Injected: 1",
+            "https://celestrak.org/pub/satcat.csv bad",
+            "https://celestrak.org\\pub\\satcat.csv",
+        ):
+            with self.subTest(bad_url=bad_url):
+                with self.assertRaises(ValueError):
+                    tle._validate_allowed_https_url(bad_url)
+
+        # 4. DNS global-IP verifier rejects non-global IPs and redirect handler enforces it
+        for bad_ip in ("127.0.0.1", "10.0.0.1", "169.254.169.254", "fd00::1"):
+            with mock.patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", (bad_ip, 443))]):
+                with self.assertRaises(ValueError):
+                    tle._resolve_and_verify_global_ips("celestrak.org")
+
+        handler = tle._SafeHttpsRedirectHandler(verify_dns=True)
+        req = urllib.request.Request("https://celestrak.org/pub/satcat.csv")
+        with mock.patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("127.0.0.1", 443))]):
+            with self.assertRaises(urllib.error.URLError):
+                handler.redirect_request(req, None, 302, "Found", {}, "https://celestrak.org/next")
+
+        # 5. Bare CR rejection in check_outputs
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            cr_json = tdir / "satellites-tle.json"
+            cr_json.write_bytes(b'{"schema_version":1}\r')
+            with self.assertRaises(AssertionError):
+                tle.check_outputs(cr_json, tdir)
 
 
 if __name__ == "__main__":

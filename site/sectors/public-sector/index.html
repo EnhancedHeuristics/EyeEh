@@ -22,7 +22,7 @@
   <link rel="alternate" type="application/rss+xml" title="EyeEh Service Status RSS 2.0" href="https://data.eyeeh.ca/rss.xml">
   <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Network &amp; BGP Health RSS 2.0" href="https://data.eyeeh.ca/network.xml">
   <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Breaches &amp; Advisories RSS 2.0" href="https://data.eyeeh.ca/breaches.xml">
-  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=14">
+  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=15">
   <link rel="stylesheet" href="/assets/css/editions.css?v=3">
   <script src="/assets/js/sector.js?v=2" defer></script>
 </head>
@@ -154,17 +154,17 @@
         </div>
       </div>
 
-      <aside id="sector-callout" class="ed-callout" aria-labelledby="callout-heading"></aside>
+      <aside id="sector-callout" class="ed-callout" aria-label="Why outages matter in this sector" data-i18n-aria="callout_impact_heading"></aside>
 
       <section class="sector-kb-cta" aria-labelledby="sector-kb-cta-heading">
         <div class="sector-kb-cta-copy">
-          <h2 id="sector-kb-cta-heading">Public Sector &amp; Municipal IT Knowledgebase</h2>
-          <p>CCCS ITSG-33 &amp; baseline controls, Privacy Act / FIPPA / MFIPPA breach rules (incl. Bill 194 &amp; Bill 97), TBS Algorithmic Impact Assessment, WCAG 2.2 / ACA / AODA accessibility, incident log, templates, and public modernization programs.</p>
+          <h2 id="sector-kb-cta-heading" data-label-en="Public Sector &amp; Municipal IT Knowledgebase" data-label-fr="Base de connaissances Secteur public et TI municipales">Public Sector &amp; Municipal IT Knowledgebase</h2>
+          <p id="sector-kb-cta-summary" data-label-en="CCCS ITSG-33 &amp; baseline controls, Privacy Act / FIPPA / MFIPPA breach rules (incl. Bill 194 &amp; Bill 97), TBS Algorithmic Impact Assessment, WCAG 2.2 / ACA / AODA accessibility, incident log, templates, and public modernization programs." data-label-fr="Contrôles ITSG-33 du CCC, lois sur la vie privée (projets de loi 194 et 97), ÉIA du SCT, accessibilité WCAG 2.2 / LCA / LAPHO, journal d&#x27;incidents, modèles et programmes de modernisation.">CCCS ITSG-33 &amp; baseline controls, Privacy Act / FIPPA / MFIPPA breach rules (incl. Bill 194 &amp; Bill 97), TBS Algorithmic Impact Assessment, WCAG 2.2 / ACA / AODA accessibility, incident log, templates, and public modernization programs.</p>
         </div>
         <div class="kb-cta-row">
-          <a class="btn btn-small btn-primary" href="/knowledge/public-sector/">Open Public Sector Playbook →</a>
-          <a class="btn btn-small btn-secondary" href="/knowledge/registries/#sector=public-sector">Approved &amp; Registered Operators</a>
-          <a class="btn btn-small btn-secondary" href="/knowledge/funding/#sector=public-sector">Federal &amp; Provincial Funding</a>
+          <a id="sector-kb-cta-primary" class="btn btn-small btn-primary" href="/knowledge/public-sector/" data-label-en="Open Public Sector Playbook →" data-label-fr="Ouvrir le guide Secteur public →">Open Public Sector Playbook →</a>
+          <a id="sector-kb-cta-registries" class="btn btn-small btn-secondary" href="/knowledge/registries/#sector=public-sector" data-i18n="kb_cta_registries">Approved &amp; Registered Operators</a>
+          <a id="sector-kb-cta-funding" class="btn btn-small btn-secondary" href="/knowledge/funding/#sector=public-sector" data-i18n="kb_cta_funding">Federal &amp; Provincial Funding</a>
         </div>
       </section>
 
@@ -198,7 +198,7 @@
           <ul id="region-matrix" class="region-matrix" role="list"></ul>
         </div>
         <div id="region-table-wrap" class="region-table-wrap" tabindex="0" role="region" aria-labelledby="region-heading" hidden></div>
-        <section id="region-detail" class="region-detail" aria-labelledby="region-detail-title" aria-live="polite" tabindex="-1" hidden></section>
+        <section id="region-detail" class="region-detail" aria-label="Province and territory details" data-i18n-aria="region_detail_aria" aria-live="polite" tabindex="-1" hidden></section>
       </section>
 
       <div class="two-col">
@@ -306,6 +306,8 @@
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>

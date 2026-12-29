@@ -118,6 +118,10 @@ describe("EyeEh regulated-industry knowledgebase frontend", () => {
     assert.equal(api.safeHttpsUrl("javascript:alert(1)"), null);
     assert.equal(api.safeHttpsUrl("https://127.0.0.1/"), null);
     assert.equal(api.safeHttpsUrl("https://192.168.1.1/"), null);
+    assert.equal(api.safeHttpsUrl("https://1.2.3.4/"), null);
+    assert.equal(api.safeHttpsUrl("https://100.64.0.1/"), null);
+    assert.equal(api.safeHttpsUrl("https://sub.localhost/"), null);
+    assert.equal(api.safeHttpsUrl("https://intranet/"), null);
     assert.equal(api.safeHttpsUrl("https://user:pass@example.com/"), null);
     assert.equal(api.safeHttpsUrl("https://example.com:8443/"), null);
     assert.equal(api.safeHttpsUrl("https://evil.example/", ["www.ontario.ca"]), null);
@@ -503,5 +507,23 @@ describe("EyeEh regulated-industry knowledgebase frontend", () => {
     assert.equal(fundEnv.tabButtons[1].textContent, "Matrice des cr\u00e9dits d'imp\u00f4t R-D");
     assert.ok(fundEnv.allText(fundEnv.elementsById.get("panel-programs")!).includes("Paysage du financement f\u00e9d\u00e9ral et provincial"));
     assert.ok(fundEnv.allText(fundEnv.elementsById.get("panel-tax")!).includes("Remboursabilit\u00e9"));
+
+    // Wave 2: self-assessment restores keyboard focus on click, malformed author_url doesn't crash, nav pager, fr-CA lang
+    const assessPanel = guideEnv.elementsById.get("panel-assessment")!;
+    const firstYes = guideEnv.collectAll(assessPanel).find((n) => n.attrs["data-choice"] === "yes");
+    assert.ok(firstYes);
+    for (const fn of firstYes.listeners.click || []) fn();
+    const focusedAns = guideEnv.getFocused();
+    assert.ok(focusedAns && focusedAns !== firstYes && focusedAns.attrs["data-choice"] === "yes" && focusedAns.attrs["data-q-id"] === firstYes.attrs["data-q-id"]);
+
+    const malformedMedical = JSON.parse(JSON.stringify(medical)) as Record<string, unknown>;
+    ((malformedMedical.funding as Record<string, unknown>).attribution as Record<string, unknown>).author_url = "javascript:alert(1)";
+    assert.doesNotThrow(() => guideEnv.app.initGuide(malformedMedical));
+
+    const navAwardPager = guideEnv.collectAll(fundingPanel).find((n) => n.tagName === "NAV");
+    assert.ok(navAwardPager, "Awards pagination must use <nav>");
+
+    const kbCode = readFileSync(JS_PATH, "utf8");
+    assert.equal(kbCode.includes('valid === "fr" ? "fr-CA" : "en"'), true);
   });
 });

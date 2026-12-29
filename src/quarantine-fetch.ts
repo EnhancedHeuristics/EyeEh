@@ -109,6 +109,11 @@ export interface QuarantineFetchBytesResult {
   latencyMs: number;
 }
 
+function clampFiniteInt(raw: number | undefined, fallback: number, min: number, max: number): number {
+  const val = typeof raw === "number" && Number.isFinite(raw) ? Math.trunc(raw) : fallback;
+  return Math.max(min, Math.min(max, val));
+}
+
 async function readBoundedBytes(
   res: Response,
   maxBytes: number,
@@ -121,6 +126,7 @@ async function readBoundedBytes(
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
+  let cancelled = false;
 
   try {
     while (true) {
@@ -133,6 +139,7 @@ async function readBoundedBytes(
       }
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
+        cancelled = true;
         try {
           await reader.cancel("Response exceeded byte cap");
         } catch {
@@ -148,6 +155,15 @@ async function readBoundedBytes(
       }
       chunks.push(value);
     }
+  } catch (err) {
+    if (!cancelled) {
+      try {
+        await reader.cancel("Read error");
+      } catch {
+        // Best-effort abort on mid-stream failure.
+      }
+    }
+    throw err;
   } finally {
     reader.releaseLock();
   }
@@ -186,8 +202,8 @@ export async function fetchQuarantinedBytes(
   opts: QuarantineFetchOptions = {},
 ): Promise<QuarantineFetchBytesResult> {
   const fetchFn: FetchLike = opts.fetchImpl ?? ((input, init) => fetch(input, init));
-  const timeoutMs = Math.max(100, Math.min(FETCH_TIMEOUT_MS, Math.trunc(opts.timeoutMs ?? FETCH_TIMEOUT_MS)));
-  const maxBytes = Math.max(1, Math.min(65_536, Math.trunc(opts.maxBytes ?? 16_384)));
+  const timeoutMs = clampFiniteInt(opts.timeoutMs, FETCH_TIMEOUT_MS, 100, FETCH_TIMEOUT_MS);
+  const maxBytes = clampFiniteInt(opts.maxBytes, 16_384, 1, 65_536);
   const acceptedStatuses = new Set<number>(opts.acceptedStatuses ?? [200]);
   const headers: Record<string, string> = {
     "User-Agent": USER_AGENT,
@@ -307,9 +323,9 @@ export async function fetchQuarantined(
 ): Promise<QuarantineFetchResult> {
   const fetchFn: FetchLike = opts.fetchImpl ?? ((input, init) => fetch(input, init));
   const method = normalizeHttpMethod(opts.method);
-  const timeoutMs = Math.max(100, Math.min(FETCH_TIMEOUT_MS, Math.trunc(opts.timeoutMs ?? FETCH_TIMEOUT_MS)));
-  const maxBytes = Math.max(1, Math.min(MAX_LARGE_CATALOG_BYTES, Math.trunc(opts.maxBytes ?? MAX_RESPONSE_BYTES)));
-  const maxRedirects = Math.max(0, Math.min(MAX_REDIRECT_HOPS, Math.trunc(opts.maxRedirects ?? MAX_REDIRECT_HOPS)));
+  const timeoutMs = clampFiniteInt(opts.timeoutMs, FETCH_TIMEOUT_MS, 100, FETCH_TIMEOUT_MS);
+  const maxBytes = clampFiniteInt(opts.maxBytes, MAX_RESPONSE_BYTES, 1, MAX_LARGE_CATALOG_BYTES);
+  const maxRedirects = clampFiniteInt(opts.maxRedirects, MAX_REDIRECT_HOPS, 0, MAX_REDIRECT_HOPS);
   const acceptedStatuses = new Set<number>(opts.acceptedStatuses ?? [200]);
   const headers = buildSafeHeaders(opts);
 
@@ -517,7 +533,7 @@ export async function mapWithConcurrency<T, R>(
   if (items.length === 0) {
     return [];
   }
-  const effectiveLimit = Math.max(1, Math.min(MAX_CONCURRENCY, Math.trunc(limit)));
+  const effectiveLimit = clampFiniteInt(limit, MAX_CONCURRENCY, 1, MAX_CONCURRENCY);
   const results = new Array<R>(items.length);
   let nextIndex = 0;
 

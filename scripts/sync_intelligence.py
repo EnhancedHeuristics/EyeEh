@@ -48,7 +48,8 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_DIR = REPO_ROOT / "config"
 SOURCES_PATH = CONFIG_DIR / "intelligence-sources.json"
-MIGRATION_PATH = REPO_ROOT / "migrations" / "entities" / "0001_init.sql"
+MIGRATIONS_DIR = REPO_ROOT / "migrations" / "entities"
+MIGRATION_PATH = MIGRATIONS_DIR / "0001_init.sql"
 SITE_DATA_DIR = REPO_ROOT / "site" / "assets" / "data"
 ENTITIES_OUT = SITE_DATA_DIR / "entities-index.json"
 LITIGATION_OUT = SITE_DATA_DIR / "litigation-feed.json"
@@ -1164,6 +1165,8 @@ def parse_canlii_api_cases(payload: dict[str, Any], db_id: str, lang: str, synce
         if not isinstance(c, dict):
             continue
         title = clean_text(c.get("title") or "", 200)
+        if not title:
+            continue
         citation = clean_text(c.get("citation") or "", 80) or None
         cid_obj = c.get("caseId")
         cid = ""
@@ -1739,6 +1742,10 @@ def _fetch_eyeeh_live_from_d1() -> tuple[list[dict[str, Any]], list[dict[str, An
         return None
 
 
+def _is_transient_upstream_failure(status: int) -> bool:
+    return status == 0 or status == 403 or status == 429 or status >= 500
+
+
 def _restore_prior_breach_impacts(
     idx: EntityIndex,
     prior_entities_doc: dict[str, Any] | None,
@@ -1755,23 +1762,30 @@ def _restore_prior_breach_impacts(
             imp
             for imp in (ent.get("impacts") or [])
             if isinstance(imp, dict)
-            and imp.get("type") in ("breach", "ransomware_claim", "regulator_notice", "service_advisory")
+            and (imp.get("type") or imp.get("impact_type"))
+            in ("breach", "ransomware_claim", "regulator_notice", "service_advisory")
         ]
         if not impacts:
             continue
-        eid = ent.get("id")
-        if eid not in idx.by_id:
+        raw_eid = ent.get("id") or ent.get("entity_id")
+        ent_name = clean_text(ent.get("name") or ent.get("canonical_name") or "", 160)
+        if isinstance(raw_eid, str) and raw_eid in idx.by_id:
+            eid = raw_eid
+        else:
+            if not ent_name:
+                continue
+            legal_name = clean_text(ent.get("legal_name") or ent_name, 160) or ent_name
             eid = idx.upsert(
                 {
-                    "entity_id": str(ent.get("id") or slugify_id("ent", f"prior|{ent.get('name', '')}")),
-                    "canonical_name": str(ent.get("name") or ""),
-                    "legal_name": str(ent.get("legal_name") or ent.get("name") or ""),
+                    "entity_id": str(raw_eid or slugify_id("ent", f"prior|{ent_name}")),
+                    "canonical_name": ent_name,
+                    "legal_name": legal_name,
                     "aliases": [],
-                    "entity_type": str(ent.get("type") or "breach_impacted"),
-                    "sector_slug": str(ent.get("sector") or "other"),
+                    "entity_type": str(ent.get("type") or ent.get("entity_type") or "breach_impacted"),
+                    "sector_slug": str(ent.get("sector") or ent.get("sector_slug") or "other"),
                     "jurisdiction": str(ent.get("jurisdiction") or "CA"),
                     "jurisdictions": list(ent.get("jurisdictions") or [ent.get("jurisdiction") or "CA"]),
-                    "primary_domain": ent.get("domain"),
+                    "primary_domain": ent.get("domain") or ent.get("primary_domain"),
                     "asns": list(ent.get("asns") or []),
                     "registry_source": str(ent.get("registry_source") or "eyeeh_breaches"),
                     "registry_id": ent.get("registry_id"),
@@ -1781,24 +1795,124 @@ def _restore_prior_breach_impacts(
                     "updated_at": synced_at,
                 }
             )
+        fallback_title = ent_name or idx.by_id[eid]["canonical_name"]
         for imp in impacts:
-            imp_id = str(imp.get("id") or slugify_id("imp", f"{eid}|{imp.get('title', '')}"))
+            imp_type = str(imp.get("type") or imp.get("impact_type") or "breach")
+            imp_id = str(imp.get("id") or imp.get("impact_id") or slugify_id("imp", f"{eid}|{imp.get('title', '')}"))
             idx.add_impact(
                 {
                     "impact_id": imp_id,
                     "entity_id": eid,
-                    "impact_type": str(imp.get("type") or "breach"),
+                    "impact_type": imp_type,
                     "external_ref_id": imp_id,
                     "source": clean_text(imp.get("source") or "eyeeh_breaches", 40),
-                    "title": clean_text(imp.get("title") or ent.get("name") or "", 160),
+                    "title": clean_text(imp.get("title") or fallback_title, 160),
                     "severity": clean_text(imp.get("severity") or "medium", 20),
                     "verification": clean_text(imp.get("verification") or "confirmed", 40),
                     "occurred_at": parse_date_iso(imp.get("occurred_at"), synced_at[:10]),
-                    "reference_url": validate_https_url(imp.get("url")),
+                    "reference_url": validate_https_url(imp.get("url") or imp.get("reference_url")),
                     "updated_at": synced_at,
                 }
             )
             restored += 1
+    return restored
+
+
+def _restore_prior_entities_for_source(
+    idx: EntityIndex,
+    prior_entities_doc: dict[str, Any] | None,
+    registry_sources: set[str],
+    synced_at: str,
+) -> int:
+    """Preserves prior snapshot entities for a registry source when its live fetch fails transiently."""
+    if not isinstance(prior_entities_doc, dict) or not registry_sources:
+        return 0
+    restored = 0
+    for ent in prior_entities_doc.get("entities") or []:
+        if not isinstance(ent, dict):
+            continue
+        reg_src = str(ent.get("registry_source") or "")
+        if reg_src not in registry_sources:
+            continue
+        name = clean_text(ent.get("name") or ent.get("canonical_name") or "", 160)
+        if not name:
+            continue
+        raw_eid = ent.get("id") or ent.get("entity_id")
+        legal_name = clean_text(ent.get("legal_name") or name, 160) or name
+        candidate: dict[str, Any] = {
+            "entity_id": str(raw_eid or slugify_id("ent", f"prior|{reg_src}|{name}")),
+            "canonical_name": name,
+            "legal_name": legal_name,
+            "aliases": [],
+            "entity_type": str(ent.get("type") or ent.get("entity_type") or "other"),
+            "sector_slug": str(ent.get("sector") or ent.get("sector_slug") or "other"),
+            "jurisdiction": str(ent.get("jurisdiction") or "CA"),
+            "jurisdictions": list(ent.get("jurisdictions") or [ent.get("jurisdiction") or "CA"]),
+            "primary_domain": ent.get("domain") or ent.get("primary_domain"),
+            "asns": [int(a) for a in (ent.get("asns") or []) if isinstance(a, int) and a > 0],
+            "registry_source": reg_src,
+            "registry_id": ent.get("registry_id"),
+            "standing": str(ent.get("standing") or "active"),
+            "verification_url": ent.get("verification_url"),
+            "lei": ent.get("lei"),
+            "bc_orgbook_id": ent.get("bc_orgbook_id"),
+            "sec_cik": ent.get("sec_cik"),
+            "tickers": list(ent.get("tickers") or []),
+            "arin_handle": ent.get("arin_handle"),
+            "dnssec_signed": ent.get("dnssec_signed"),
+            "federal_contracts_count": int(ent.get("federal_contracts_count") or 0),
+            "first_seen_at": synced_at,
+            "updated_at": synced_at,
+        }
+        idx.upsert(candidate)
+        restored += 1
+    return restored
+
+
+def _restore_prior_cases_for_source(
+    cases_by_id: dict[str, dict[str, Any]],
+    prior_litigation_doc: dict[str, Any] | None,
+    source_keys: set[str],
+    synced_at: str,
+) -> int:
+    """Preserves prior snapshot legal cases for a source when its live fetch fails transiently."""
+    if not isinstance(prior_litigation_doc, dict) or not source_keys:
+        return 0
+    restored = 0
+    for c in prior_litigation_doc.get("cases") or []:
+        if not isinstance(c, dict):
+            continue
+        skey = str(c.get("source_key") or "")
+        if skey not in source_keys:
+            continue
+        case_id = str(c.get("id") or c.get("case_id") or "").strip()
+        title = clean_text(c.get("title") or "", 200)
+        source_url = validate_https_url(c.get("source_url"))
+        if not case_id or not title or not source_url:
+            continue
+        if case_id in cases_by_id:
+            continue
+        canlii_url = validate_https_url(c.get("canlii_url"))
+        topics = [str(t) for t in (c.get("topic_tags") or []) if isinstance(t, str) and t.strip()]
+        cases_by_id[case_id] = {
+            "case_id": case_id,
+            "source_key": skey,
+            "court_code": clean_text(c.get("court_code") or skey, 40),
+            "court_name": clean_text(c.get("court_name") or skey, 120),
+            "jurisdiction": str(c.get("jurisdiction") or "CA") if str(c.get("jurisdiction") or "CA") in VALID_CA_PTS else "CA",
+            "citation": clean_text(c.get("citation") or "", 80) or None,
+            "title": title,
+            "summary": clean_text(c.get("summary") or "", 360),
+            "decision_date": parse_date_iso(c.get("decision_date"), "") or None,
+            "published_at": parse_date_iso(c.get("published_at"), synced_at[:10]),
+            "topic_tags": topics if topics else ["privacy_statute"],
+            "matched_entity_ids": [],
+            "source_url": source_url,
+            "canlii_url": canlii_url,
+            "attribution": clean_text(c.get("attribution") or "", 200),
+            "updated_at": synced_at,
+        }
+        restored += 1
     return restored
 
 
@@ -1928,14 +2042,18 @@ def enrich_from_cbca(idx: EntityIndex, search_url: str, resource_match: str) -> 
     return matched
 
 
+NON_UNIQUE_REGISTRY_ID_SOURCES = frozenset({"osfi_frfi", "kb_registries"})
+
+
 def _iter_entity_identifiers(rec: dict[str, Any]) -> list[tuple[str, str]]:
     pairs: list[tuple[str, str]] = []
     if rec.get("primary_domain"):
         pairs.append(("domain", str(rec["primary_domain"])))
     for asn in rec.get("asns") or []:
         pairs.append(("asn", str(asn)))
-    if rec.get("registry_id"):
-        pairs.append((str(rec["registry_source"]), str(rec["registry_id"])))
+    reg_source = str(rec.get("registry_source") or "")
+    if rec.get("registry_id") and reg_source not in NON_UNIQUE_REGISTRY_ID_SOURCES:
+        pairs.append((reg_source, str(rec["registry_id"])))
     for id_type, field in (
         ("gleif_lei", "lei"),
         ("bc_orgbook", "bc_orgbook_id"),
@@ -1954,7 +2072,9 @@ def write_sqlite(db_path: Path, idx: EntityIndex, cases: list[dict[str, Any]], s
     conn = sqlite3.connect(str(db_path))
     try:
         conn.execute("PRAGMA foreign_keys = ON;")
-        conn.executescript(MIGRATION_PATH.read_text(encoding="utf-8"))
+        migration_files = sorted(MIGRATIONS_DIR.glob("*.sql")) if MIGRATIONS_DIR.is_dir() else [MIGRATION_PATH]
+        for mig_path in migration_files:
+            conn.executescript(mig_path.read_text(encoding="utf-8"))
         for rec in sorted(idx.by_id.values(), key=lambda r: r["entity_id"]):
             conn.execute(
                 """INSERT INTO entities (
@@ -2099,9 +2219,10 @@ def _resolve_cf_bin() -> str:
         local_cf = bin_dir / name
         if local_cf.is_file():
             return str(local_cf)
-    found = shutil.which("cf")
-    if found:
-        return found
+    for name in candidates:
+        found = shutil.which(name)
+        if found:
+            return found
     raise RuntimeError("Cloudflare CLI 'cf' not found in node_modules/.bin or PATH.")
 
 
@@ -2236,7 +2357,7 @@ def sync_to_cloudflare_d1(idx: EntityIndex, cases: list[dict[str, Any]], source_
         out = subprocess.check_output([cf_bin, "d1", "list", "-q"], text=True)
         arr_idx = out.find("[")
         obj_idx = out.find("{")
-        start_idx = arr_idx if arr_idx >= 0 else obj_idx
+        start_idx = arr_idx if (arr_idx >= 0 and (obj_idx < 0 or arr_idx < obj_idx)) else obj_idx
         if start_idx < 0:
             raise RuntimeError(f"Unexpected output from cf d1 list (no JSON found): {out[:200]}")
         parsed = json.loads(out[start_idx:])
@@ -2518,6 +2639,7 @@ def run_sync(
             kind = es["kind"]
             try:
                 if kind == "ckan_csv":
+                    st = 0
                     csv_url = discover_ckan_csv_url(
                         es["ckan_search_url"],
                         es["resource_match"],
@@ -2553,13 +2675,15 @@ def run_sync(
                                 }
                             )
                             continue
+                    if _is_transient_upstream_failure(st):
+                        _restore_prior_entities_for_source(idx, prior_entities_doc, {key}, synced_at)
                     source_states.append(
                         {
                             "source_key": key,
                             "name": es["name"],
                             "kind": "entity_registry",
                             "last_synced_at": synced_date,
-                            "last_status": 0,
+                            "last_status": st,
                             "item_count": 0,
                             "matched_count": 0,
                             "attribution": es["license"],
@@ -2572,19 +2696,20 @@ def run_sync(
                         timeout=20,
                         allowed_hosts=_host_allowlist_from_url(es["url"]),
                     )
-                    recs = (
-                        parse_boc_rpaa_json(
+                    if st == 200:
+                        recs = parse_boc_rpaa_json(
                             raw.decode("utf-8", errors="replace"),
                             es["sector_slug"],
                             es["jurisdiction"],
                             es["verification_url"],
                             synced_at,
                         )
-                        if st == 200
-                        else []
-                    )
-                    for r in recs:
-                        idx.upsert(r)
+                        for r in recs:
+                            idx.upsert(r)
+                    else:
+                        recs = []
+                        if _is_transient_upstream_failure(st):
+                            _restore_prior_entities_for_source(idx, prior_entities_doc, {key}, synced_at)
                     source_states.append(
                         {
                             "source_key": key,
@@ -2620,11 +2745,13 @@ def run_sync(
                         }
                     )
                 elif kind == "donnees_qc_rena":
+                    st = 0
                     jurl = discover_ckan_json_url(
                         es["ckan_search_url"],
                         "https://www.donneesquebec.ca",
                         allowed_hosts=DONNEES_QC_ALLOWED_HOSTS,
                     )
+                    recs = []
                     if jurl:
                         st, raw = http_get_bytes(
                             jurl,
@@ -2632,8 +2759,8 @@ def run_sync(
                             timeout=20,
                             allowed_hosts=DONNEES_QC_ALLOWED_HOSTS,
                         )
-                        recs = (
-                            parse_donnees_qc_rena_json(
+                        if st == 200:
+                            recs = parse_donnees_qc_rena_json(
                                 json.loads(raw.decode("utf-8", errors="replace")),
                                 es["sector_slug"],
                                 es["jurisdiction"],
@@ -2641,36 +2768,22 @@ def run_sync(
                                 synced_at,
                                 int(es.get("max_items", 250)),
                             )
-                            if st == 200
-                            else []
-                        )
-                        for r in recs:
-                            idx.upsert(r)
-                        source_states.append(
-                            {
-                                "source_key": key,
-                                "name": es["name"],
-                                "kind": "entity_registry",
-                                "last_synced_at": synced_date,
-                                "last_status": st,
-                                "item_count": len(recs),
-                                "matched_count": len(recs),
-                                "attribution": es["license"],
-                            }
-                        )
-                    else:
-                        source_states.append(
-                            {
-                                "source_key": key,
-                                "name": es["name"],
-                                "kind": "entity_registry",
-                                "last_synced_at": synced_date,
-                                "last_status": 0,
-                                "item_count": 0,
-                                "matched_count": 0,
-                                "attribution": es["license"],
-                            }
-                        )
+                            for r in recs:
+                                idx.upsert(r)
+                    if st != 200 and _is_transient_upstream_failure(st):
+                        _restore_prior_entities_for_source(idx, prior_entities_doc, {"qc_rena", key}, synced_at)
+                    source_states.append(
+                        {
+                            "source_key": key,
+                            "name": es["name"],
+                            "kind": "entity_registry",
+                            "last_synced_at": synced_date,
+                            "last_status": st,
+                            "item_count": len(recs),
+                            "matched_count": len(recs),
+                            "attribution": es["license"],
+                        }
+                    )
                 elif kind == "open_canada_cra_datastore":
                     rid = discover_ckan_datastore_resource_id(
                         es["ckan_search_url"],
@@ -2707,6 +2820,8 @@ def run_sync(
                                     idx.upsert(r)
                                 total_recs += len(recs)
                             time.sleep(0.15)
+                    if not any_ok:
+                        _restore_prior_entities_for_source(idx, prior_entities_doc, {key}, synced_at)
                     source_states.append(
                         {
                             "source_key": key,
@@ -2763,6 +2878,9 @@ def run_sync(
                         except Exception:
                             pass
                         time.sleep(delay)
+                    if ok_cnt == 0:
+                        _restore_prior_entities_for_source(idx, prior_entities_doc, {key}, synced_at)
+                        _restore_prior_cases_for_source(cases_by_id, prior_litigation_doc, {key}, synced_at)
                     source_states.append(
                         {
                             "source_key": key,
@@ -3040,6 +3158,14 @@ def run_sync(
                         }
                     )
             except Exception:
+                if kind == "donnees_qc_rena":
+                    _restore_prior_entities_for_source(idx, prior_entities_doc, {"qc_rena", key}, synced_at)
+                elif kind in ("ckan_csv", "json_api", "open_canada_cra_datastore", "sec_edgar_ca"):
+                    _restore_prior_entities_for_source(idx, prior_entities_doc, {key}, synced_at)
+                    if kind == "sec_edgar_ca":
+                        _restore_prior_cases_for_source(cases_by_id, prior_litigation_doc, {key}, synced_at)
+                elif kind == "eyeeh_json":
+                    _restore_prior_breach_impacts(idx, prior_entities_doc, synced_at)
                 source_states.append(
                     {
                         "source_key": key,
@@ -3054,8 +3180,9 @@ def run_sync(
                 )
 
         for ls in cfg.get("legal_sources", []):
+            ls_kind = str(ls.get("kind") or "rss")
+            state_kind = "legislation_api" if ls_kind == "legisinfo_json" else "legal_rss"
             try:
-                ls_kind = str(ls.get("kind") or "rss")
                 st, raw = http_get_bytes(
                     ls["url"],
                     max_bytes=MAX_FEED_BYTES,
@@ -3075,7 +3202,7 @@ def run_sync(
                         {
                             "source_key": ls["key"],
                             "name": ls["name"],
-                            "kind": "legislation_api" if ls_kind == "legisinfo_json" else "legal_rss",
+                            "kind": state_kind,
                             "last_synced_at": synced_date,
                             "last_status": 200,
                             "item_count": seen_total,
@@ -3084,11 +3211,15 @@ def run_sync(
                         }
                     )
                 else:
+                    if _is_transient_upstream_failure(st):
+                        _restore_prior_cases_for_source(
+                            cases_by_id, prior_litigation_doc, {ls["key"]}, synced_at
+                        )
                     source_states.append(
                         {
                             "source_key": ls["key"],
                             "name": ls["name"],
-                            "kind": "legal_rss",
+                            "kind": state_kind,
                             "last_synced_at": synced_date,
                             "last_status": st,
                             "item_count": 0,
@@ -3097,11 +3228,14 @@ def run_sync(
                         }
                     )
             except Exception:
+                _restore_prior_cases_for_source(
+                    cases_by_id, prior_litigation_doc, {ls["key"]}, synced_at
+                )
                 source_states.append(
                     {
                         "source_key": ls["key"],
                         "name": ls["name"],
-                        "kind": "legal_rss",
+                        "kind": state_kind,
                         "last_synced_at": synced_date,
                         "last_status": 0,
                         "item_count": 0,
@@ -3120,6 +3254,7 @@ def run_sync(
             fr_dbs = set(api_cfg.get("french_databases") or [])
             delay = max(0.5, float(api_cfg.get("min_delay_sec", 0.6)))
             api_total = 0
+            api_ok = False
             for db_id in api_cfg.get("databases") or []:
                 lang = "fr" if db_id in fr_dbs else "en"
                 url = (
@@ -3142,12 +3277,19 @@ def run_sync(
                         allowed_hosts=canlii_hosts,
                     )
                     if st == 200:
+                        api_ok = True
                         parsed_api = parse_canlii_api_cases(json.loads(raw.decode("utf-8")), db_id, lang, synced_at)
                         for c in parsed_api:
                             cases_by_id[c["case_id"]] = c
                         api_total += len(parsed_api)
+                    elif _is_transient_upstream_failure(st):
+                        _restore_prior_cases_for_source(
+                            cases_by_id, prior_litigation_doc, {f"canlii_api_{db_id}"}, synced_at
+                        )
                 except Exception:
-                    pass
+                    _restore_prior_cases_for_source(
+                        cases_by_id, prior_litigation_doc, {f"canlii_api_{db_id}"}, synced_at
+                    )
                 time.sleep(delay)
             source_states.append(
                 {
@@ -3155,7 +3297,7 @@ def run_sync(
                     "name": "CanLII REST API v1 (metadata-only)",
                     "kind": "legal_api",
                     "last_synced_at": synced_date,
-                    "last_status": 200,
+                    "last_status": 200 if api_ok else 0,
                     "item_count": api_total,
                     "matched_count": api_total,
                     "attribution": "CanLII REST API v1 metadata & link (canlii.org)",

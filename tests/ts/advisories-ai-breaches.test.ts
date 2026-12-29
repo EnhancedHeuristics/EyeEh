@@ -32,7 +32,7 @@ import { buildBreachesJson } from "../../src/artifacts/json.ts";
 import { SERVICES_BY_SLUG } from "../../src/catalog.ts";
 import { pickBreachAiCandidate } from "../../src/index.ts";
 import { QuarantineError } from "../../src/quarantine-fetch.ts";
-import { sha256Hex, stripHtmlAndControl } from "../../src/sanitize.ts";
+import { deriveCaImpacted, sha256Hex, stripHtmlAndControl } from "../../src/sanitize.ts";
 import type {
   FeedHealthEntry,
   FeedSyncStateRow,
@@ -926,5 +926,113 @@ describe("Canadian entity breaches & cyber advisories (Schema v4)", () => {
     );
     assert.equal(enriched.breach_date, "2026-11-10");
     assert.equal(enriched.reported_at_ms, Date.parse("2026-11-10"));
+  });
+
+  it("Wave 2: covers Slack/Stripe advisory adapters, P1-4 global-component CA impact, and P1-1 allowLargeCatalogs", async () => {
+    // Uncovered adapters: slack_json and stripe_json.
+    const slack = SERVICES_BY_SLUG.get("slack")!;
+    const slackRes = await pollVendorAdvisory(slack, {
+      nowMs: NOW_MS,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            status: "active",
+            active_incidents: [
+              {
+                id: 901,
+                title: "Messaging delays in North America",
+                type: "incident",
+                status: "active",
+                url: "https://slack-status.com/2026-12/abc",
+                services: ["Messaging", "Huddles"],
+                date_created: "2026-12-20T04:10:00Z",
+                date_updated: "2026-12-20T04:45:00Z",
+                notes: [{ body: "Investigating elevated messaging errors." }],
+              },
+              {
+                id: 902,
+                title: "Resolved earlier",
+                type: "incident",
+                status: "resolved",
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    });
+    assert.equal(slackRes.incidents.length, 1);
+    assert.equal(slackRes.incidents[0].impact, "degraded");
+    assert.equal(slackRes.incidents[0].vendor_url, "https://slack-status.com/2026-12/abc");
+
+    const stripe = SERVICES_BY_SLUG.get("stripe")!;
+    const stripeDown = await pollVendorAdvisory(stripe, {
+      nowMs: NOW_MS,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            largestatus: "down",
+            message: "Checkout API experiencing elevated 5xx errors",
+            time: "2026-12-20T04:50:00Z",
+            statuses: { api: "down", checkout: "degraded", dashboard: "up" },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    });
+    assert.equal(stripeDown.incidents.length, 1);
+    assert.equal(stripeDown.incidents[0].impact, "major_outage");
+    assert.deepEqual(stripeDown.incidents[0].regions, ["api", "checkout"]);
+
+    const stripeUp = await pollVendorAdvisory(stripe, {
+      nowMs: NOW_MS,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ largestatus: "up", message: "All systems operational" }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    });
+    assert.equal(stripeUp.incidents.length, 0);
+
+    // P1-4: Cloudflare IATA PoP filter treats global service components as ca_impacted=true while filtering non-CA PoPs.
+    const cfFilters = SERVICES_BY_SLUG.get("cloudflare")!.region_filters;
+    assert.equal(deriveCaImpacted(cfFilters, ["API", "Cloudflare Sites and Services", "Workers"]), true);
+    assert.equal(deriveCaImpacted(cfFilters, ["Toronto, Canada - (YYZ)"]), true);
+    assert.equal(deriveCaImpacted(cfFilters, ["London, United Kingdom - (LHR)"]), false);
+    assert.equal(deriveCaImpacted(cfFilters, ["FRA - Frankfurt"]), false);
+    assert.equal(deriveCaImpacted(cfFilters, ["Dashboard", "Frankfurt - (FRA)"]), true);
+
+    // P1-4: 1Password .ca shard filter treats global components as ca_impacted=true while filtering explicit non-CA shards.
+    const opFilters = SERVICES_BY_SLUG.get("1password")!.region_filters;
+    assert.equal(deriveCaImpacted(opFilters, ["Billing", "Watchtower"]), true);
+    assert.equal(deriveCaImpacted(opFilters, ["1Password.ca"]), true);
+    assert.equal(deriveCaImpacted(opFilters, ["1Password.com"]), false);
+    assert.equal(deriveCaImpacted(opFilters, ["1Password.eu", "Europe"]), false);
+
+    // P1-1: allowLargeCatalogs=false skips hibp_ca, xposedornot_ca, and cisa_kev on top-of-hour ticks.
+    const nonLargeRes = await fetchDueCanadianBreachFeeds(
+      new Map(),
+      NOW_MS,
+      async () => new Response("Not Modified", { status: 304 }),
+      4,
+      undefined,
+      false,
+    );
+    assert.equal(nonLargeRes.fetchedFeeds.includes("hibp_ca"), false);
+    assert.equal(nonLargeRes.fetchedFeeds.includes("xposedornot_ca"), false);
+    assert.equal(nonLargeRes.fetchedFeeds.includes("cisa_kev"), false);
+
+    // P1-1: fast HIBP matcher preserves exact Canadian vs US-geo disambiguation.
+    const hibpFast = parseHibpCanadianBreaches(
+      JSON.stringify([
+        { Name: "OntarioCA", Title: "Ontario, CA City", Domain: "ontarioca.example", Description: "Municipal office in Ontario, California.", DataClasses: ["Emails"], PwnCount: 500 },
+        { Name: "YukonSUV", Title: "GMC Yukon Forum", Domain: "yukonforum.example", Description: "Community for GMC Yukon owners.", DataClasses: ["Emails"], PwnCount: 500 },
+        { Name: "WhitehorseGrid", Title: "Whitehorse Utility", Domain: "whitehorse-util.example", Description: "Energy provider in Whitehorse, Yukon.", DataClasses: ["Emails"], PwnCount: 500 },
+        { Name: "TorontoShop", Title: "Toronto Shop", Domain: "tshop.example", Description: "Retailer based in Toronto, Ontario.", DataClasses: ["Emails"], PwnCount: 500 },
+      ]),
+      NOW_MS,
+    );
+    assert.deepEqual(
+      hibpFast.map((r) => r.entity_name).sort(),
+      ["Toronto Shop", "Whitehorse Utility"],
+    );
   });
 });

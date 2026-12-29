@@ -18,7 +18,11 @@
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="EyeEh — Canadian Entity Impact &amp; Legal Litigation Intelligence">
   <meta name="twitter:description" content="Centralized Canadian entity impact database and cyber/privacy legal litigation monitor.">
-  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=14">
+  <link rel="alternate" type="application/atom+xml" title="EyeEh Incident Atom Feed" href="https://data.eyeeh.ca/feed.xml">
+  <link rel="alternate" type="application/rss+xml" title="EyeEh Service Status RSS 2.0" href="https://data.eyeeh.ca/rss.xml">
+  <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Network &amp; BGP Health RSS 2.0" href="https://data.eyeeh.ca/network.xml">
+  <link rel="alternate" type="application/rss+xml" title="EyeEh Canadian Breaches &amp; Advisories RSS 2.0" href="https://data.eyeeh.ca/breaches.xml">
+  <link rel="stylesheet" href="/assets/css/eyeeh.css?v=15">
   <link rel="stylesheet" href="/assets/css/editions.css?v=3">
   <link rel="stylesheet" href="/assets/css/knowledge.css?v=3">
   <script src="/assets/js/intelligence.js?v=2" defer></script>
@@ -158,7 +162,7 @@
         <p id="footer-non-affiliation">
           <strong>Non-affiliation:</strong> EyeEh is an independent status and Canadian intelligence aggregator operated by TitanHold and is not affiliated with, endorsed by, or sponsored by any listed entity, monitored vendor, court, or regulator. Trademarks belong to their respective owners.
         </p>
-        <p id="footer-privacy" data-i18n="footer_privacy"><strong>Privacy:</strong> This dashboard uses cookieless Cloudflare Web Analytics. Zero full-text court judgments are mirrored; all legal links direct to official sources or CanLII.</p>
+        <p id="footer-privacy"><strong data-i18n="footer_privacy_label">Privacy:</strong> <span data-i18n="footer_privacy">This dashboard uses cookieless Cloudflare Web Analytics. Zero full-text court judgments are mirrored; all legal links direct to official sources or CanLII.</span></p>
         <p class="footer-links">
           <a href="/" data-i18n="nav_status">Status</a>
           <span aria-hidden="true">&middot;</span>
@@ -173,6 +177,8 @@
           <a href="/knowledge/" data-i18n="nav_knowledge">Knowledge</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/intelligence/" data-i18n="nav_intelligence">Intelligence</a>
+          <span aria-hidden="true">&middot;</span>
+          <a id="footer-govdata-link" href="https://govdata.eyeeh.ca" rel="noopener noreferrer">GovData (CA)</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>

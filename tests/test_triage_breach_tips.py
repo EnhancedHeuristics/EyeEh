@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import ssl
 import sys
 import unittest
 import urllib.error
@@ -70,11 +71,15 @@ class TriageBreachTipsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     cli._check_origin(origin)
 
-    def test_https_opener_blocks_http_and_redirects(self) -> None:
+    def test_https_opener_blocks_http_redirects_and_enforces_tls13(self) -> None:
         opener = cli._build_https_opener()
         http_req = urllib.request.Request("http://intake.eyeeh.ca/v1/admin/stats")
         with self.assertRaises(urllib.error.URLError):
             opener.open(http_req, timeout=5)
+
+        https_handlers = [h for h in opener.handlers if isinstance(h, urllib.request.HTTPSHandler)]
+        self.assertEqual(len(https_handlers), 1)
+        self.assertEqual(https_handlers[0]._context.minimum_version, ssl.TLSVersion.TLSv1_3)
 
         redirect_handler = cli._NoRedirectHandler()
         self.assertFalse(any(type(h) is urllib.request.HTTPHandler for h in opener.handlers))
@@ -115,7 +120,7 @@ class TriageBreachTipsTests(unittest.TestCase):
                     opener.open(req, timeout=5)
                 self.assertEqual(ctx.exception.code, code)
 
-    def test_request_caps_reads_at_1mib_and_handles_http_errors(self) -> None:
+    def test_request_caps_reads_at_1mib_sanitizes_and_truncates_http_errors(self) -> None:
         oversized = b'{"ok":true}' + b"a" * (cli.MAX_RESPONSE_BYTES + 10)
         opener = _MockOpener(lambda _r, _t: _FakeResponse(oversized))
         with self.assertRaisesRegex(RuntimeError, "1048576 byte limit"):
@@ -125,7 +130,10 @@ class TriageBreachTipsTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Invalid JSON"):
             cli._request("https://intake.eyeeh.ca", "GET", "/v1/admin/stats", "x" * 24, opener=bad_json_opener)
 
-        huge_err = io.BytesIO(b"E" * (cli.MAX_RESPONSE_BYTES + 500))
+        huge_err = io.BytesIO(
+            b"\x1b]52;c;evil\x07\x1b[31m" + b"E" * (cli.MAX_ERROR_DETAIL_CHARS + 500)
+        )
+
         def raise_http_err(req, _t):
             raise urllib.error.HTTPError(req.full_url, 502, "Bad Gateway", {}, huge_err)
 
@@ -139,31 +147,116 @@ class TriageBreachTipsTests(unittest.TestCase):
             )
         msg = str(ctx.exception)
         self.assertTrue(msg.startswith("HTTP 502: "))
-        self.assertLessEqual(len(msg), len("HTTP 502: ") + cli.MAX_RESPONSE_BYTES)
+        self.assertNotIn("\x1b", msg)
+        self.assertNotIn("evil", msg)
+        self.assertTrue(msg.endswith("...(truncated)"))
+        self.assertLessEqual(
+            len(msg),
+            len("HTTP 502: ") + cli.MAX_ERROR_DETAIL_CHARS + len("...(truncated)"),
+        )
 
-    def test_cli_rejects_empty_tip_id_and_clamps_limit(self) -> None:
+    def test_cli_validates_tip_id_clamps_limit_supports_delete_and_guards_custom_origin(self) -> None:
         env = {"EYEEH_INTAKE_ADMIN_TOKEN": "a" * 32}
         with mock.patch.dict(os.environ, env, clear=False):
-            for cmd in (["show", "   "], ["update", "", "--status", "verified"]):
+            for cmd in (
+                ["show", "   "],
+                ["update", "", "--status", "verified"],
+                ["show", ".."],
+                ["show", "."],
+                ["delete", "invalid_id"],
+            ):
                 stderr = io.StringIO()
                 with mock.patch("sys.stderr", stderr):
                     code = cli.main(cmd)
                 self.assertEqual(code, 1)
-                self.assertIn("tip_id must not be empty", stderr.getvalue())
 
-            seen_urls: list[str] = []
+            # Custom origin blocked unless --allow-custom-origin is explicitly passed
+            stderr = io.StringIO()
+            with mock.patch("sys.stderr", stderr):
+                code = cli.main(["--origin", "https://attacker.example", "stats"])
+            self.assertEqual(code, 1)
+            self.assertIn("--allow-custom-origin", stderr.getvalue())
+
+            seen_calls: list[tuple[str, str, str]] = []
 
             def fake_request(origin, method, path, token, body=None, timeout=15, opener=None):
-                seen_urls.append(path)
-                return {"items": []}
+                seen_calls.append((origin, method, path))
+                return {"ok": True}
 
+            sample_tip_32 = "tip_" + "0123456789abcdef" * 2
             with mock.patch.object(cli, "_request", side_effect=fake_request):
                 stdout = io.StringIO()
                 with mock.patch("sys.stdout", stdout):
                     self.assertEqual(cli.main(["list", "--limit", "0"]), 0)
                     self.assertEqual(cli.main(["list", "--limit", "9999"]), 0)
+                    self.assertEqual(
+                        cli.main(["show", "tip_0123456789abcdef"]),
+                        0,
+                    )
+                    self.assertEqual(
+                        cli.main(["delete", sample_tip_32]),
+                        0,
+                    )
+                    self.assertEqual(
+                        cli.main(
+                            [
+                                "--origin",
+                                "https://staging.eyeeh.ca",
+                                "--allow-custom-origin",
+                                "stats",
+                            ]
+                        ),
+                        0,
+                    )
 
-            self.assertEqual(seen_urls, ["/v1/admin/tips?limit=1", "/v1/admin/tips?limit=200"])
+            self.assertEqual(
+                seen_calls,
+                [
+                    ("https://intake.eyeeh.ca", "GET", "/v1/admin/tips?limit=1"),
+                    ("https://intake.eyeeh.ca", "GET", "/v1/admin/tips?limit=100"),
+                    ("https://intake.eyeeh.ca", "GET", "/v1/admin/tips/tip_0123456789abcdef"),
+                    (
+                        "https://intake.eyeeh.ca",
+                        "DELETE",
+                        f"/v1/admin/tips/{sample_tip_32}",
+                    ),
+                    ("https://staging.eyeeh.ca", "GET", "/v1/admin/stats"),
+                ],
+            )
+
+    def test_cli_sanitizes_c1_bidi_handles_cp1252_stdout_and_catches_timeouts(self) -> None:
+        env = {"EYEEH_INTAKE_ADMIN_TOKEN": "a" * 32}
+        with mock.patch.dict(os.environ, env, clear=False):
+            # Simulate Windows CP1252 console stream that cannot encode CJK/emoji directly
+            raw_buf = io.BytesIO()
+            cp1252_stdout = io.TextIOWrapper(raw_buf, encoding="cp1252", errors="strict")
+            # Prevent reconfigure from switching mock stream to utf-8 so fallback path is tested
+            cp1252_stdout.reconfigure = None  # type: ignore[method-assign]
+
+            payload = {
+                "entity_name": "株式会社テスト \x9b31m\u202espoofed\x1b[0m",
+                "summary": "Safe \u2066text",
+            }
+            with mock.patch.object(cli, "_request", return_value=payload):
+                with mock.patch("sys.stdout", cp1252_stdout):
+                    code = cli.main(["stats"])
+            self.assertEqual(code, 0)
+            cp1252_stdout.flush()
+            decoded = raw_buf.getvalue().decode("cp1252")
+            parsed = json.loads(decoded)
+            self.assertNotIn("\x9b", parsed["entity_name"])
+            self.assertNotIn("\u202e", parsed["entity_name"])
+            self.assertNotIn("\x1b", parsed["entity_name"])
+            self.assertNotIn("\u2066", parsed["summary"])
+            self.assertIn("株式会社テスト", parsed["entity_name"])
+
+            # TimeoutError is caught cleanly with exit code 1
+            stderr = io.StringIO()
+            with mock.patch.object(cli, "_request", side_effect=TimeoutError("timed out")):
+                with mock.patch("sys.stderr", stderr):
+                    code = cli.main(["stats"])
+            self.assertEqual(code, 1)
+            self.assertIn("timed out", stderr.getvalue())
 
 
 if __name__ == "__main__":

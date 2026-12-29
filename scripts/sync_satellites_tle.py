@@ -22,10 +22,12 @@ import argparse
 import csv
 import datetime as dt
 import io
+import ipaddress
 import json
 import math
 import os
 import re
+import socket
 import sys
 import tempfile
 import time
@@ -47,6 +49,7 @@ ALLOWED_TLE_HOSTS = frozenset({"celestrak.org", "tle.ivanstanojevic.me"})
 MAX_HTTP_REDIRECTS = 3
 MAX_SATCAT_TLE_BYTES = 32 * 1024 * 1024
 MAX_FALLBACK_JSON_BYTES = 2 * 1024 * 1024
+DEFAULT_MAX_EPOCH_AGE_DAYS = 45
 
 MU_EARTH = 398600.4418  # km^3 / s^2
 R_EARTH = 6378.137  # km
@@ -81,8 +84,9 @@ OWNERSHIP_SORT_RANK = {
     "foreign_ised_approved": 2,
 }
 
-NON_PAYLOAD_RE = re.compile(r"\b(?:DEB|R/B|FAIRING|ADAPTER|COOLANT|SHROUD|TANK)\b", re.IGNORECASE)
+NON_PAYLOAD_RE = re.compile(r"\b(?:DEB|R/B|AKM|FAIRING|ADAPTER|COOLANT|SHROUD|TANK)\b", re.IGNORECASE)
 DEBRIS_PREFIX_RE = re.compile(r"^OBJECT\s+[A-Z0-9]+$", re.IGNORECASE)
+NON_OPERATIONAL_MARKER_RE = re.compile(r"\[\s*-\s*\]")
 CTRL_RE = re.compile(r"[\x00-\x1f\x7f]+")
 FORBIDDEN_TITLE_RE = re.compile(
     r"\b(?:" + "eng" + r"ineer\w*|ing[e\u00e9]nieur\w*|ing[e\u00e9]nierie\w*)",
@@ -270,7 +274,11 @@ def classify_spacecraft(
     cleaned = clean_name(name)
     if not cleaned:
         return None
-    if NON_PAYLOAD_RE.search(cleaned) or DEBRIS_PREFIX_RE.fullmatch(cleaned):
+    if (
+        NON_PAYLOAD_RE.search(cleaned)
+        or DEBRIS_PREFIX_RE.fullmatch(cleaned)
+        or NON_OPERATIONAL_MARKER_RE.search(cleaned)
+    ):
         return None
     if satcat_row is not None:
         ops = (satcat_row.get("OPS_STATUS_CODE") or "").strip().upper()
@@ -345,6 +353,13 @@ def render_tle_bundle(rows: list[list[object]]) -> str:
     return "".join(parts)
 
 
+def _parse_iso_utc(value: str) -> dt.datetime | None:
+    try:
+        return dt.datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+    except ValueError:
+        return None
+
+
 def build_tle_catalog(
     tle_records: list[tuple[int, str, str, str]],
     satcat_by_id: dict[str, dict[str, str]],
@@ -352,10 +367,17 @@ def build_tle_catalog(
     generated_at: str,
     source_label: str,
     source_url: str,
+    *,
+    max_epoch_age_days: int | None = DEFAULT_MAX_EPOCH_AGE_DAYS,
 ) -> tuple[dict, dict[str, str]]:
     """Builds compact columnar satellites-tle.json dict + 4 standard .tle bundles."""
     seen: set[int] = set()
     rows: list[list[object]] = []
+    ref_dt = _parse_iso_utc(generated_at) or dt.datetime.now(dt.timezone.utc)
+    enforce_epoch_cutoff = (
+        not satcat_by_id and max_epoch_age_days is not None and max_epoch_age_days > 0
+    )
+    max_age_sec = int(max_epoch_age_days) * 86400 if enforce_epoch_cutoff and max_epoch_age_days else 0
     counts_by_ownership: dict[str, int] = {
         "canadian_sovereign": 0,
         "shared_public_utility": 0,
@@ -387,6 +409,10 @@ def build_tle_catalog(
             intl_des = parse_intl_designator(tle1)
         except (ValueError, IndexError):
             continue
+        if enforce_epoch_cutoff:
+            ep_dt = _parse_iso_utc(epoch)
+            if ep_dt is None or (ref_dt - ep_dt).total_seconds() > max_age_sec:
+                continue
 
         seen.add(norad_id)
         ownership = info["ownership"]
@@ -474,11 +500,40 @@ def build_tle_catalog(
     return catalog, bundles_map
 
 
+def _resolve_and_verify_global_ips(hostname: str) -> None:
+    """Resolves DNS for hostname and verifies every returned IP is globally routable."""
+    try:
+        infos = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ValueError(f"DNS resolution failed for host {hostname!r}") from exc
+    if not infos:
+        raise ValueError(f"DNS resolution returned no addresses for host {hostname!r}")
+    for info in infos:
+        raw_ip = str(info[4][0]).split("%", 1)[0]
+        try:
+            ip = ipaddress.ip_address(raw_ip)
+        except ValueError as exc:
+            raise ValueError(f"Invalid resolved IP for host {hostname!r}") from exc
+        if (
+            not ip.is_global
+            or ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            raise ValueError(f"Rejected non-global resolved IP for host {hostname!r}")
+
+
 def _validate_allowed_https_url(
     url: str,
     allowed_hosts: frozenset[str] = ALLOWED_TLE_HOSTS,
 ) -> str:
-    parsed = urllib.parse.urlparse(str(url or "").strip())
+    raw = str(url or "").strip()
+    if not raw or any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() or ch == "\\" for ch in raw):
+        raise ValueError(f"Rejected URL with control, whitespace, or backslash characters: {url!r}")
+    parsed = urllib.parse.urlparse(raw)
     if parsed.scheme != "https" or parsed.username is not None or parsed.password is not None:
         raise ValueError(f"Rejected non-HTTPS or credentialed URL: {url!r}")
     if parsed.port not in (None, 443):
@@ -490,16 +545,18 @@ def _validate_allowed_https_url(
 
 
 class _SafeHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Enforces HTTPS:443, host allowlist, and hop cap across HTTP redirects."""
+    """Enforces HTTPS:443, host allowlist, global DNS IP check, and hop cap across HTTP redirects."""
 
     def __init__(
         self,
         max_redirects: int = MAX_HTTP_REDIRECTS,
         allowed_hosts: frozenset[str] = ALLOWED_TLE_HOSTS,
+        verify_dns: bool = True,
     ) -> None:
         super().__init__()
         self.max_redirects = max(0, int(max_redirects))
         self.allowed_hosts = allowed_hosts
+        self.verify_dns = verify_dns
 
     def redirect_request(
         self,
@@ -516,6 +573,9 @@ class _SafeHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
         resolved = urllib.parse.urljoin(req.full_url, newurl)
         try:
             safe_target = _validate_allowed_https_url(resolved, self.allowed_hosts)
+            if self.verify_dns:
+                target_host = (urllib.parse.urlparse(safe_target).hostname or "").lower()
+                _resolve_and_verify_global_ips(target_host)
         except ValueError as exc:
             raise urllib.error.URLError(str(exc)) from exc
         next_req = super().redirect_request(req, fp, code, msg, headers, safe_target)
@@ -528,10 +588,17 @@ class _SafeHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
 def _build_safe_https_opener(
     allowed_hosts: frozenset[str] = ALLOWED_TLE_HOSTS,
     max_redirects: int = MAX_HTTP_REDIRECTS,
+    verify_dns: bool = True,
 ) -> urllib.request.OpenerDirector:
     opener = urllib.request.OpenerDirector()
     opener.add_handler(urllib.request.HTTPSHandler())
-    opener.add_handler(_SafeHttpsRedirectHandler(max_redirects=max_redirects, allowed_hosts=allowed_hosts))
+    opener.add_handler(
+        _SafeHttpsRedirectHandler(
+            max_redirects=max_redirects,
+            allowed_hosts=allowed_hosts,
+            verify_dns=verify_dns,
+        )
+    )
     opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
     opener.add_handler(urllib.request.HTTPErrorProcessor())
     return opener
@@ -542,10 +609,14 @@ def _http_get_text(
     timeout: int = 30,
     max_bytes: int = MAX_SATCAT_TLE_BYTES,
     allowed_hosts: frozenset[str] = ALLOWED_TLE_HOSTS,
+    verify_dns: bool = True,
 ) -> str:
     safe_url = _validate_allowed_https_url(url, allowed_hosts)
+    if verify_dns:
+        host = (urllib.parse.urlparse(safe_url).hostname or "").lower()
+        _resolve_and_verify_global_ips(host)
     req = urllib.request.Request(safe_url, headers={"User-Agent": USER_AGENT})
-    opener = _build_safe_https_opener(allowed_hosts=allowed_hosts)
+    opener = _build_safe_https_opener(allowed_hosts=allowed_hosts, verify_dns=verify_dns)
     with opener.open(req, timeout=timeout) as resp:
         chunks: list[bytes] = []
         total = 0
@@ -649,7 +720,7 @@ def check_outputs(
     if not json_path.is_file():
         raise AssertionError(f"Missing {json_path}")
     raw = json_path.read_bytes()
-    if raw.startswith(b"\xef\xbb\xbf") or b"\r\n" in raw:
+    if raw.startswith(b"\xef\xbb\xbf") or b"\r" in raw:
         raise AssertionError(f"{json_path} must be BOM-free UTF-8 with LF endings")
     text = raw.decode("utf-8")
     if FORBIDDEN_TITLE_RE.search(text):
@@ -704,7 +775,7 @@ def check_outputs(
         if not bpath.is_file():
             raise AssertionError(f"Missing TLE bundle: {bpath}")
         braw = bpath.read_bytes()
-        if braw.startswith(b"\xef\xbb\xbf") or b"\r\n" in braw:
+        if braw.startswith(b"\xef\xbb\xbf") or b"\r" in braw:
             raise AssertionError(f"{bpath} must be BOM-free UTF-8 with LF endings")
         parsed = parse_tle_text(braw.decode("utf-8"))
         bmeta = next((b for b in doc.get("bundles", []) if b.get("id") == bid), None)
@@ -721,6 +792,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--satcat-file", type=Path, default=None)
     parser.add_argument("--tle-file", type=Path, default=None)
     parser.add_argument("--fallback-tle-api", action="store_true")
+    parser.add_argument(
+        "--max-epoch-age-days",
+        type=int,
+        default=DEFAULT_MAX_EPOCH_AGE_DAYS,
+        help="Drop TLEs older than N days when SATCAT status is absent (0 disables cutoff).",
+    )
     parser.add_argument("--best-effort", action="store_true")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
@@ -763,7 +840,13 @@ def main(argv: list[str] | None = None) -> int:
 
     generated_at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     catalog, bundles_map = build_tle_catalog(
-        tle_records, satcat_by_id, atlas_cfg, generated_at, source_label, source_url
+        tle_records,
+        satcat_by_id,
+        atlas_cfg,
+        generated_at,
+        source_label,
+        source_url,
+        max_epoch_age_days=args.max_epoch_age_days,
     )
 
     if catalog["counts"]["total"] == 0:

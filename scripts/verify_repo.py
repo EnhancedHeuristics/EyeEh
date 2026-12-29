@@ -268,6 +268,49 @@ NON_SITEMAP_HTML_REL_PATHS = frozenset(
         "sectors/custom/index.html",
     }
 )
+NON_PRIMARY_FOOTER_HTML_REL_PATHS = frozenset(
+    {
+        "404.html",
+        "region-unavailable/index.html",
+    }
+)
+EYEEH_CSS_LINK_RE = re.compile(
+    r'<link\b[^>]*\bhref\s*=\s*"(/assets/css/eyeeh\.css(?:\?[^"]*)?)"',
+    re.IGNORECASE,
+)
+EYEEH_CSS_VERSION_RE = re.compile(r"^/assets/css/eyeeh\.css\?v=(\d+)$")
+MIN_EYEEH_CSS_VERSION = 15
+BREACH_INTAKE_E8_ALLOWED_ROUTES = frozenset(
+    {
+        "/",
+        "/v1",
+        "/health",
+        "/v1/schema",
+        "/v1/challenge",
+        "/v1/tips",
+        "/v1/tips/",
+        "/mcp",
+        "/v1/admin/stats",
+        "/v1/admin/tips",
+        "/v1/admin/tips/",
+    }
+)
+BREACH_INTAKE_E8_REQUIRED_ROUTES = frozenset(
+    {
+        "/health",
+        "/v1/schema",
+        "/v1/challenge",
+        "/v1/tips",
+        "/v1/tips/",
+        "/mcp",
+        "/v1/admin/stats",
+        "/v1/admin/tips",
+        "/v1/admin/tips/",
+    }
+)
+BREACH_INTAKE_ROUTE_EXPR_RE = re.compile(
+    r"""\bpath\s*(?:===\s*["']([^"']+)["']|\.startsWith\(\s*["']([^"']+)["']\s*\))"""
+)
 PUBLIC_FQDN_RE = re.compile(
     r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
 )
@@ -921,6 +964,70 @@ def verify_breach_intake_worker_configs(repo_root: Path) -> None:
             raise AssertionError(
                 f"Missing token {token!r} in breach-intake 0003_receipt_privacy.sql"
             )
+
+    index_path = worker_dir / "src" / "index.ts"
+    if not index_path.is_file():
+        raise AssertionError("Missing workers/breach-intake/src/index.ts")
+    index_text = index_path.read_text(encoding="utf-8")
+
+    # Declarative E8 alignment check: baseHeaders() must emit defense-in-depth CSP/CORP/HSTS
+    # matching ceh_hdr_4, and handled paths must match ceh_waf_5 allowlist.
+    base_hdr_match = re.search(
+        r"function\s+baseHeaders\b[\s\S]*?\n\}",
+        index_text,
+    )
+    if not base_hdr_match:
+        raise AssertionError(
+            "workers/breach-intake/src/index.ts missing baseHeaders() helper"
+        )
+    base_hdr_block = base_hdr_match.group(0)
+    required_header_patterns = (
+        (
+            "Content-Security-Policy (default-src 'none'; frame-ancestors 'none')",
+            r"""["']Content-Security-Policy["']\s*[:,]\s*["'][^"']*default-src 'none'[^"']*frame-ancestors 'none'[^"']*["']""",
+        ),
+        (
+            "Cross-Origin-Resource-Policy: cross-origin",
+            r"""["']Cross-Origin-Resource-Policy["']\s*[:,]\s*["']cross-origin["']""",
+        ),
+        (
+            "Strict-Transport-Security (max-age + includeSubDomains)",
+            r"""["']Strict-Transport-Security["']\s*[:,]\s*["'][^"']*max-age=\d{8,}[^"']*includeSubDomains[^"']*["']""",
+        ),
+        (
+            "X-Content-Type-Options: nosniff",
+            r"""["']X-Content-Type-Options["']\s*[:,]\s*["']nosniff["']""",
+        ),
+        (
+            "X-Frame-Options: DENY",
+            r"""["']X-Frame-Options["']\s*[:,]\s*["']DENY["']""",
+        ),
+        (
+            "Referrer-Policy: no-referrer",
+            r"""["']Referrer-Policy["']\s*[:,]\s*["']no-referrer["']""",
+        ),
+    )
+    for label, pattern in required_header_patterns:
+        if not re.search(pattern, base_hdr_block, re.IGNORECASE):
+            raise AssertionError(
+                f"workers/breach-intake/src/index.ts baseHeaders() missing E8 header {label}"
+            )
+
+    declared_routes: set[str] = set()
+    for match in BREACH_INTAKE_ROUTE_EXPR_RE.finditer(index_text):
+        route = match.group(1) or match.group(2)
+        if route:
+            declared_routes.add(route)
+    unexpected_routes = sorted(declared_routes - BREACH_INTAKE_E8_ALLOWED_ROUTES)
+    if unexpected_routes:
+        raise AssertionError(
+            f"workers/breach-intake/src/index.ts defines routes outside E8 ceh_waf_5 allowlist: {unexpected_routes}"
+        )
+    missing_routes = sorted(BREACH_INTAKE_E8_REQUIRED_ROUTES - declared_routes)
+    if missing_routes:
+        raise AssertionError(
+            f"workers/breach-intake/src/index.ts missing expected E8 routes: {missing_routes}"
+        )
 
 
 def verify_d1_migration(repo_root: Path) -> None:
@@ -1644,6 +1751,8 @@ def verify_sectors_and_regions_config(
                 sys.executable,
                 str(intel_script),
                 "--check",
+                "--repo-root",
+                str(repo_root),
             ],
             cwd=str(repo_root),
             capture_output=True,
@@ -1661,6 +1770,8 @@ def verify_sectors_and_regions_config(
                 sys.executable,
                 str(tle_script),
                 "--check",
+                "--atlas-config",
+                str(repo_root / "config" / "atlas.json"),
                 "--json-out",
                 str(repo_root / "site" / "assets" / "data" / "satellites-tle.json"),
                 "--tle-dir",
@@ -1756,6 +1867,43 @@ def verify_site(repo_root: Path, services_config: dict | None = None) -> None:
             raise AssertionError(f"Unsafe eval() call found in {path}")
         if NEW_FUNCTION_RE.search(text):
             raise AssertionError(f"Unsafe new Function call found in {path}")
+
+    # Verify unified eyeeh.css cache-buster version (>= v15) and GovData (CA) / Privacy footer parity across static HTML pages.
+    eyeeh_css_hrefs: dict[str, list[str]] = {}
+    missing_govdata_pages: list[str] = []
+    missing_privacy_pages: list[str] = []
+    for html_path in sorted(site_dir.rglob("*.html")):
+        rel_html = html_path.relative_to(site_dir).as_posix()
+        html_text = html_path.read_text(encoding="utf-8")
+        css_matches = EYEEH_CSS_LINK_RE.findall(html_text)
+        if not css_matches:
+            raise AssertionError(f"Missing eyeeh.css stylesheet link in site/{rel_html}")
+        for href in css_matches:
+            eyeeh_css_hrefs.setdefault(href, []).append(rel_html)
+        if rel_html not in NON_PRIMARY_FOOTER_HTML_REL_PATHS:
+            if "https://govdata.eyeeh.ca" not in html_text:
+                missing_govdata_pages.append(rel_html)
+            if "/privacy/" not in html_text:
+                missing_privacy_pages.append(rel_html)
+    if len(eyeeh_css_hrefs) != 1:
+        summary = {k: len(v) for k, v in sorted(eyeeh_css_hrefs.items())}
+        raise AssertionError(
+            f"Inconsistent eyeeh.css stylesheet versions across site/**/*.html: {summary}"
+        )
+    sole_css_href = next(iter(eyeeh_css_hrefs))
+    css_ver_match = EYEEH_CSS_VERSION_RE.fullmatch(sole_css_href)
+    if not css_ver_match or int(css_ver_match.group(1)) < MIN_EYEEH_CSS_VERSION:
+        raise AssertionError(
+            f"eyeeh.css href must be versioned >= ?v={MIN_EYEEH_CSS_VERSION}, got {sole_css_href!r}"
+        )
+    if missing_govdata_pages:
+        raise AssertionError(
+            f"Primary HTML pages missing https://govdata.eyeeh.ca footer link: {missing_govdata_pages}"
+        )
+    if missing_privacy_pages:
+        raise AssertionError(
+            f"Primary HTML pages missing /privacy/ link: {missing_privacy_pages}"
+        )
 
     if services_config is None:
         services_config = json.loads(
@@ -1937,8 +2085,8 @@ def scan_text_hygiene(
         raw = path.read_bytes()
         if raw.startswith(b"\xef\xbb\xbf"):
             raise AssertionError(f"UTF-8 BOM found in {path}")
-        if b"\r\n" in raw:
-            raise AssertionError(f"CRLF line endings found in {path}")
+        if b"\r" in raw:
+            raise AssertionError(f"CRLF or bare CR line endings found in {path}")
         text = raw.decode("utf-8")
         if FORBIDDEN_PHONE_1 in text or FORBIDDEN_PHONE_2 in text:
             raise AssertionError(f"Forbidden phone number found in {path}")

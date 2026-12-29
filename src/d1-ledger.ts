@@ -4,6 +4,7 @@
  * Enforces invariant E5 (zero raw per-poll rows; d1_reads <= 500k, d1_writes <= 25k, r2_class_a <= 5k).
  */
 
+import type { ConfidenceLevel } from "./accuracy/types.ts";
 import type {
   ArtifactDigestRow,
   BreachRow,
@@ -73,6 +74,20 @@ export interface PersistShardResult extends D1UsageTotals {
   persistedCount: number;
   flushedHourlyRows: HourlyRollupRow[];
   updatedStates: Map<string, ServiceStateRow>;
+  changedSlugs: Array<{ slug: string; observedAtMs: number }>;
+}
+
+export interface IncidentCorroborationUpdate {
+  incident_id: string;
+  confidence_level: ConfidenceLevel | null;
+  suspected_cause: string | null;
+  corroboration_json: string | null;
+}
+
+export interface TransitionConfidenceUpdate {
+  slug: string;
+  observedAtMs: number;
+  confidenceScore: number;
 }
 
 export interface SeedServicesResult extends D1UsageTotals {
@@ -648,6 +663,7 @@ export async function persistShardResults(
   let incidentsMutated = false;
   const flushedHourlyRows: HourlyRollupRow[] = [];
   const updatedStates = new Map<string, ServiceStateRow>();
+  const changedSlugs: Array<{ slug: string; observedAtMs: number }> = [];
 
   for (const result of results) {
     const prev = prevStates.get(result.slug);
@@ -861,6 +877,7 @@ export async function persistShardResults(
         statusChanged = true;
       } else if (prev.status !== result.status) {
         statusChanged = true;
+        changedSlugs.push({ slug: result.slug, observedAtMs: lastCheckedAtMs });
         const activeIncident =
           result.incidents.find((inc) => inc.resolved_at_ms === null) ?? result.incidents[0] ?? null;
         units.push([
@@ -1016,8 +1033,70 @@ export async function persistShardResults(
     persistedCount: results.length,
     flushedHourlyRows,
     updatedStates,
+    changedSlugs,
     ...usage,
   };
+}
+
+/**
+ * Persists computed confidence_level, suspected_cause, and corroboration_json
+ * onto incidents whose stored values differ from the latest AccuracySnapshot.
+ */
+export async function updateIncidentCorroboration(
+  db: D1LikeDatabase,
+  updates: readonly IncidentCorroborationUpdate[],
+): Promise<D1UsageTotals> {
+  if (updates.length === 0) {
+    return { rowsRead: 0, rowsWritten: 0 };
+  }
+  const statements = updates.map((u) =>
+    db
+      .prepare(
+        `UPDATE incidents
+         SET confidence_level = ?2,
+             suspected_cause = ?3,
+             corroboration_json = ?4
+         WHERE incident_id = ?1
+           AND (
+             confidence_level IS NOT ?2
+             OR suspected_cause IS NOT ?3
+             OR corroboration_json IS NOT ?4
+           )`,
+      )
+      .bind(u.incident_id, u.confidence_level, u.suspected_cause, u.corroboration_json),
+  );
+  const res = await runChunkedBatch(db, statements);
+  return sumD1Meta(res);
+}
+
+/**
+ * Backfills confidence_score onto state_transitions recorded during this tick
+ * once buildAccuracySnapshot() has evaluated all signals.
+ */
+export async function updateTransitionConfidenceScores(
+  db: D1LikeDatabase,
+  updates: readonly TransitionConfidenceUpdate[],
+): Promise<D1UsageTotals> {
+  if (updates.length === 0) {
+    return { rowsRead: 0, rowsWritten: 0 };
+  }
+  const statements = updates.map((u) =>
+    db
+      .prepare(
+        `UPDATE state_transitions
+         SET confidence_score = ?3
+         WHERE slug = ?1
+           AND observed_at_ms = ?2
+           AND confidence_score IS NULL`,
+      )
+      .bind(
+        u.slug,
+        Math.trunc(u.observedAtMs),
+        Math.max(0, Math.min(100, Math.round(u.confidenceScore))),
+      ),
+  );
+  const res = await runChunkedBatch(db, statements);
+  return sumD1Meta(res);
 }
 
 /**
@@ -1577,7 +1656,8 @@ export async function persistVendorAdvisories(
                 OR incidents.vendor_url IS NOT excluded.vendor_url
                 OR incidents.regions_json IS NOT excluded.regions_json
                 OR incidents.resolved_at_ms IS NOT NULL
-                OR incidents.started_at_ms > excluded.started_at_ms`,
+                OR incidents.started_at_ms > excluded.started_at_ms
+                OR incidents.updated_at_ms < excluded.updated_at_ms`,
           )
           .bind(
             inc.incident_id,
@@ -1653,6 +1733,7 @@ export async function persistVendorAdvisories(
     persistedCount: results.length,
     flushedHourlyRows: [],
     updatedStates: new Map(),
+    changedSlugs: [],
     ...usage,
   };
 }
@@ -1831,21 +1912,53 @@ export async function loadRecentBreaches(
   limit = 250,
 ): Promise<D1RowsResult<BreachRow>> {
   const safeLimit = Math.max(1, Math.min(300, Math.trunc(limit)));
-  const res = await db
-    .prepare(
-      `SELECT breach_id, source, entity_name, domain, title, summary,
-              breach_date, reported_at_ms, pwn_count, data_classes_json,
-              sector, severity, verification, is_canadian, reference_url, attribution, ai_summary, updated_at_ms
-       FROM breaches
-       ORDER BY reported_at_ms DESC, breach_id ASC
-       LIMIT ?1`,
-    )
-    .bind(safeLimit)
-    .all<BreachRow>();
+  const catalogReserve = Math.min(50, safeLimit);
+  const [catalogRes, otherRes] = await db.batch<BreachRow>([
+    db
+      .prepare(
+        `SELECT breach_id, source, entity_name, domain, title, summary,
+                breach_date, reported_at_ms, pwn_count, data_classes_json,
+                sector, severity, verification, is_canadian, reference_url, attribution, ai_summary, updated_at_ms
+         FROM breaches
+         WHERE source IN ('hibp', 'xposedornot')
+         ORDER BY reported_at_ms DESC, breach_id ASC
+         LIMIT ?1`,
+      )
+      .bind(catalogReserve),
+    db
+      .prepare(
+        `SELECT breach_id, source, entity_name, domain, title, summary,
+                breach_date, reported_at_ms, pwn_count, data_classes_json,
+                sector, severity, verification, is_canadian, reference_url, attribution, ai_summary, updated_at_ms
+         FROM breaches
+         WHERE source NOT IN ('hibp', 'xposedornot')
+         ORDER BY reported_at_ms DESC, breach_id ASC
+         LIMIT ?1`,
+      )
+      .bind(safeLimit),
+  ]);
+  const catalogRows = catalogRes.results ?? [];
+  const seen = new Set<string>(catalogRows.map((r) => r.breach_id));
+  const remainingSlots = Math.max(0, safeLimit - catalogRows.length);
+  const otherRows: BreachRow[] = [];
+  for (const row of otherRes.results ?? []) {
+    if (otherRows.length >= remainingSlots) break;
+    if (seen.has(row.breach_id)) continue;
+    seen.add(row.breach_id);
+    otherRows.push(row);
+  }
+  const rows = [...catalogRows, ...otherRows].sort((a, b) =>
+    b.reported_at_ms !== a.reported_at_ms
+      ? b.reported_at_ms - a.reported_at_ms
+      : a.breach_id < b.breach_id
+        ? -1
+        : a.breach_id > b.breach_id
+          ? 1
+          : 0,
+  );
   return {
-    rows: res.results,
-    rowsRead: res.meta?.rows_read ?? 0,
-    rowsWritten: res.meta?.rows_written ?? 0,
+    rows,
+    ...sumD1Meta([catalogRes, otherRes]),
   };
 }
 
@@ -1981,8 +2094,11 @@ export async function upsertNetworkIspStates(
             OR network_isp_state.ris_peers_v6_seeing IS NOT excluded.ris_peers_v6_seeing
             OR network_isp_state.ris_peers_v6_total IS NOT excluded.ris_peers_v6_total
             OR network_isp_state.observed_neighbours IS NOT excluded.observed_neighbours
+            OR (network_isp_state.ioda_bgp_latest IS NULL) != (excluded.ioda_bgp_latest IS NULL)
             OR ABS(COALESCE(network_isp_state.ioda_bgp_latest, -1) - COALESCE(excluded.ioda_bgp_latest, -1)) >= 1
+            OR (network_isp_state.ioda_bgp_baseline IS NULL) != (excluded.ioda_bgp_baseline IS NULL)
             OR ABS(COALESCE(network_isp_state.ioda_bgp_baseline, -1) - COALESCE(excluded.ioda_bgp_baseline, -1)) >= 1
+            OR (network_isp_state.ioda_ping_latest IS NULL) != (excluded.ioda_ping_latest IS NULL)
             OR ABS(COALESCE(network_isp_state.ioda_ping_latest, -1) - COALESCE(excluded.ioda_ping_latest, -1)) >= 25
             OR network_isp_state.atlas_probes_connected IS NOT excluded.atlas_probes_connected
             OR network_isp_state.atlas_probes_disconnected IS NOT excluded.atlas_probes_disconnected
@@ -2171,6 +2287,60 @@ export async function upsertNetworkEvents(
         Math.trunc(e.updated_at_ms),
       ),
   );
+  const res = await runChunkedBatch(db, statements);
+  return sumD1Meta(res);
+}
+
+/**
+ * Closes open Cloudflare Radar events when a live query for that datasource
+ * succeeds and no longer reports those event IDs as active.
+ */
+export async function reconcileVanishedRadarEvents(
+  db: D1LikeDatabase,
+  succeededDatasources: readonly string[],
+  activeEventIdsByDatasource: ReadonlyMap<string, readonly string[]>,
+  nowMs: number,
+): Promise<D1UsageTotals> {
+  if (succeededDatasources.length === 0) {
+    return { rowsRead: 0, rowsWritten: 0 };
+  }
+  const ts = Math.trunc(nowMs);
+  const statements: D1LikePreparedStatement[] = [];
+  for (const ds of succeededDatasources) {
+    const ids = activeEventIdsByDatasource.get(ds) ?? [];
+    if (ids.length > MAX_NOT_IN_PARAMS) {
+      continue;
+    }
+    if (ids.length === 0) {
+      statements.push(
+        db
+          .prepare(
+            `UPDATE network_events
+             SET ended_at_ms = MAX(started_at_ms, ?1),
+                 updated_at_ms = MAX(updated_at_ms, ?1)
+             WHERE source = 'radar'
+               AND datasource = ?2
+               AND ended_at_ms IS NULL`,
+          )
+          .bind(ts, ds),
+      );
+    } else {
+      const placeholders = ids.map((_, idx) => `?${3 + idx}`).join(", ");
+      statements.push(
+        db
+          .prepare(
+            `UPDATE network_events
+             SET ended_at_ms = MAX(started_at_ms, ?1),
+                 updated_at_ms = MAX(updated_at_ms, ?1)
+             WHERE source = 'radar'
+               AND datasource = ?2
+               AND ended_at_ms IS NULL
+               AND event_id NOT IN (${placeholders})`,
+          )
+          .bind(ts, ds, ...ids),
+      );
+    }
+  }
   const res = await runChunkedBatch(db, statements);
   return sumD1Meta(res);
 }

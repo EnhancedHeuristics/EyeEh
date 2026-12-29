@@ -356,6 +356,21 @@ describe("Network & Breaches pure helpers plus mobile/wallboard HTML & CSS contr
     assert.equal(eyeehJs.includes("ageSinceFetch >= 60 * 1000 && state.consecutiveErrors === 0 && (staleInfo.stale || state.fallbackActive)"), true);
     assert.equal(eyeehJs.includes("40 Canadian ISP & backbone ASNs"), true);
     assert.equal(eyeehJs.includes("26 Canadian ISP & backbone ASNs"), false);
+    const indexHtmlCheck = readFileSync(join(REPO_ROOT, "site", "index.html"), "utf8");
+    assert.equal(indexHtmlCheck.includes("40 Canadian ISP &amp; backbone ASNs"), true);
+    assert.equal(indexHtmlCheck.includes("26 Canadian ISP"), false);
+    const netHtmlCheck = readFileSync(join(REPO_ROOT, "site", "network", "index.html"), "utf8");
+    assert.equal(netHtmlCheck.includes("Quad9 9.9.9.9"), true);
+    assert.equal(netHtmlCheck.includes('id="vendor-dns-wrap" class="table-wrap" tabindex="0" role="region"'), true);
+    assert.equal(netHtmlCheck.includes('id="isp-table-wrap" class="table-wrap" tabindex="0" role="region"'), true);
+    assert.equal(netHtmlCheck.includes('id="ixp-table-wrap" class="table-wrap" tabindex="0" role="region"'), true);
+    assert.equal(networkJs.includes("Quad9 9.9.9.9"), true);
+    assert.equal(eyeehJs.includes("SHORTCUTS_STORAGE_KEY"), true);
+    assert.equal(networkJs.includes("SHORTCUTS_STORAGE_KEY"), true);
+    assert.equal(breachesJs.includes("SHORTCUTS_STORAGE_KEY"), true);
+    assert.equal(eyeehJs.includes('origBtns[ob].removeAttribute("data-orig-label")'), true);
+    assert.equal(eyeehJs.includes('setText("footer-govdata-link"'), true);
+    assert.equal(eyeehJs.includes('setText("footer-atlas-link"'), true);
     assert.equal(eyeehJs.includes('tabindex: idx === total - 1 ? "0" : "-1"'), true);
     assert.equal(eyeehJs.includes("function buildServiceCard(svc, headingTag)"), true);
     assert.equal(eyeehJs.includes("function buildMicroTile(svc, headingTag)"), true);
@@ -372,7 +387,7 @@ describe("Network & Breaches pure helpers plus mobile/wallboard HTML & CSS contr
     assert.equal(breachesJs.includes("copy.reference_url = safeHttpsUrl(copy.reference_url) || null;"), true);
     assert.equal(breachesJs.includes("copy.url = safeHttpsUrl(copy.url) || null;"), true);
     assert.equal(breachesJs.includes("createTimeoutSignal(10000)"), true);
-    assert.equal(breachesJs.includes("state.feedHealth = null;"), true);
+    assert.match(breachesJs, /if \(state\.items\.length === 0\)\s*\{\s*state\.counts = \{\};\s*state\.feedHealth = null;/);
 
     // network.js: timeout signal, visibility backoff gate, ASN hash listener, bottom row menu flip-up & Escape close
     assert.equal(networkJs.includes("createTimeoutSignal(10000)"), true);

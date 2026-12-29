@@ -67,6 +67,9 @@
 - SVG Status Badges: https://data.eyeeh.ca/badges/<slug>.svg
 - Repository: https://github.com/TitanHold/EyeEh
 - Android App Repository: https://github.com/adpaolucci/EyeEh-Android
+- EyeEh GovData Companion (Canadian Open Government Data): https://govdata.eyeeh.ca/
+- EyeEh GovData Data API: https://govdata-api.eyeeh.ca/
+- EyeEh GovData Repository: https://github.com/TitanHold/EyeEh-GovData
 - Privacy Policy (Website & Android App): https://eyeeh.ca/privacy/
 - Security Policy: https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md
 - Contact: security@titanhold.ca | +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)

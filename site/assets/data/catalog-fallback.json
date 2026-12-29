@@ -1242,7 +1242,9 @@
         "energy-utilities",
         "saas-digital-commerce"
       ],
-      "ca_cloud_regions": []
+      "ca_cloud_regions": [
+        "aws:ca-central-1"
+      ]
     },
     {
       "slug": "intuit-quickbooks",

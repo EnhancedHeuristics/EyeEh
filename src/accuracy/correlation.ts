@@ -890,14 +890,18 @@ export function buildAccuracySnapshot(input: AccuracySnapshotInput): AccuracySna
       region_filters: svc.region_filters,
     });
 
-    const primary = getPrimaryOriginAsn(svc.asns);
-    if (primary && svc.adapter !== "official_link_only") {
-      peerTotalByAsn.set(primary.asn, (peerTotalByAsn.get(primary.asn) ?? 0) + 1);
-      if (isFreshOperational) {
-        peerOperationalByAsn.set(primary.asn, (peerOperationalByAsn.get(primary.asn) ?? 0) + 1);
-      }
-      if (isServiceImpairedStatus(status)) {
-        peerImpairedByAsn.set(primary.asn, (peerImpairedByAsn.get(primary.asn) ?? 0) + 1);
+    if (svc.adapter !== "official_link_only") {
+      const seenSvcAsns = new Set<number>();
+      for (const asnInfo of svc.asns) {
+        if (seenSvcAsns.has(asnInfo.asn)) continue;
+        seenSvcAsns.add(asnInfo.asn);
+        peerTotalByAsn.set(asnInfo.asn, (peerTotalByAsn.get(asnInfo.asn) ?? 0) + 1);
+        if (isFreshOperational) {
+          peerOperationalByAsn.set(asnInfo.asn, (peerOperationalByAsn.get(asnInfo.asn) ?? 0) + 1);
+        }
+        if (isServiceImpairedStatus(status)) {
+          peerImpairedByAsn.set(asnInfo.asn, (peerImpairedByAsn.get(asnInfo.asn) ?? 0) + 1);
+        }
       }
     }
   }
@@ -1039,11 +1043,16 @@ export function buildAccuracySnapshot(input: AccuracySnapshotInput): AccuracySna
       svc.asns.map((a) => ispByAsn.get(a.asn)).find((x): x is IspGeoObservation => x !== undefined) ??
       null;
 
-    // Exclude self from peer counts so peers reflect other services on the same ASN.
-    const rawPeersTotal = primaryAsnNum !== null ? (peerTotalByAsn.get(primaryAsnNum) ?? 0) : 0;
-    const rawPeersOperational = primaryAsnNum !== null ? (peerOperationalByAsn.get(primaryAsnNum) ?? 0) : 0;
-    const rawPeersImpaired = primaryAsnNum !== null ? (peerImpairedByAsn.get(primaryAsnNum) ?? 0) : 0;
-    const selfCounted = !isLinkOnly && primaryAsnNum !== null ? 1 : 0;
+    const effectiveAsnNum = matchedIsp?.asn ?? primaryAsnNum;
+    const svcHasEffectiveAsn =
+      effectiveAsnNum !== null && svc.asns.some((a) => a.asn === effectiveAsnNum);
+
+    // Exclude self from peer counts so peers reflect other services on the same effective ASN.
+    const rawPeersTotal = effectiveAsnNum !== null ? (peerTotalByAsn.get(effectiveAsnNum) ?? 0) : 0;
+    const rawPeersOperational =
+      effectiveAsnNum !== null ? (peerOperationalByAsn.get(effectiveAsnNum) ?? 0) : 0;
+    const rawPeersImpaired = effectiveAsnNum !== null ? (peerImpairedByAsn.get(effectiveAsnNum) ?? 0) : 0;
+    const selfCounted = !isLinkOnly && svcHasEffectiveAsn ? 1 : 0;
     const selfOperational =
       selfCounted === 1 &&
       probeStatus === "operational" &&

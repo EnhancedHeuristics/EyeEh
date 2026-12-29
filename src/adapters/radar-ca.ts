@@ -33,6 +33,7 @@ export interface RadarCaSummary {
 export interface RadarSyncResult {
   summary: RadarCaSummary;
   events: NetworkEventRow[];
+  succeededDatasources: string[];
 }
 
 function buildTokenRequiredSummary(): RadarCaSummary {
@@ -80,18 +81,19 @@ async function radarGetJson(
     signal: AbortSignal.timeout(RADAR_TIMEOUT_MS),
   });
   if (!res.ok) {
-    await res.body?.cancel();
+    await res.body?.cancel().catch(() => {});
     throw new Error(`Radar HTTP ${res.status}`);
   }
   const declaredLen = Number.parseInt(res.headers.get("content-length") ?? "", 10);
   if (Number.isFinite(declaredLen) && declaredLen > MAX_RADAR_BYTES) {
-    await res.body?.cancel();
+    await res.body?.cancel().catch(() => {});
     throw new Error("Radar response exceeded size cap");
   }
   const reader = res.body?.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
   if (reader) {
+    let cancelled = false;
     try {
       while (true) {
         const { done, value } = await reader.read();
@@ -99,11 +101,17 @@ async function radarGetJson(
         if (!value || value.byteLength === 0) continue;
         total += value.byteLength;
         if (total > MAX_RADAR_BYTES) {
-          await reader.cancel("Response exceeded byte cap");
+          cancelled = true;
+          await reader.cancel("Response exceeded byte cap").catch(() => {});
           throw new Error("Radar response exceeded size cap");
         }
         chunks.push(value);
       }
+    } catch (err) {
+      if (!cancelled) {
+        await reader.cancel("Read error").catch(() => {});
+      }
+      throw err;
     } finally {
       reader.releaseLock();
     }
@@ -177,10 +185,11 @@ export async function fetchRadarCaSummary(
 ): Promise<RadarSyncResult> {
   const token = (radarApiToken ?? "").trim();
   if (!token) {
-    return { summary: buildTokenRequiredSummary(), events: [] };
+    return { summary: buildTokenRequiredSummary(), events: [], succeededDatasources: [] };
   }
   const fetchFn: FetchLike = fetchImpl ?? ((input, init) => fetch(input, init));
   const events: NetworkEventRow[] = [];
+  const succeededDatasources: string[] = [];
   let outageCount: number | null = null;
   let hijackCount: number | null = null;
   let leakCount: number | null = null;
@@ -211,6 +220,7 @@ export async function fetchRadarCaSummary(
 
   if (outagesS.status === "fulfilled") {
     succeededCount += 1;
+    succeededDatasources.push("radar_outage");
     const parsedOutages = parseRadarOutageEvents(outagesS.value, nowMs);
     events.push(...parsedOutages);
     outageCount = parsedOutages.length;
@@ -231,6 +241,7 @@ export async function fetchRadarCaSummary(
 
   if (hijacksS.status === "fulfilled") {
     succeededCount += 1;
+    succeededDatasources.push("radar_bgp_hijack");
     const hijackList = Array.isArray(hijacksS.value.events) ? hijacksS.value.events : [];
     const resultInfo = (hijacksS.value.result_info ?? {}) as Record<string, unknown>;
     hijackCount =
@@ -245,6 +256,19 @@ export async function fetchRadarCaSummary(
       const hijacker = Number.isInteger(rawHijacker) && rawHijacker > 0 ? rawHijacker : 0;
       const startMs = Date.parse(typeof h.min_hijack_ts === "string" ? h.min_hijack_ts : "");
       if (!Number.isFinite(startMs) || startMs <= 0) continue;
+      const maxHijackParsed =
+        typeof h.max_hijack_ts === "string" ? Date.parse(h.max_hijack_ts) : Number.NaN;
+      const maxHijackMs =
+        Number.isFinite(maxHijackParsed) && maxHijackParsed > 0
+          ? Math.trunc(maxHijackParsed)
+          : null;
+      const hijackEnded =
+        h.is_stale === true ||
+        h.finished === true ||
+        (maxHijackMs !== null && nowMs - maxHijackMs >= 6 * 3_600_000);
+      const endedAtMs = hijackEnded
+        ? Math.max(Math.trunc(startMs), maxHijackMs ?? Math.trunc(startMs))
+        : null;
       const conf =
         typeof h.confidence_score === "number" && Number.isFinite(h.confidence_score)
           ? h.confidence_score
@@ -262,15 +286,16 @@ export async function fetchRadarCaSummary(
         severity: conf >= 8 ? "critical" : conf >= 5 ? "high" : "medium",
         score: conf,
         started_at_ms: Math.trunc(startMs),
-        ended_at_ms: null,
+        ended_at_ms: endedAtMs,
         reference_url: hijacker > 0 ? `https://radar.cloudflare.com/as${hijacker}` : "https://radar.cloudflare.com/ca",
-        updated_at_ms: Math.trunc(startMs),
+        updated_at_ms: endedAtMs ?? maxHijackMs ?? Math.trunc(startMs),
       });
     }
   }
 
   if (leaksS.status === "fulfilled") {
     succeededCount += 1;
+    succeededDatasources.push("radar_bgp_leak");
     const leakList = Array.isArray(leaksS.value.events) ? leaksS.value.events : [];
     const resultInfo = (leaksS.value.result_info ?? {}) as Record<string, unknown>;
     leakCount =
@@ -285,10 +310,17 @@ export async function fetchRadarCaSummary(
       const leaker = Number.isInteger(rawLeaker) && rawLeaker > 0 ? rawLeaker : 0;
       const startMs = Date.parse(typeof lk.detected_ts === "string" ? lk.detected_ts : "");
       if (!Number.isFinite(startMs) || startMs <= 0) continue;
-      const endMs =
-        typeof lk.finished === "boolean" && lk.finished && typeof lk.max_ts === "string" && Number.isFinite(Date.parse(lk.max_ts))
-          ? Math.trunc(Date.parse(lk.max_ts))
-          : null;
+      const maxLeakParsed =
+        typeof lk.max_ts === "string" ? Date.parse(lk.max_ts) : Number.NaN;
+      const maxLeakMs =
+        Number.isFinite(maxLeakParsed) && maxLeakParsed > 0 ? Math.trunc(maxLeakParsed) : null;
+      const leakEnded =
+        lk.finished === true ||
+        lk.is_stale === true ||
+        (maxLeakMs !== null && nowMs - maxLeakMs >= 6 * 3_600_000);
+      const endMs = leakEnded
+        ? Math.max(Math.trunc(startMs), maxLeakMs ?? Math.trunc(startMs))
+        : null;
       const entityLabel = leaker > 0 ? `AS${leaker}` : "Canada ASN";
       events.push({
         event_id: `radar:leak:${safeRfc4151IdSync(id || `${leaker || "CA"}:${startMs}`)}`,
@@ -304,7 +336,7 @@ export async function fetchRadarCaSummary(
         started_at_ms: Math.trunc(startMs),
         ended_at_ms: endMs,
         reference_url: leaker > 0 ? `https://radar.cloudflare.com/as${leaker}` : "https://radar.cloudflare.com/ca",
-        updated_at_ms: Math.trunc(startMs),
+        updated_at_ms: endMs ?? maxLeakMs ?? Math.trunc(startMs),
       });
     }
   }
@@ -325,6 +357,7 @@ export async function fetchRadarCaSummary(
         note: "All Cloudflare Radar API queries failed.",
       },
       events: [],
+      succeededDatasources: [],
     };
   }
 
@@ -346,5 +379,6 @@ export async function fetchRadarCaSummary(
           : `Partial Cloudflare Radar API data (${succeededCount}/5 endpoints succeeded, CC BY-NC 4.0).`,
     },
     events,
+    succeededDatasources,
   };
 }
