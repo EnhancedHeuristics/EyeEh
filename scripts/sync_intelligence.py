@@ -2093,9 +2093,12 @@ def _sql_lit(val: Any) -> str:
 
 def _resolve_cf_bin() -> str:
     """Resolves Cloudflare CLI binary from local node_modules/.bin first, then PATH."""
-    local_cf = REPO_ROOT / "node_modules" / ".bin" / "cf"
-    if local_cf.is_file():
-        return str(local_cf)
+    bin_dir = REPO_ROOT / "node_modules" / ".bin"
+    candidates = ("cf.exe", "cf.cmd", "cf") if os.name == "nt" else ("cf",)
+    for name in candidates:
+        local_cf = bin_dir / name
+        if local_cf.is_file():
+            return str(local_cf)
     found = shutil.which("cf")
     if found:
         return found

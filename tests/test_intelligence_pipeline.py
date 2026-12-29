@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -453,9 +454,34 @@ class TestIntelligencePipeline(unittest.TestCase):
         finally:
             conn.close()
 
-        # _resolve_cf_bin prefers local node_modules/.bin/cf when installed
+        # _resolve_cf_bin prefers local node_modules/.bin/cf{,.exe,.cmd} when installed
         cf_bin = si._resolve_cf_bin()
-        self.assertTrue(Path(cf_bin).name == "cf")
+        expected_names = {"cf.exe", "cf.cmd", "cf"} if os.name == "nt" else {"cf"}
+        self.assertIn(Path(cf_bin).name, expected_names)
+
+        # Cross-platform candidate selection: Windows prefers cf.exe > cf.cmd > cf (never cf.bunx); POSIX checks cf only.
+        with tempfile.TemporaryDirectory() as td:
+            fake_root = Path(td)
+            bin_dir = fake_root / "node_modules" / ".bin"
+            bin_dir.mkdir(parents=True)
+            with mock.patch.object(si, "REPO_ROOT", fake_root), mock.patch.object(si.shutil, "which", return_value=None):
+                (bin_dir / "cf.bunx").write_text("", encoding="utf-8")
+                with mock.patch.object(si.os, "name", "nt"):
+                    with self.assertRaises(RuntimeError):
+                        si._resolve_cf_bin()
+                (bin_dir / "cf.cmd").write_text("", encoding="utf-8")
+                with mock.patch.object(si.os, "name", "nt"):
+                    self.assertEqual(Path(si._resolve_cf_bin()).name, "cf.cmd")
+                with mock.patch.object(si.os, "name", "posix"):
+                    with self.assertRaises(RuntimeError):
+                        si._resolve_cf_bin()
+                (bin_dir / "cf.exe").write_text("", encoding="utf-8")
+                with mock.patch.object(si.os, "name", "nt"):
+                    self.assertEqual(Path(si._resolve_cf_bin()).name, "cf.exe")
+                (bin_dir / "cf").write_text("", encoding="utf-8")
+                with mock.patch.object(si.os, "name", "posix"):
+                    posix_resolved = si._resolve_cf_bin()
+                self.assertEqual(Path(posix_resolved).name, "cf")
 
     def test_canlii_url_strict_hostname_validation(self) -> None:
         synced = "2026-12-23T12:00:00Z"
