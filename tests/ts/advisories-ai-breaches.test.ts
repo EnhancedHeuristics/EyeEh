@@ -1075,7 +1075,10 @@ describe("Canadian entity breaches & cyber advisories (Schema v4)", () => {
     const kevTop = parseCisaKevJson(JSON.stringify({ vulnerabilities: [null, ...vulns] }), NOW_MS);
     assert.equal(kevTop.length, 15);
     assert.equal(kevTop[0].breach_date, "2026-12-22");
-    assert.ok(kevTop[0].reference_url.includes("cisa.gov"));
+    const kevFallbackUrl = new URL(kevTop[0].reference_url);
+    assert.equal(kevFallbackUrl.protocol, "https:");
+    assert.equal(kevFallbackUrl.hostname, "www.cisa.gov");
+    assert.equal(kevFallbackUrl.pathname, "/known-exploited-vulnerabilities-catalog");
     assert.equal(kevTop[1].severity, "critical");
 
     // XposedOrNot semicolon-delimited exposedData + non-array guard
@@ -1239,14 +1242,26 @@ describe("Canadian entity breaches & cyber advisories (Schema v4)", () => {
       allSync,
       NOW_MS,
       async (url) => {
-        if (url.includes("cyber.gc.ca")) return new Response(existingBody, { status: 200 });
-        if (url.includes("ransomlook.io/api/leaks/leaks/")) return new Response("err", { status: 500 });
-        if (url.includes("ransomlook.io")) return new Response(JSON.stringify([{ id: 55, name: "faildetail.ca" }]), { status: 200 });
-        if (url.includes("ransomware.live")) return new Response("[]", { status: 200 });
-        if (url.includes("ransomfeed.it")) return new Response("[]", { status: 200 });
-        if (url.includes("haveibeenpwned")) return new Response("[]", { status: 200 });
-        if (url.includes("xposedornot")) return new Response("[]", { status: 200 });
-        if (url.includes("cisa.gov")) return new Response(JSON.stringify({ vulnerabilities: [] }), { status: 200 });
+        const parsed = new URL(url);
+        const host = parsed.hostname;
+        if (host === "www.cyber.gc.ca" || host === "cyber.gc.ca") return new Response(existingBody, { status: 200 });
+        if ((host === "www.ransomlook.io" || host === "ransomlook.io") && parsed.pathname.startsWith("/api/leaks/leaks/")) {
+          return new Response("err", { status: 500 });
+        }
+        if (host === "www.ransomlook.io" || host === "ransomlook.io") {
+          return new Response(JSON.stringify([{ id: 55, name: "faildetail.ca" }]), { status: 200 });
+        }
+        if (host === "api.ransomware.live" || host === "www.ransomware.live" || host === "ransomware.live") {
+          return new Response("[]", { status: 200 });
+        }
+        if (host === "api.ransomfeed.it" || host === "www.ransomfeed.it" || host === "ransomfeed.it") {
+          return new Response("[]", { status: 200 });
+        }
+        if (host === "haveibeenpwned.com") return new Response("[]", { status: 200 });
+        if (host === "api.xposedornot.com" || host === "xposedornot.com") return new Response("[]", { status: 200 });
+        if (host === "www.cisa.gov" || host === "cisa.gov") {
+          return new Response(JSON.stringify({ vulnerabilities: [] }), { status: 200 });
+        }
         return new Response(existingBody, { status: 200 });
       },
       14,
