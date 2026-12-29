@@ -140,7 +140,7 @@ def build_probe_matrix(
             method="GET",
             url=f"{site}/privacy/",
             user_agent=DEFAULT_UA,
-            expected="HTTP 200 HTML pure-static bilingual privacy policy covering website and Android app (com.aistudio.eyeeh.krmxqv)",
+            expected="HTTP 200 HTML pure-static bilingual privacy policy covering website and Android app (ca.eyeeh.app)",
         ),
         ProbeSpec(
             name="knowledge_hub_page",
@@ -558,7 +558,7 @@ def _evaluate_probe(
                 errs.append(f"unexpected first-party script reference {blocked_script!r} in privacy page")
         if b"email-decode.min.js" in lower_raw:
             errs.append("unexpected Cloudflare email-decode.min.js script on privacy page")
-        if b"EyeEh" not in raw or b"com.aistudio.eyeeh.krmxqv" not in raw:
+        if b"EyeEh" not in raw or b"ca.eyeeh.app" not in raw:
             errs.append("privacy page missing EyeEh or Android app ID marker")
         return errs
     if spec.name == "region_notice_page":

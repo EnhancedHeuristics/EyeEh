@@ -140,6 +140,7 @@ REQUIRED_SITE_FILES = {
     "robots.txt",
     "llms.txt",
     ".well-known/security.txt",
+    ".well-known/assetlinks.json",
 }
 
 ALLOWED_INDEX_SCRIPT_TAG = '<script src="/assets/js/eyeeh.js" defer></script>'
@@ -2097,6 +2098,38 @@ def verify_site(repo_root: Path, services_config: dict | None = None) -> None:
     ):
         raise AssertionError(
             "site/.well-known/security.txt missing Canonical: https://eyeeh.ca/.well-known/security.txt"
+        )
+
+    # Verify Android Digital Asset Links (site/.well-known/assetlinks.json) for ca.eyeeh.app.
+    assetlinks_path = site_dir / ".well-known" / "assetlinks.json"
+    assetlinks = json.loads(assetlinks_path.read_text(encoding="utf-8"))
+    if not isinstance(assetlinks, list) or not assetlinks:
+        raise AssertionError("site/.well-known/assetlinks.json must be a non-empty JSON array")
+    sha256_fp_re = re.compile(r"^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$")
+    matched_app = False
+    for stmt in assetlinks:
+        if not isinstance(stmt, dict):
+            continue
+        relations = stmt.get("relation", [])
+        target = stmt.get("target", {})
+        if (
+            isinstance(relations, list)
+            and "delegate_permission/common.handle_all_urls" in relations
+            and isinstance(target, dict)
+            and target.get("namespace") == "android_app"
+            and target.get("package_name") == "ca.eyeeh.app"
+        ):
+            fps = target.get("sha256_cert_fingerprints", [])
+            if not isinstance(fps, list) or not fps or not all(
+                isinstance(fp, str) and sha256_fp_re.match(fp) for fp in fps
+            ):
+                raise AssertionError(
+                    "site/.well-known/assetlinks.json must declare valid colon-delimited uppercase SHA-256 certificate fingerprints"
+                )
+            matched_app = True
+    if not matched_app:
+        raise AssertionError(
+            "site/.well-known/assetlinks.json missing android_app statement for ca.eyeeh.app"
         )
 
 

@@ -86,7 +86,7 @@ npm run generate:edition -- --sector financial-services --include-sector-byos-pr
 ## Contact & Security
 
 - **Privacy Policy:** [https://eyeeh.ca/privacy/](https://eyeeh.ca/privacy/) (bilingual EN/FR, covers `eyeeh.ca`, `data.eyeeh.ca`, `intake.eyeeh.ca`, and the companion Android app)
-- **Android App:** [adpaolucci/EyeEh-Android](https://github.com/adpaolucci/EyeEh-Android) (`com.aistudio.eyeeh.krmxqv`)
+- **Android App:** [TitanHold/EyeEh-Android](https://github.com/TitanHold/EyeEh-Android) (`ca.eyeeh.app`)
 - **EyeEh GovData Companion:** [govdata.eyeeh.ca](https://govdata.eyeeh.ca) ([TitanHold/EyeEh-GovData](https://github.com/TitanHold/EyeEh-GovData)) — `\$0/month` pure-static explorer and SHA-256-verified mirror of official Canadian federal, provincial, territorial, and municipal open government data (`govdata-api.eyeeh.ca`)
 - **Security Advisories:** [GitHub Private Vulnerability Reporting](https://github.com/TitanHold/EyeEh/security/advisories/new) or `security@titanhold.ca` (see [SECURITY.md](SECURITY.md))
 - **Direct Messaging:** `+1 (437) 332-1211` via Telegram ([`TitanHoldCA`](https://t.me/TitanHoldCA)) or Signal

@@ -140,6 +140,26 @@ def _populate_valid_site(root: Path, config: dict) -> None:
                 "Preferred-Languages: en\n"
                 "Canonical: https://eyeeh.ca/.well-known/security.txt\n",
             )
+        elif rel == ".well-known/assetlinks.json":
+            _write_utf8_lf(
+                target,
+                json.dumps(
+                    [
+                        {
+                            "relation": ["delegate_permission/common.handle_all_urls"],
+                            "target": {
+                                "namespace": "android_app",
+                                "package_name": "ca.eyeeh.app",
+                                "sha256_cert_fingerprints": [
+                                    "02:92:27:69:11:F6:8C:A7:B6:5C:C6:61:81:77:7D:63:CA:B1:D0:3D:63:B8:CD:FE:E9:05:F7:72:CB:6E:2B:DD"
+                                ],
+                            },
+                        }
+                    ],
+                    indent=2,
+                )
+                + "\n",
+            )
         elif rel == "assets/data/catalog-fallback.json":
             public_services = []
             for svc in config["services"]:

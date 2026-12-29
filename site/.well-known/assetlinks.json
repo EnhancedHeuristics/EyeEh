@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ca.eyeeh.app",
+      "sha256_cert_fingerprints": [
+        "02:92:27:69:11:F6:8C:A7:B6:5C:C6:61:81:77:7D:63:CA:B1:D0:3D:63:B8:CD:FE:E9:05:F7:72:CB:6E:2B:DD"
+      ]
+    }
+  }
+]
