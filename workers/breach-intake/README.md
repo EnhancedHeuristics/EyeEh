@@ -63,5 +63,5 @@ python3 scripts/triage_breach_tips.py delete <tip-or-corroboration-receipt-id>
 
 ## Security Contact
 
-- Email: `security@titanhold.ca`
+- Email: `security@enhancedheuristics.ca`
 - Direct Messaging: `+1 (437) 332-1211` (Telegram `TitanHoldCA` / Signal)

@@ -65,18 +65,18 @@
 - Breaches & Advisories RSS 2.0 Feed: https://data.eyeeh.ca/breaches.xml
 - Canadian Network Health RSS 2.0 Feed: https://data.eyeeh.ca/network.xml
 - SVG Status Badges: https://data.eyeeh.ca/badges/<slug>.svg
-- Repository: https://github.com/TitanHold/EyeEh
-- Android App Repository: https://github.com/TitanHold/EyeEh-Android
+- Repository: https://github.com/EnhancedHeuristics/EyeEh
+- Android App Repository: https://github.com/EnhancedHeuristics/EyeEh-Android
 - EyeEh GovData Companion (Canadian Open Government Data): https://govdata.eyeeh.ca/
 - EyeEh GovData Data API: https://govdata-api.eyeeh.ca/
-- EyeEh GovData Repository: https://github.com/TitanHold/EyeEh-GovData
+- EyeEh GovData Repository: https://github.com/EnhancedHeuristics/EyeEh-GovData
 - Privacy Policy (Website & Android App): https://eyeeh.ca/privacy/
-- Security Policy: https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md
-- Contact: security@titanhold.ca | +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)
+- Security Policy: https://github.com/EnhancedHeuristics/EyeEh/blob/main/SECURITY.md
+- Contact: security@enhancedheuristics.ca | +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)
 
 ## Notes
 
 - Service status comes from direct, unauthenticated probes of publicly documented platform/API/OIDC endpoints (not externally hosted status pages or marketing homepages), paired with ASN, BGP prefix, and authoritative DNS metadata. Official vendor status links are retained for visitors.
-- Canadian Network Health aggregates open, keyless telemetry from RIPE NCC RIPEstat (`sourceapp=eyeeh-titanhold`), RIPE Atlas, Georgia Tech IODA (Copyright (c) 2021-2026 Georgia Tech Research Corporation), PeeringDB Canadian IXPs, and DoH DNS/DNSSEC checks against Cloudflare 1.1.1.1, Google 8.8.8.8, CIRA Canadian Shield, and Quad9, plus optional Cloudflare Radar API reports (CC BY-NC 4.0) when enabled. External Hurricane Electric BGP Toolkit (`bgp.he.net`) and `bgp.tools` links are link-only and never scraped.
+- Canadian Network Health aggregates open, keyless telemetry from RIPE NCC RIPEstat (`sourceapp=eyeeh-enhancedheuristics`), RIPE Atlas, Georgia Tech IODA (Copyright (c) 2021-2026 Georgia Tech Research Corporation), PeeringDB Canadian IXPs, and DoH DNS/DNSSEC checks against Cloudflare 1.1.1.1, Google 8.8.8.8, CIRA Canadian Shield, and Quad9, plus optional Cloudflare Radar API reports (CC BY-NC 4.0) when enabled. External Hurricane Electric BGP Toolkit (`bgp.he.net`) and `bgp.tools` links are link-only and never scraped.
 - Sector Editions and the Custom Builder operate purely statically on Cloudflare Pages (`eyeeh.ca`) with zero Worker invocations and zero extra R2 paths. Custom endpoint bundles export validated configs for self-hosted Cloudflare Free-tier forks (`scripts/generate_edition.py`).
-- EyeEh is an independent status aggregator operated by TitanHold and is not affiliated with any monitored vendor or ISP.
+- EyeEh is an independent status aggregator operated by Enhanced Heuristics and is not affiliated with any monitored vendor or ISP.

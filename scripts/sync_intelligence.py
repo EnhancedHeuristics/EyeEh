@@ -54,7 +54,7 @@ SITE_DATA_DIR = REPO_ROOT / "site" / "assets" / "data"
 ENTITIES_OUT = SITE_DATA_DIR / "entities-index.json"
 LITIGATION_OUT = SITE_DATA_DIR / "litigation-feed.json"
 
-USER_AGENT = "EyeEh-Intelligence/1.0 (+https://eyeeh.ca; security@titanhold.ca)"
+USER_AGENT = "EyeEh-Intelligence/1.0 (+https://eyeeh.ca; security@enhancedheuristics.ca)"
 HTTP_TIMEOUT = 12
 MAX_FEED_BYTES = 1_572_864
 MAX_CSV_BYTES = 4_194_304

@@ -1,6 +1,6 @@
 # EyeEh Operating Invariants (`E1`–`E12`)
 
-Every contributor, maintainer, and automated agent working on **EyeEh** (`https://github.com/TitanHold/EyeEh`) MUST uphold these 12 invariants without exception:
+Every contributor, maintainer, and automated agent working on **EyeEh** (`https://github.com/EnhancedHeuristics/EyeEh`) MUST uphold these 12 invariants without exception:
 
 1. **`E1` — Zero-Worker Hot Read Plane:**
    - `eyeeh.ca` is served from pure-static Cloudflare Pages project `eyeeh` (`site/`), with **zero** `_worker.js` and **zero** `functions/` directories.
@@ -63,7 +63,7 @@ Every contributor, maintainer, and automated agent working on **EyeEh** (`https:
 
 10. **`E10` — IP, Trademark, ToS & Contact Policy:**
    - Direct `platform_probe` endpoints only (never externally hosted status pages or bare marketing homepages), retaining `official_status_url` as visitor links. All `33` catalog services use `platform_probe` (`32` direct probes + `rogers` monitored via RIPEstat/IODA BGP telemetry); any `401`/`403` liveness probe MUST verify structured vendor `Content-Type` or body markers so generic CDN WAF HTML `403`s fail cleanly, while any `official_link_only` fallback entry is never probed or shown as an outage. `429` rate limits back off and are not outages; zero Downdetector scraping; no redistributed vendor logos; explicit non-affiliation disclaimer.
-    - Public contact: `+1 (437) 332-1211` (Telegram `TitanHoldCA` / Signal) and `security@titanhold.ca` only.
+    - Public contact: `+1 (437) 332-1211` (Telegram `TitanHoldCA` / Signal) and `security@enhancedheuristics.ca` only.
 
 11. **`E11` — Zero Raw IDs, SHA-256 Git & Supply-Chain Hygiene:**
     - `cloudflare.config.ts` + placeholder `wrangler.jsonc` (`<D1_DATABASE_ID>`).

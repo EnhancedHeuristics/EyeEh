@@ -621,7 +621,7 @@ def render_footer(updated_at: str = "2026-12-23") -> str:
       </div>
       <div class="footer-disclosures">
         <p id="footer-non-affiliation">
-          <strong>Non-affiliation:</strong> EyeEh is an independent status aggregator and reference hub operated by TitanHold and is not affiliated with, endorsed by, or sponsored by any monitored vendor, regulator, college, or funding agency.
+          <strong>Non-affiliation:</strong> EyeEh is an independent status aggregator and reference hub operated by Enhanced Heuristics and is not affiliated with, endorsed by, or sponsored by any monitored vendor, regulator, college, or funding agency.
         </p>
         <p id="footer-disclaimer" data-i18n="kb_disclaimer">
           Informational context only &mdash; not legal, medical, financial, or regulatory advice. Verify statutes, proclamations, policies, and program deadlines at official primary sources.
@@ -648,15 +648,15 @@ def render_footer(updated_at: str = "2026-12-23") -> str:
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/" data-i18n="nav_builder">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="mailto:security@titanhold.ca">security@titanhold.ca</a>
+          <a href="mailto:security@enhancedheuristics.ca">security@enhancedheuristics.ca</a>
           <span aria-hidden="true">&middot;</span>
           <span>+1 (437) 332-1211 (<a href="https://t.me/TitanHoldCA" rel="noopener noreferrer">Telegram TitanHoldCA</a> / Signal)</span>
           <span aria-hidden="true">&middot;</span>
-          <a href="https://github.com/TitanHold/EyeEh" rel="noopener noreferrer">GitHub Repository</a>
+          <a href="https://github.com/EnhancedHeuristics/EyeEh" rel="noopener noreferrer">GitHub Repository</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/privacy/">Privacy Policy</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">Security Policy</a>
+          <a href="https://github.com/EnhancedHeuristics/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">Security Policy</a>
           <span aria-hidden="true">&middot;</span>
           <span>Apache-2.0 License &copy; 2026 Andrew Paolucci</span>
         </p>

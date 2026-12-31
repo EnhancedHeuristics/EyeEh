@@ -3240,7 +3240,7 @@
       poll_status: "Live preview refreshes every ~2m (pauses when hidden).",
       btn_pause_refresh: "Pause auto-refresh",
       footer_non_affiliation_label: "Non-affiliation:",
-      footer_non_affiliation_body: "EyeEh is an independent status aggregator operated by TitanHold and is not affiliated with, endorsed by, or sponsored by any monitored vendor. Trademarks belong to their respective owners.",
+      footer_non_affiliation_body: "EyeEh is an independent status aggregator operated by Enhanced Heuristics and is not affiliated with, endorsed by, or sponsored by any monitored vendor. Trademarks belong to their respective owners.",
       footer_privacy_label: "Privacy:",
       footer_privacy_body: "This dashboard uses cookieless Cloudflare Web Analytics. No tracking cookies or personal data are collected. Builder drafts stay in your browser's local storage.",
       opt_dens_compact: "Compact cards",

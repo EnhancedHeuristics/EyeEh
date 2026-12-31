@@ -135,7 +135,7 @@ def _populate_valid_site(root: Path, config: dict) -> None:
         elif rel == ".well-known/security.txt":
             _write_utf8_lf(
                 target,
-                "Contact: mailto:security@titanhold.ca\n"
+                "Contact: mailto:security@enhancedheuristics.ca\n"
                 "Expires: 2099-01-01T00:00:00.000Z\n"
                 "Preferred-Languages: en\n"
                 "Canonical: https://eyeeh.ca/.well-known/security.txt\n",
@@ -1083,7 +1083,7 @@ class TestRepoInvariants(unittest.TestCase):
             _populate_valid_site(root, config)
             _write_utf8_lf(
                 root / "site" / ".well-known" / "security.txt",
-                "Contact: mailto:security@titanhold.ca\n"
+                "Contact: mailto:security@enhancedheuristics.ca\n"
                 "Expires: 2020-01-01T00:00:00.000Z\n"
                 "Canonical: https://eyeeh.ca/.well-known/security.txt\n",
             )

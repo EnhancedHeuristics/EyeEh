@@ -6,7 +6,7 @@
  *  - DoH DNS/DNSSEC (15m): Cloudflare 1.1.1.1 JSON, Google 8.8.8.8 JSON, CIRA Canadian Shield & Quad9 9.9.9.9 RFC 8484 wireformat
  *  - IODA Georgia Tech (45m): batched BGP /24 + ping-slash24 signals & CA outage events
  *  - RIPE Atlas (60m): CA connected/disconnected probes & anchors per ASN
- *  - RIPEstat (6h country stats; rotating >= 6h/ASN as-overview + best-effort routing-status/announced-prefixes fallback; sourceapp=eyeeh-titanhold)
+ *  - RIPEstat (6h country stats; rotating >= 6h/ASN as-overview + best-effort routing-status/announced-prefixes fallback; sourceapp=eyeeh-enhancedheuristics)
  *  - PeeringDB (24h): Canadian Internet Exchange Points (TorIX, ONIX, YYCIX, CANIX, VANIX, MBIX, etc.)
  */
 
