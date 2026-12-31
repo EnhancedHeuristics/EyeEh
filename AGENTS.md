@@ -72,3 +72,17 @@ Every contributor, maintainer, and automated agent working on **EyeEh** (`https:
 
 12. **`E12` — Protected Title Restriction:**
     - Never refer to Andrew Paolucci with the legally protected Canadian title or any compound variant anywhere in the repository, wiki, code, comments, or metadata.
+
+## Language & CI Quality Standards
+
+- **TypeScript Workers (`src/`, `workers/breach-intake/src/`, `tests/ts/`):**
+  - Keep `strict: true` in `tsconfig.json`, adopt `noUncheckedIndexedAccess: true`, and enforce `npm run typecheck` (`tsc --noEmit`) and `node --test tests/ts/*.test.ts`.
+  - Gate installs with `allowScripts` (`workerd`, `esbuild`) and `npm ci --ignore-scripts`, run `npm audit --audit-level=moderate` and `cf deploy --dry-run` (`npm run build:dry-run`) in CI, and adopt **Biome** (or ESLint flat config) for static lint/format checks.
+- **D1 SQLite Migrations (`migrations/d1/`):**
+  - Lint SQLite migrations with `sqlfluff --dialect sqlite` (never PostgreSQL-only tools) and verify clean-room sequential migration replay (`0001..latest`) in tests/CI.
+- **Python Scripts & Verifiers (`scripts/`, `tests/`):**
+  - Run generated-asset `--check` scripts, `python3 scripts/verify_repo.py`, `python3 -m unittest discover -s tests -v`, and assertion-stripped `python3 -O -m unittest discover -s tests`; adopt `ruff` (`ruff check` + `ruff format --check`).
+- **Static Site DOM-Sink & CSP Hygiene (`site/`):**
+  - Keep `site/` strictly pure static (zero `_worker.js`, zero `functions/`), single deferred external `<script src="/assets/js/..." defer></script>` per page, zero `'unsafe-inline'`, and zero unsafe DOM sinks (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`); pair custom verifiers with `vnu`/HTMLHint and Stylelint.
+- **GitHub Actions Security (`zizmor`):**
+  - Audit `.github/workflows/*.yml` with `zizmor`, keep `permissions: contents: read` and `persist-credentials: false`, and pin actions to full 40-char commit SHAs.
