@@ -205,8 +205,8 @@
       ". Retirez les valeurs sensibles avant de copier."
     ],
     status_copied_fallback: [
-      "Sanitized summary copied. Send directly to security@titanhold.ca or +1 (437) 332-1211 (Telegram TitanHoldCA / Signal).",
-      "R\u00e9sum\u00e9 \u00e9pur\u00e9 copi\u00e9. Envoyez-le \u00e0 security@titanhold.ca ou au +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)."
+      "Sanitized summary copied. Send directly to security@enhancedheuristics.ca or +1 (437) 332-1211 (Telegram TitanHoldCA / Signal).",
+      "R\u00e9sum\u00e9 \u00e9pur\u00e9 copi\u00e9. Envoyez-le \u00e0 security@enhancedheuristics.ca ou au +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)."
     ],
     status_clipboard_fail: ["Clipboard unavailable. Select text manually.", "Presse-papiers indisponible. Copiez le texte manuellement."],
     status_clipboard_unsupported: ["Clipboard unavailable in this browser.", "Presse-papiers non pris en charge par ce navigateur."],
@@ -234,16 +234,16 @@
     status_rejected_prefix: ["Submission rejected (", "Envoi refus\u00e9 ("],
     status_rejected_default: ["Check fields and try again.", "V\u00e9rifiez les champs et r\u00e9essayez."],
     status_forbidden_region: [
-      "Access restricted (HTTP 403). Automated intake is restricted to Canada; use Copy Sanitized Summary and email security@titanhold.ca.",
-      "Acc\u00e8s restreint (HTTP 403). Le signalement automatis\u00e9 est limit\u00e9 au Canada ; copiez le r\u00e9sum\u00e9 \u00e9pur\u00e9 et envoyez-le \u00e0 security@titanhold.ca."
+      "Access restricted (HTTP 403). Automated intake is restricted to Canada; use Copy Sanitized Summary and email security@enhancedheuristics.ca.",
+      "Acc\u00e8s restreint (HTTP 403). Le signalement automatis\u00e9 est limit\u00e9 au Canada ; copiez le r\u00e9sum\u00e9 \u00e9pur\u00e9 et envoyez-le \u00e0 security@enhancedheuristics.ca."
     ],
     status_rate_limited: [
-      "Rate limit reached (HTTP 429). Wait briefly and try again, or send directly to security@titanhold.ca.",
-      "Limite de requ\u00eates atteinte (HTTP 429). Patientez un instant ou envoyez directement \u00e0 security@titanhold.ca."
+      "Rate limit reached (HTTP 429). Wait briefly and try again, or send directly to security@enhancedheuristics.ca.",
+      "Limite de requ\u00eates atteinte (HTTP 429). Patientez un instant ou envoyez directement \u00e0 security@enhancedheuristics.ca."
     ],
     status_daily_cap: [
-      "Daily automated intake cap reached (HTTP 503). Send sanitized summaries directly to security@titanhold.ca.",
-      "Plafond quotidien atteint (HTTP 503). Envoyez votre r\u00e9sum\u00e9 \u00e9pur\u00e9 directement \u00e0 security@titanhold.ca."
+      "Daily automated intake cap reached (HTTP 503). Send sanitized summaries directly to security@enhancedheuristics.ca.",
+      "Plafond quotidien atteint (HTTP 503). Envoyez votre r\u00e9sum\u00e9 \u00e9pur\u00e9 directement \u00e0 security@enhancedheuristics.ca."
     ],
     status_received_title: ["Tip received! Receipt ID: ", "Signalement re\u00e7u ! Identifiant : "],
     status_save_receipt: [
@@ -255,8 +255,8 @@
       "Le service de signalement est temporairement inaccessible. "
     ],
     status_unreachable_body: [
-      "Click \"Copy Sanitized Summary\" above and send directly to security@titanhold.ca or +1 (437) 332-1211 (Telegram TitanHoldCA / Signal).",
-      "Cliquez sur \u00ab Copier le r\u00e9sum\u00e9 \u00e9pur\u00e9 \u00bb ci-dessus et envoyez-le \u00e0 security@titanhold.ca ou au +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)."
+      "Click \"Copy Sanitized Summary\" above and send directly to security@enhancedheuristics.ca or +1 (437) 332-1211 (Telegram TitanHoldCA / Signal).",
+      "Cliquez sur \u00ab Copier le r\u00e9sum\u00e9 \u00e9pur\u00e9 \u00bb ci-dessus et envoyez-le \u00e0 security@enhancedheuristics.ca ou au +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)."
     ],
     status_bad_json_resp: [
       "Unexpected response from intake service (non-JSON gateway error).",

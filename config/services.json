@@ -2184,11 +2184,11 @@
         "ciam.rogers.com"
       ],
       "adapter": "platform_probe",
-      "probe_endpoint": "https://stat.ripe.net/data/as-overview/data.json?resource=AS812&sourceapp=eyeeh-titanhold",
+      "probe_endpoint": "https://stat.ripe.net/data/as-overview/data.json?resource=AS812&sourceapp=eyeeh-enhancedheuristics",
       "probe_type": "bgp_as_overview",
       "probe_docs_url": "https://stat.ripe.net/docs/02.data-api/as-overview.html",
       "probe_config": {
-        "url": "https://stat.ripe.net/data/as-overview/data.json?resource=AS812&sourceapp=eyeeh-titanhold",
+        "url": "https://stat.ripe.net/data/as-overview/data.json?resource=AS812&sourceapp=eyeeh-enhancedheuristics",
         "primary_label": "BGP AS812 (Rogers Core)",
         "confirm": {
           "url": "https://ciam.rogers.com/",
@@ -2295,7 +2295,7 @@
       "probe_config": {
         "url": "https://id.bell.ca/.well-known/openid-configuration",
         "confirm": {
-          "url": "https://stat.ripe.net/data/as-overview/data.json?resource=AS577&sourceapp=eyeeh-titanhold",
+          "url": "https://stat.ripe.net/data/as-overview/data.json?resource=AS577&sourceapp=eyeeh-enhancedheuristics",
           "label": "BGP AS577 (RIPEstat)",
           "method": "GET",
           "expect_status": [
@@ -2390,7 +2390,7 @@
       "probe_config": {
         "url": "https://auth.telus.com/am/oauth2/connect/jwk_uri",
         "confirm": {
-          "url": "https://stat.ripe.net/data/as-overview/data.json?resource=AS852&sourceapp=eyeeh-titanhold",
+          "url": "https://stat.ripe.net/data/as-overview/data.json?resource=AS852&sourceapp=eyeeh-enhancedheuristics",
           "label": "BGP AS852 (RIPEstat)",
           "method": "GET",
           "expect_status": [

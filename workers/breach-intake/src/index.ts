@@ -330,7 +330,7 @@ export async function processTipSubmission(
       body: {
         error: "intake_daily_cap_reached",
         message:
-          "Daily automated intake cap reached. Send sanitized summaries directly to security@titanhold.ca.",
+          "Daily automated intake cap reached. Send sanitized summaries directly to security@enhancedheuristics.ca.",
       },
     };
   }
@@ -360,7 +360,7 @@ export async function processTipSubmission(
       body: {
         error: "intake_daily_cap_reached",
         message:
-          "Daily automated intake cap reached. Send sanitized summaries directly to security@titanhold.ca.",
+          "Daily automated intake cap reached. Send sanitized summaries directly to security@enhancedheuristics.ca.",
       },
     };
   }
@@ -451,7 +451,7 @@ export function createWorkerHandler(runtime?: WorkerRuntimeOptions) {
               status: "private-staging-only",
               notice:
                 "Do not submit SINs, health card numbers, patient charts, payment cards, passwords, or private keys.",
-              security_contact: "security@titanhold.ca",
+              security_contact: "security@enhancedheuristics.ca",
               endpoints: {
                 health: "GET /health",
                 schema: "GET /v1/schema",
@@ -717,7 +717,7 @@ export function createWorkerHandler(runtime?: WorkerRuntimeOptions) {
           {
             error: "internal_error",
             message:
-              "Temporary intake storage error. Send sanitized summaries directly to security@titanhold.ca.",
+              "Temporary intake storage error. Send sanitized summaries directly to security@enhancedheuristics.ca.",
           },
           500,
         );

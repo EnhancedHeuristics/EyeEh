@@ -82,7 +82,7 @@
           </div>
           <div class="legal-meta-item">
             <dt>Contact:</dt>
-            <dd><a href="mailto:security@titanhold.ca">security@titanhold.ca</a></dd>
+            <dd><a href="mailto:security@enhancedheuristics.ca">security@enhancedheuristics.ca</a></dd>
           </div>
         </dl>
         <nav class="legal-lang-bar" aria-label="Language jump links">
@@ -130,7 +130,7 @@
                 <td>Voluntary sanitized tip summary; optional private follow-up contact; non-IP edge metadata (ASN, country, PoP, UA). <strong>No raw IP stored.</strong></td>
                 <td>None required. Users receive a private <code>tip_&lt;hex&gt;</code> receipt ID.</td>
                 <td>None. Staged strictly in private triage storage; never auto-published.</td>
-                <td>Email <a href="mailto:security@titanhold.ca">security@titanhold.ca</a> with receipt ID to request access or deletion.</td>
+                <td>Email <a href="mailto:security@enhancedheuristics.ca">security@enhancedheuristics.ca</a> with receipt ID to request access or deletion.</td>
               </tr>
               <tr>
                 <th scope="row">Open Government Data Explorer (<code>govdata.eyeeh.ca</code> &amp; <code>govdata-api.eyeeh.ca</code>)</th>
@@ -308,7 +308,7 @@
           </ul>
           <h3>5.4 Transparent Network Connections</h3>
           <ul>
-            <li><strong>Public status &amp; static feeds:</strong> Enforces HTTPS across all HTTP clients (<code>cleartextTrafficPermitted="false"</code>) and fetches read-only JSON and SVG assets from <code>https://data.eyeeh.ca</code> (or a custom HTTPS BYOS endpoint you configure) and <code>https://eyeeh.ca/assets/data/...</code> (with automatic fallback to the public GitHub repository mirror at <code>https://raw.githubusercontent.com/TitanHold/EyeEh/main/site/assets/data/...</code>). If <code>data.eyeeh.ca</code> is unreachable on first launch (for example, outside Canada where EyeEh&rsquo;s Canada-only edge policy applies, or offline), the app displays a clearly labeled bundled Canadian preview snapshot while keeping on-device Probe Lab diagnostics live.</li>
+            <li><strong>Public status &amp; static feeds:</strong> Enforces HTTPS across all HTTP clients (<code>cleartextTrafficPermitted="false"</code>) and fetches read-only JSON and SVG assets from <code>https://data.eyeeh.ca</code> (or a custom HTTPS BYOS endpoint you configure) and <code>https://eyeeh.ca/assets/data/...</code> (with automatic fallback to the public GitHub repository mirror at <code>https://raw.githubusercontent.com/EnhancedHeuristics/EyeEh/main/site/assets/data/...</code>). If <code>data.eyeeh.ca</code> is unreachable on first launch (for example, outside Canada where EyeEh&rsquo;s Canada-only edge policy applies, or offline), the app displays a clearly labeled bundled Canadian preview snapshot while keeping on-device Probe Lab diagnostics live.</li>
             <li><strong>Optional zero-permission Canadian Region Check:</strong> To display an optional, dismissible notice for visitors outside Canada without requesting GPS permissions, the app queries Cloudflare&rsquo;s edge trace endpoint (<code>https://eyeeh.ca/cdn-cgi/trace</code>, fallback <code>https://1.1.1.1/cdn-cgi/trace</code>) for coarse country code (<code>loc</code>) and edge PoP (<code>colo</code>), supplemented locally by zero-permission telephony country ISO, locale, and timezone signals. This check runs strictly in memory on-device, is never sent back to EyeEh servers, can be disabled in Settings, and automatically exempts Google Play Pre-Launch Report and automated test environments.</li>
             <li><strong>User-initiated Local Probes (Probe Lab):</strong> When you run a probe, your device directly connects to the chosen service or custom target host using System DNS, DNS-over-HTTPS (<code>https://cloudflare-dns.com/dns-query</code>, fallback <code>https://dns.google/resolve</code>), TCP sockets, and HTTPS/TLS/OIDC requests. Results remain on your device unless you choose to copy or share a formatted report using Android&rsquo;s system clipboard or share sheet.</li>
             <li><strong>Optional background outage alerts:</strong> When enabled, Android <code>WorkManager</code> periodically fetches public <code>/v1/status.json</code> directly on your chosen schedule (15 minutes to 6 hours) and posts local notifications on status changes. No Firebase Cloud Messaging (FCM) token or remote push server is used.</li>
@@ -343,7 +343,7 @@
           <ul>
             <li><strong>Website:</strong> Clear your browser&rsquo;s site data or <code>localStorage</code> at any time to remove saved preferences, watchlists, checklists, and builder drafts.</li>
             <li><strong>Android app:</strong> Open <strong>Settings &rarr; Storage</strong> and tap <strong>Clear offline cache</strong> or <strong>Clear probe logs</strong>. To erase all on-device data (including preferences and pinned services), use Android&rsquo;s <strong>App info &rarr; Storage &amp; cache &rarr; Clear storage</strong> or uninstall the app.</li>
-            <li><strong>Breach tip submissions:</strong> Because we do not create user accounts or log raw IPs, we cannot identify anonymous submitters without a receipt ID. If you voluntarily provided optional contact details or wish to request access, correction, or deletion of a staged submission, email <a href="mailto:security@titanhold.ca">security@titanhold.ca</a> with your <code>tip_...</code> receipt ID.</li>
+            <li><strong>Breach tip submissions:</strong> Because we do not create user accounts or log raw IPs, we cannot identify anonymous submitters without a receipt ID. If you voluntarily provided optional contact details or wish to request access, correction, or deletion of a staged submission, email <a href="mailto:security@enhancedheuristics.ca">security@enhancedheuristics.ca</a> with your <code>tip_...</code> receipt ID.</li>
             <li><strong>Complaints:</strong> If you have a privacy concern you believe we have not resolved, you may contact the Office of the Privacy Commissioner of Canada (<a href="https://www.priv.gc.ca/" rel="noopener noreferrer">priv.gc.ca</a>) or your provincial privacy commissioner (such as CAI Qu&eacute;bec, IPC Ontario, OIPC Alberta, or OIPC BC).</li>
           </ul>
         </section>
@@ -364,16 +364,16 @@
             We may update this Privacy Policy as EyeEh evolves or as legal and app-store requirements change. Material
             updates will be published on this page with a revised Effective Date / Last Updated date. Source repositories
             for transparency and issue tracking are publicly hosted at
-            <a href="https://github.com/TitanHold/EyeEh" rel="noopener noreferrer">github.com/TitanHold/EyeEh</a>
+            <a href="https://github.com/EnhancedHeuristics/EyeEh" rel="noopener noreferrer">github.com/EnhancedHeuristics/EyeEh</a>
             (website and platform) and
-            <a href="https://github.com/TitanHold/EyeEh-Android" rel="noopener noreferrer">github.com/TitanHold/EyeEh-Android</a>
+            <a href="https://github.com/EnhancedHeuristics/EyeEh-Android" rel="noopener noreferrer">github.com/EnhancedHeuristics/EyeEh-Android</a>
             (Android app).
           </p>
           <p><strong>Privacy Officer &amp; Security Contact:</strong></p>
           <ul>
-            <li><strong>Email:</strong> <a href="mailto:security@titanhold.ca">security@titanhold.ca</a></li>
+            <li><strong>Email:</strong> <a href="mailto:security@enhancedheuristics.ca">security@enhancedheuristics.ca</a></li>
             <li><strong>Direct Messaging:</strong> +1 (437) 332-1211 via <a href="https://t.me/TitanHoldCA" rel="noopener noreferrer">Telegram (TitanHoldCA)</a> or Signal</li>
-            <li><strong>Security Policy:</strong> <a href="https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">github.com/TitanHold/EyeEh/blob/main/SECURITY.md</a></li>
+            <li><strong>Security Policy:</strong> <a href="https://github.com/EnhancedHeuristics/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">github.com/EnhancedHeuristics/EyeEh/blob/main/SECURITY.md</a></li>
           </ul>
         </section>
       </div>
@@ -404,7 +404,7 @@
             </div>
             <div class="legal-meta-item">
               <dt>Contact :</dt>
-              <dd><a href="mailto:security@titanhold.ca">security@titanhold.ca</a></dd>
+              <dd><a href="mailto:security@enhancedheuristics.ca">security@enhancedheuristics.ca</a></dd>
             </div>
           </dl>
           <nav class="legal-lang-bar" aria-label="Liens rapides de langue">
@@ -451,7 +451,7 @@
                   <td>R&eacute;sum&eacute; assaini volontaire; coordonn&eacute;es de suivi facultatives priv&eacute;es; m&eacute;tadonn&eacute;es p&eacute;riph&eacute;riques sans IP (ASN, pays, PoP, UA). <strong>Aucune adresse IP brute enregistr&eacute;e.</strong></td>
                   <td>Aucun requis. Un identifiant priv&eacute; de re&ccedil;u <code>tip_&lt;hex&gt;</code> est remis.</td>
                   <td>Aucun. Mis en quarantaine priv&eacute;e pour v&eacute;rification humaine; jamais publi&eacute; automatiquement.</td>
-                  <td>&Eacute;crire &agrave; <a href="mailto:security@titanhold.ca">security@titanhold.ca</a> avec l&rsquo;identifiant de re&ccedil;u pour demander l&rsquo;acc&egrave;s ou la suppression.</td>
+                  <td>&Eacute;crire &agrave; <a href="mailto:security@enhancedheuristics.ca">security@enhancedheuristics.ca</a> avec l&rsquo;identifiant de re&ccedil;u pour demander l&rsquo;acc&egrave;s ou la suppression.</td>
                 </tr>
                 <tr>
                   <th scope="row">Explorateur de donn&eacute;es gouvernementales ouvertes (<code>govdata.eyeeh.ca</code> et <code>govdata-api.eyeeh.ca</code>)</th>
@@ -568,7 +568,7 @@
           <ul>
             <li><strong>Permissions utilis&eacute;es :</strong> <code>INTERNET</code> (t&eacute;l&eacute;chargement des flux publics et sondes lanc&eacute;es par l&rsquo;utilisateur), <code>ACCESS_NETWORK_STATE</code> (d&eacute;tection locale Wi-Fi/cellulaire/VPN/r&eacute;seau mesur&eacute;), et <code>POST_NOTIFICATIONS</code> (optionnelle sous Android 13+, uniquement si vous activez les alertes locales dans Param&egrave;tres).</li>
             <li><strong>Stockage local uniquement :</strong> Pr&eacute;f&eacute;rences dans Jetpack DataStore (<code>eyeeh_prefs</code>, incluant une URL HTTPS de point de terminaison BYOS personnalis&eacute;e facultative) et cache/historique de sondes dans Room SQLite (<code>eyeeh_local.db</code>). Les r&egrave;gles <code>backup_rules.xml</code> et <code>data_extraction_rules.xml</code> excluent explicitement <code>eyeeh_local.db</code> de la sauvegarde infonuagique Android et des transferts entre appareils; seules les pr&eacute;f&eacute;rences l&eacute;g&egrave;res rel&egrave;vent de vos param&egrave;tres syst&egrave;me Android.</li>
-            <li><strong>Connexions r&eacute;seau HTTPS transparentes, aper&ccedil;u r&eacute;gional et repli GitHub :</strong> L&rsquo;application impose HTTPS (<code>cleartextTrafficPermitted="false"</code>) et r&eacute;cup&egrave;re les flux JSON/SVG publics depuis <code>https://data.eyeeh.ca</code> (ou votre point de terminaison HTTPS BYOS personnalis&eacute;) et <code>https://eyeeh.ca/assets/data/...</code> (avec repli automatique vers le miroir GitHub public <code>https://raw.githubusercontent.com/TitanHold/EyeEh/main/site/assets/data/...</code>). Hors du Canada ou hors ligne au premier lancement, un instantan&eacute; canadien d&rsquo;aper&ccedil;u int&eacute;gr&eacute; et clairement identifi&eacute; s&rsquo;affiche tandis que les sondes locales restent actives.</li>
+            <li><strong>Connexions r&eacute;seau HTTPS transparentes, aper&ccedil;u r&eacute;gional et repli GitHub :</strong> L&rsquo;application impose HTTPS (<code>cleartextTrafficPermitted="false"</code>) et r&eacute;cup&egrave;re les flux JSON/SVG publics depuis <code>https://data.eyeeh.ca</code> (ou votre point de terminaison HTTPS BYOS personnalis&eacute;) et <code>https://eyeeh.ca/assets/data/...</code> (avec repli automatique vers le miroir GitHub public <code>https://raw.githubusercontent.com/EnhancedHeuristics/EyeEh/main/site/assets/data/...</code>). Hors du Canada ou hors ligne au premier lancement, un instantan&eacute; canadien d&rsquo;aper&ccedil;u int&eacute;gr&eacute; et clairement identifi&eacute; s&rsquo;affiche tandis que les sondes locales restent actives.</li>
             <li><strong>V&eacute;rification r&eacute;gionale canadienne optionnelle :</strong> Interroge la trace Cloudflare (<code>eyeeh.ca/cdn-cgi/trace</code>, repli <code>1.1.1.1/cdn-cgi/trace</code>) pour le code pays approximatif (<code>loc</code>) et le point de pr&eacute;sence (<code>colo</code>), ainsi que des signaux locaux sans permission (code pays op&eacute;rateur/SIM, langue, fuseau horaire). &Eacute;valu&eacute;e uniquement en m&eacute;moire sur l&rsquo;appareil, d&eacute;sactivable dans Param&egrave;tres, et automatiquement exempt&eacute;e pour les v&eacute;rifications automatis&eacute;es Google Play.</li>
             <li><strong>Sondes locales (Laboratoire de sondes) :</strong> Les tests DNS syst&egrave;me, DoH (<code>cloudflare-dns.com</code> / repli <code>dns.google</code>), TCP et HTTPS/OIDC sont ex&eacute;cut&eacute;s directement depuis votre appareil vers les cibles choisies. Les r&eacute;sultats demeurent locaux sauf partage manuel de votre part.</li>
             <li><strong>Alertes d&rsquo;interruption locales et liens profonds :</strong> Planifi&eacute;es localement par Android <code>WorkManager</code> (de 15 min &agrave; 6 h) sans serveur de notifications push ni jeton FCM. Les liens profonds (App Links) correspondant &agrave; <code>https://eyeeh.ca/?watch=...</code> sont analys&eacute;s localement sur l&rsquo;appareil uniquement pour importer une liste de suivi de services.</li>
@@ -596,7 +596,7 @@
           <ul>
             <li><strong>Site Web :</strong> Effacez les donn&eacute;es de navigation / <code>localStorage</code> dans votre navigateur &agrave; tout moment.</li>
             <li><strong>Application Android :</strong> Ouvrez <strong>Param&egrave;tres &rarr; Stockage</strong> pour vider le cache hors ligne ou effacer l&rsquo;historique des sondes, ou effacez les donn&eacute;es de l&rsquo;application / d&eacute;sinstallez-la dans Android.</li>
-            <li><strong>Signalements :</strong> &Eacute;crivez &agrave; <a href="mailto:security@titanhold.ca">security@titanhold.ca</a> en mentionnant votre identifiant de re&ccedil;u (<code>tip_...</code>) pour demander l&rsquo;acc&egrave;s, la rectification ou la suppression de vos coordonn&eacute;es facultatives ou de votre signalement.</li>
+            <li><strong>Signalements :</strong> &Eacute;crivez &agrave; <a href="mailto:security@enhancedheuristics.ca">security@enhancedheuristics.ca</a> en mentionnant votre identifiant de re&ccedil;u (<code>tip_...</code>) pour demander l&rsquo;acc&egrave;s, la rectification ou la suppression de vos coordonn&eacute;es facultatives ou de votre signalement.</li>
             <li><strong>Recours :</strong> Vous pouvez soumettre une plainte au Commissariat &agrave; la protection de la vie priv&eacute;e du Canada (<a href="https://www.priv.gc.ca/fr/" rel="noopener noreferrer">priv.gc.ca</a>), &agrave; la Commission d&rsquo;acc&egrave;s &agrave; l&rsquo;information du Qu&eacute;bec (<a href="https://www.cai.gouv.qc.ca/" rel="noopener noreferrer">cai.gouv.qc.ca</a>) ou &agrave; votre commissaire provincial.</li>
           </ul>
         </section>
@@ -615,14 +615,14 @@
           <p>
             Toute mise &agrave; jour de cette politique sera publi&eacute;e sur cette page avec une nouvelle date de mise
             &agrave; jour. Code source public :
-            <a href="https://github.com/TitanHold/EyeEh" rel="noopener noreferrer">github.com/TitanHold/EyeEh</a> (site Web)
-            et <a href="https://github.com/TitanHold/EyeEh-Android" rel="noopener noreferrer">github.com/TitanHold/EyeEh-Android</a>
+            <a href="https://github.com/EnhancedHeuristics/EyeEh" rel="noopener noreferrer">github.com/EnhancedHeuristics/EyeEh</a> (site Web)
+            et <a href="https://github.com/EnhancedHeuristics/EyeEh-Android" rel="noopener noreferrer">github.com/EnhancedHeuristics/EyeEh-Android</a>
             (application Android).
           </p>
           <ul>
-            <li><strong>Courriel :</strong> <a href="mailto:security@titanhold.ca">security@titanhold.ca</a></li>
+            <li><strong>Courriel :</strong> <a href="mailto:security@enhancedheuristics.ca">security@enhancedheuristics.ca</a></li>
             <li><strong>Messagerie directe :</strong> +1 (437) 332-1211 via <a href="https://t.me/TitanHoldCA" rel="noopener noreferrer">Telegram (TitanHoldCA)</a> ou Signal</li>
-            <li><strong>Politique de s&eacute;curit&eacute; :</strong> <a href="https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">github.com/TitanHold/EyeEh/blob/main/SECURITY.md</a></li>
+            <li><strong>Politique de s&eacute;curit&eacute; :</strong> <a href="https://github.com/EnhancedHeuristics/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">github.com/EnhancedHeuristics/EyeEh/blob/main/SECURITY.md</a></li>
           </ul>
         </section>
       </section>
@@ -654,17 +654,17 @@
           <span aria-hidden="true">&middot;</span>
           <a href="/builder/">Custom Builder</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="mailto:security@titanhold.ca">security@titanhold.ca</a>
+          <a href="mailto:security@enhancedheuristics.ca">security@enhancedheuristics.ca</a>
           <span aria-hidden="true">&middot;</span>
           <span>+1 (437) 332-1211 (<a href="https://t.me/TitanHoldCA" rel="noopener noreferrer">Telegram TitanHoldCA</a> / Signal)</span>
           <span aria-hidden="true">&middot;</span>
-          <a href="https://github.com/TitanHold/EyeEh" rel="noopener noreferrer">GitHub Repository</a>
+          <a href="https://github.com/EnhancedHeuristics/EyeEh" rel="noopener noreferrer">GitHub Repository</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="https://github.com/TitanHold/EyeEh-Android" rel="noopener noreferrer">Android App</a>
+          <a href="https://github.com/EnhancedHeuristics/EyeEh-Android" rel="noopener noreferrer">Android App</a>
           <span aria-hidden="true">&middot;</span>
           <a href="/privacy/" aria-current="page">Privacy Policy</a>
           <span aria-hidden="true">&middot;</span>
-          <a href="https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">Security Policy</a>
+          <a href="https://github.com/EnhancedHeuristics/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">Security Policy</a>
           <span aria-hidden="true">&middot;</span>
           <span>Apache-2.0 License &copy; 2026 Andrew Paolucci</span>
         </p>

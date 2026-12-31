@@ -41,7 +41,7 @@ DEFAULT_ATLAS_CONFIG = REPO_ROOT / "config" / "atlas.json"
 DEFAULT_JSON_OUT = REPO_ROOT / "site" / "assets" / "data" / "satellites-tle.json"
 DEFAULT_TLE_DIR = REPO_ROOT / "site" / "assets" / "data" / "tle"
 
-USER_AGENT = "EyeEh-AtlasTLE/1.0 (+https://eyeeh.ca/atlas/; security@titanhold.ca)"
+USER_AGENT = "EyeEh-AtlasTLE/1.0 (+https://eyeeh.ca/atlas/; security@enhancedheuristics.ca)"
 SATCAT_URL = "https://celestrak.org/pub/satcat.csv"
 ACTIVE_TLE_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle"
 TLE_API_BASE = "https://tle.ivanstanojevic.me/api/tle/"

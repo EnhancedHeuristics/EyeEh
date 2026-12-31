@@ -10,8 +10,8 @@ We take the security of **EyeEh** and all in-scope public endpoints seriously:
 
 ## Reporting a Vulnerability
 
-- **Primary (Preferred):** [GitHub Private Vulnerability Reporting](https://github.com/TitanHold/EyeEh/security/advisories/new)
-- **Secondary:** `security@titanhold.ca` — please include the 64-character SHA-256 commit hash or release tag, impact assessment, minimal reproduction steps, and any suggested fix.
+- **Primary (Preferred):** [GitHub Private Vulnerability Reporting](https://github.com/EnhancedHeuristics/EyeEh/security/advisories/new)
+- **Secondary:** `security@enhancedheuristics.ca` — please include the 64-character SHA-256 commit hash or release tag, impact assessment, minimal reproduction steps, and any suggested fix.
 - **Direct Messaging:** `+1 (437) 332-1211` via Telegram ([`TitanHoldCA`](https://t.me/TitanHoldCA)) or Signal.
 
 ## Response & Disclosure

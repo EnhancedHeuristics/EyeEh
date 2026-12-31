@@ -877,7 +877,7 @@ class TestIntelligencePipeline(unittest.TestCase):
             self.assertIn(f'data-entities-url="/assets/data/entities-index.json?v={ent_h}"', text)
             self.assertIn(f'data-litigation-url="/assets/data/litigation-feed.json?v={lit_h}"', text)
             self.assertIn('id="footer-non-affiliation"', text)
-            self.assertIn("https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md", text)
+            self.assertIn("https://github.com/EnhancedHeuristics/EyeEh/blob/main/SECURITY.md", text)
 
     def test_ingest_eyeeh_breaches_restores_prior_impacts_on_partial_403(self) -> None:
         idx = si.EntityIndex()

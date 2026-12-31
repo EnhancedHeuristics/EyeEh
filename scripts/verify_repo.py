@@ -2101,9 +2101,9 @@ def verify_site(repo_root: Path, services_config: dict | None = None) -> None:
         raise AssertionError(
             f"site/.well-known/security.txt Expires timestamp is in the past: {raw_expires!r}"
         )
-    if not any(line == "Contact: mailto:security@titanhold.ca" for line in sec_txt_lines):
+    if not any(line == "Contact: mailto:security@enhancedheuristics.ca" for line in sec_txt_lines):
         raise AssertionError(
-            "site/.well-known/security.txt missing Contact: mailto:security@titanhold.ca"
+            "site/.well-known/security.txt missing Contact: mailto:security@enhancedheuristics.ca"
         )
     if not any(
         line == "Canonical: https://eyeeh.ca/.well-known/security.txt"

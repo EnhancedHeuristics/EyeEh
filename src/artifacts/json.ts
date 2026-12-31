@@ -1369,7 +1369,7 @@ export function buildNetworkCaJson(input: NetworkCaJsonInput): Record<string, un
     schema_version: 1,
     country: "CA",
     generated_at: generatedAt,
-    attribution_notice: `${IODA_ATTRIBUTION} RIPEstat & RIPE Atlas data provided by RIPE NCC (sourceapp=eyeeh-titanhold). IXP data from PeeringDB. ${RADAR_ATTRIBUTION}. External Hurricane Electric BGP Toolkit links (bgp.he.net) are link-only and never scraped.`,
+    attribution_notice: `${IODA_ATTRIBUTION} RIPEstat & RIPE Atlas data provided by RIPE NCC (sourceapp=eyeeh-enhancedheuristics). IXP data from PeeringDB. ${RADAR_ATTRIBUTION}. External Hurricane Electric BGP Toolkit links (bgp.he.net) are link-only and never scraped.`,
     portal_links: {
       radar_ca: "https://radar.cloudflare.com/ca",
       bgp_he_ca: "https://bgp.he.net/country/CA",

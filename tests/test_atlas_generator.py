@@ -82,7 +82,7 @@ class TestAtlasGenerator(unittest.TestCase):
     def test_e10_footer_atomic_write_and_workflow_guards(self) -> None:
         html_text = (REPO_ROOT / "site" / "atlas" / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="footer-non-affiliation"', html_text)
-        self.assertIn("https://github.com/TitanHold/EyeEh/blob/main/SECURITY.md", html_text)
+        self.assertIn("https://github.com/EnhancedHeuristics/EyeEh/blob/main/SECURITY.md", html_text)
 
         build_src = (REPO_ROOT / "scripts" / "build_atlas.py").read_text(encoding="utf-8")
         self.assertIn("os.replace", build_src)
