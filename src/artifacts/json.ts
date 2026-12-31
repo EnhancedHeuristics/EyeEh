@@ -5,7 +5,7 @@
  */
 
 import { BREACH_SOURCES } from "../adapters/breach-feeds.ts";
-import { IODA_ATTRIBUTION } from "../adapters/network-health.ts";
+import { IODA_ATTRIBUTION, parseDnssecPostureMetaSnapshot } from "../adapters/network-health.ts";
 import type { AtlasCaSummary, CaCountryStats, CaIxpEntry } from "../adapters/network-health.ts";
 import { RADAR_ATTRIBUTION } from "../adapters/radar-ca.ts";
 import type { RadarCaSummary } from "../adapters/radar-ca.ts";
@@ -15,7 +15,7 @@ import type { AdvisorySignalItem } from "../accuracy/confidence.ts";
 import type { AccuracySnapshot, EnrichedServiceStateRow } from "../accuracy/correlation.ts";
 import type { ConfidenceLevel, VantageHoldSummary } from "../accuracy/types.ts";
 import { STATUS_RANK } from "../catalog.ts";
-import { toHourBucketMs } from "../d1-ledger.ts";
+import { DNS_DNSSEC_POSTURE_META_KEY, toHourBucketMs } from "../d1-ledger.ts";
 import type { ProvinceCode } from "../geo-ca.ts";
 import { CANADIAN_NETWORKS, DNS_RESOLVER_PROBES, buildAsnExternalLinks } from "../network-registry.ts";
 import { deriveCaImpacted, validateHttpsUrl, validatePublicHttpsUrl } from "../sanitize.ts";
@@ -1244,8 +1244,12 @@ export function buildNetworkCaJson(input: NetworkCaJsonInput): Record<string, un
     };
   });
 
+  const dnssecPostureSnap = parseDnssecPostureMetaSnapshot(
+    metaByKey.get(DNS_DNSSEC_POSTURE_META_KEY)?.payload_json,
+  );
   const dnsOut = DNS_RESOLVER_PROBES.map((cfg) => {
     const row = dnsByKey.get(cfg.key);
+    const postureEntry = dnssecPostureSnap.resolvers[cfg.key] ?? null;
     return {
       key: cfg.key,
       label: cfg.label,
@@ -1259,6 +1263,8 @@ export function buildNetworkCaJson(input: NetworkCaJsonInput): Record<string, un
       dns_status: row?.dns_status ?? null,
       dnssec_ad: row?.dnssec_ad === 1 ? true : row?.dnssec_ad === 0 ? false : null,
       answer_count: row?.answer_count ?? null,
+      dnssec_algorithms: postureEntry ? postureEntry.algorithms : null,
+      dnssec_posture: postureEntry ? postureEntry.posture : null,
       status_detail: row?.status_detail ?? "Awaiting probe",
       checked_at: row?.checked_at_ms ? toIsoOrNull(row.checked_at_ms) : null,
     };
@@ -1347,6 +1353,10 @@ export function buildNetworkCaJson(input: NetworkCaJsonInput): Record<string, un
     networks_unknown: networksOut.filter((n) => n.status === "unknown").length,
     dns_healthy: dnsOut.filter((d) => d.status === "operational").length,
     dns_total: dnsOut.length,
+    dns_pqc_ready: dnsOut.filter((d) => d.dnssec_posture === "pqc_ready").length,
+    dns_cnsa_interim: dnsOut.filter((d) => d.dnssec_posture === "cnsa_interim_compliant").length,
+    dns_transitional: dnsOut.filter((d) => d.dnssec_posture === "transitional").length,
+    dns_pre_2028_deprecated: dnsOut.filter((d) => d.dnssec_posture === "pre_2028_deprecated").length,
     vendor_dns_checked: vendorDnsEntries.length,
     vendor_dns_healthy: vendorDnsEntries.filter((v) => v.status === "operational").length,
     vendor_dns_dnssec: vendorDnsEntries.filter((v) => v.dnssec_ad === true).length,

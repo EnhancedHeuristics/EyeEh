@@ -10,6 +10,7 @@
  *  - PeeringDB (24h): Canadian Internet Exchange Points (TorIX, ONIX, YYCIX, CANIX, VANIX, MBIX, etc.)
  */
 
+import { DNS_DNSSEC_POSTURE_META_KEY } from "../d1-ledger.ts";
 import {
   CANADIAN_NETWORKS,
   CANADIAN_NETWORKS_BY_ASN,
@@ -30,6 +31,10 @@ import {
 } from "../sanitize.ts";
 import type {
   BreachSeverity,
+  DnssecAlgorithmInfo,
+  DnssecPostureMetaSnapshot,
+  DnssecPostureStatus,
+  DnssecResolverPosture,
   FeedSyncStateRow,
   FetchLike,
   NetworkDnsStateRow,
@@ -246,6 +251,257 @@ export function parseDnsWireHeader(bytes: Uint8Array): {
   const truncated = (flags & 0x0200) !== 0;
   const answerCount = (bytes[6] << 8) | bytes[7];
   return { rcode, ad, truncated, answerCount };
+}
+
+const DNSSEC_ALG_MNEMONICS: Readonly<Record<number, string>> = {
+  1: "RSAMD5",
+  3: "DSA",
+  5: "RSASHA1",
+  6: "DSA-NSEC3-SHA1",
+  7: "RSASHA1-NSEC3-SHA1",
+  8: "RSASHA256",
+  10: "RSASHA512",
+  12: "ECC-GOST",
+  13: "ECDSAP256SHA256",
+  14: "ECDSAP384SHA384",
+  15: "ED25519",
+  16: "ED448",
+};
+
+export function dnssecAlgorithmMnemonic(alg: number): string {
+  return DNSSEC_ALG_MNEMONICS[alg] ?? `ALG-${alg}`;
+}
+
+/**
+ * Classifies an IANA DNSSEC algorithm number per Dec 30, 2026 USG/NIST guidance:
+ * - Alg 13 (ECDSAP256SHA256), Alg 15 (ED25519), and legacy SHA-1/RSA-MD5/GOST: "pre_2028_deprecated"
+ * - Alg 14 (ECDSAP384SHA384) and Alg 16 (ED448): "cnsa_interim_compliant"
+ * - Alg 8 (RSASHA256) and Alg 10 (RSASHA512): "transitional"
+ */
+export function classifyDnssecAlgorithm(alg: number): DnssecPostureStatus {
+  switch (alg) {
+    case 13:
+    case 15:
+    case 1:
+    case 3:
+    case 5:
+    case 6:
+    case 7:
+    case 12:
+      return "pre_2028_deprecated";
+    case 14:
+    case 16:
+      return "cnsa_interim_compliant";
+    case 8:
+    case 10:
+      return "transitional";
+    default:
+      return "unknown";
+  }
+}
+
+export function classifyDnssecPosture(algorithms: readonly number[]): DnssecPostureStatus {
+  const valid = [...new Set(algorithms.filter((a) => Number.isInteger(a) && a >= 0 && a <= 255))];
+  if (valid.length === 0) return "unknown";
+  const classes = valid.map(classifyDnssecAlgorithm);
+  if (classes.includes("pre_2028_deprecated")) return "pre_2028_deprecated";
+  if (classes.includes("transitional")) return "transitional";
+  if (classes.includes("cnsa_interim_compliant")) return "cnsa_interim_compliant";
+  if (classes.every((c) => c === "pqc_ready")) return "pqc_ready";
+  return "unknown";
+}
+
+function buildResolverPosture(
+  rrTypesByAlg: ReadonlyMap<number, Set<"DNSKEY" | "RRSIG">>,
+): DnssecResolverPosture {
+  const sortedAlgs = [...rrTypesByAlg.keys()].sort((a, b) => a - b);
+  const algorithms: DnssecAlgorithmInfo[] = sortedAlgs.map((alg) => ({
+    algorithm: alg,
+    mnemonic: dnssecAlgorithmMnemonic(alg),
+    posture: classifyDnssecAlgorithm(alg),
+    rr_types: [...(rrTypesByAlg.get(alg) ?? [])].sort() as ("DNSKEY" | "RRSIG")[],
+  }));
+  return {
+    algorithms,
+    posture: classifyDnssecPosture(sortedAlgs),
+  };
+}
+
+function recordDnssecAlg(
+  rrTypesByAlg: Map<number, Set<"DNSKEY" | "RRSIG">>,
+  alg: number,
+  rrType: "DNSKEY" | "RRSIG",
+): void {
+  if (!Number.isInteger(alg) || alg < 0 || alg > 255) return;
+  let set = rrTypesByAlg.get(alg);
+  if (!set) {
+    set = new Set<"DNSKEY" | "RRSIG">();
+    rrTypesByAlg.set(alg, set);
+  }
+  set.add(rrType);
+}
+
+/**
+ * Bounds-checked RFC 1035 DNS wire-format name skipper supporting uncompressed labels (<= 63)
+ * and compression pointers ((b & 0xC0) == 0xC0) with step/bounds guards.
+ */
+export function skipDnsWireName(bytes: Uint8Array, offset: number): number | null {
+  if (offset < 0 || offset >= bytes.byteLength) return null;
+  let pos = offset;
+  let steps = 0;
+  const maxSteps = bytes.byteLength;
+  while (pos < bytes.byteLength && steps <= maxSteps) {
+    steps += 1;
+    const len = bytes[pos];
+    if (len === 0) {
+      return pos + 1;
+    }
+    if ((len & 0xc0) === 0xc0) {
+      if (pos + 1 >= bytes.byteLength) return null;
+      const ptr = ((len & 0x3f) << 8) | bytes[pos + 1];
+      if (ptr >= bytes.byteLength || ptr === pos) return null;
+      return pos + 2;
+    }
+    if ((len & 0xc0) !== 0 || len > 63) {
+      return null;
+    }
+    pos += 1 + len;
+    if (pos > bytes.byteLength) return null;
+  }
+  return null;
+}
+
+/** Extracts DNSKEY (type 48, token [2]) and RRSIG (type 46, token [1]) algorithms from DoH JSON. */
+export function parseDohJsonDnssecAlgorithms(jsonBody: string): DnssecResolverPosture {
+  const rrTypesByAlg = new Map<number, Set<"DNSKEY" | "RRSIG">>();
+  try {
+    const obj = JSON.parse(jsonBody) as Record<string, unknown>;
+    const answers = Array.isArray(obj.Answer) ? obj.Answer : [];
+    for (let i = 0; i < answers.length && i < 64; i += 1) {
+      const item = answers[i];
+      if (typeof item !== "object" || item === null) continue;
+      const ans = item as Record<string, unknown>;
+      const rrType = typeof ans.type === "number" ? Math.trunc(ans.type) : 0;
+      const data = typeof ans.data === "string" ? ans.data.trim() : "";
+      if (!data) continue;
+      if (rrType === 48) {
+        const tokens = data.split(/\s+/);
+        if (tokens.length >= 3 && /^\d{1,3}$/.test(tokens[2])) {
+          recordDnssecAlg(rrTypesByAlg, Number.parseInt(tokens[2], 10), "DNSKEY");
+        }
+      } else if (rrType === 46) {
+        const tokens = data.split(/\s+/);
+        if (tokens.length >= 2 && /^\d{1,3}$/.test(tokens[1])) {
+          recordDnssecAlg(rrTypesByAlg, Number.parseInt(tokens[1], 10), "RRSIG");
+        }
+      }
+    }
+  } catch {
+    return { algorithms: [], posture: "unknown" };
+  }
+  return buildResolverPosture(rrTypesByAlg);
+}
+
+/**
+ * Extracts DNSKEY (TYPE 48, RDATA[3]) and RRSIG (TYPE 46, RDATA[2]) algorithms
+ * from an RFC 1035 / RFC 4034 DNS wire-format response with full bounds checking.
+ */
+export function parseDohWireDnssecAlgorithms(bytes: Uint8Array): DnssecResolverPosture {
+  const header = parseDnsWireHeader(bytes);
+  if (!header) return { algorithms: [], posture: "unknown" };
+  const qdcount = (bytes[4] << 8) | bytes[5];
+  const ancount = header.answerCount;
+  let pos = 12;
+
+  for (let q = 0; q < qdcount && q < 64; q += 1) {
+    const afterName = skipDnsWireName(bytes, pos);
+    if (afterName === null || afterName + 4 > bytes.byteLength) {
+      return { algorithms: [], posture: "unknown" };
+    }
+    pos = afterName + 4;
+  }
+
+  const rrTypesByAlg = new Map<number, Set<"DNSKEY" | "RRSIG">>();
+  for (let a = 0; a < ancount && a < 64 && pos < bytes.byteLength; a += 1) {
+    const afterName = skipDnsWireName(bytes, pos);
+    if (afterName === null || afterName + 10 > bytes.byteLength) {
+      break;
+    }
+    const rrType = (bytes[afterName] << 8) | bytes[afterName + 1];
+    const rdLength = (bytes[afterName + 8] << 8) | bytes[afterName + 9];
+    const rdataStart = afterName + 10;
+    const rdataEnd = rdataStart + rdLength;
+    if (rdataEnd > bytes.byteLength) {
+      break;
+    }
+    if (rrType === 48 && rdLength >= 4) {
+      recordDnssecAlg(rrTypesByAlg, bytes[rdataStart + 3], "DNSKEY");
+    } else if (rrType === 46 && rdLength >= 18) {
+      recordDnssecAlg(rrTypesByAlg, bytes[rdataStart + 2], "RRSIG");
+    }
+    pos = rdataEnd;
+  }
+  return buildResolverPosture(rrTypesByAlg);
+}
+
+const VALID_POSTURE_STATUSES: ReadonlySet<string> = new Set<string>([
+  "pqc_ready",
+  "cnsa_interim_compliant",
+  "transitional",
+  "pre_2028_deprecated",
+  "unknown",
+]);
+
+export function parseDnssecPostureMetaSnapshot(
+  rawJson: string | null | undefined,
+): DnssecPostureMetaSnapshot {
+  const empty: DnssecPostureMetaSnapshot = { resolvers: {} };
+  if (!rawJson) return empty;
+  try {
+    const parsed = JSON.parse(rawJson) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return empty;
+    }
+    const rawResolvers = (parsed as Record<string, unknown>).resolvers;
+    if (typeof rawResolvers !== "object" || rawResolvers === null || Array.isArray(rawResolvers)) {
+      return empty;
+    }
+    const cleanResolvers: Record<string, DnssecResolverPosture> = {};
+    for (const [key, val] of Object.entries(rawResolvers as Record<string, unknown>)) {
+      if (typeof val !== "object" || val === null || Array.isArray(val)) continue;
+      const entry = val as Record<string, unknown>;
+      const rawAlgs = Array.isArray(entry.algorithms) ? entry.algorithms : [];
+      const rrTypesByAlg = new Map<number, Set<"DNSKEY" | "RRSIG">>();
+      for (const item of rawAlgs) {
+        if (typeof item !== "object" || item === null) continue;
+        const a = item as Record<string, unknown>;
+        const alg = typeof a.algorithm === "number" ? Math.trunc(a.algorithm) : -1;
+        if (alg < 0 || alg > 255) continue;
+        const rrTypes = Array.isArray(a.rr_types) ? a.rr_types : [];
+        let hasValidRr = false;
+        for (const rt of rrTypes) {
+          if (rt === "DNSKEY" || rt === "RRSIG") {
+            recordDnssecAlg(rrTypesByAlg, alg, rt);
+            hasValidRr = true;
+          }
+        }
+        if (!hasValidRr && !rrTypesByAlg.has(alg)) {
+          rrTypesByAlg.set(alg, new Set<"DNSKEY" | "RRSIG">());
+        }
+      }
+      const built = buildResolverPosture(rrTypesByAlg);
+      const rawPosture = typeof entry.posture === "string" && VALID_POSTURE_STATUSES.has(entry.posture)
+        ? (entry.posture as DnssecPostureStatus)
+        : built.posture;
+      cleanResolvers[key] = {
+        algorithms: built.algorithms,
+        posture: built.algorithms.length > 0 ? built.posture : rawPosture,
+      };
+    }
+    return { resolvers: cleanResolvers };
+  } catch {
+    return empty;
+  }
 }
 
 export function parseDohJsonResponse(
@@ -780,6 +1036,12 @@ export async function fetchDueCanadianNetworkHealth(
     result.fetchedSources.push("net_doh_ca");
     let lastStatus = 200;
     let anyFail = false;
+    const postureResolvers: Record<string, DnssecResolverPosture> = {
+      ...parseDnssecPostureMetaSnapshot(
+        existingMeta?.get(DNS_DNSSEC_POSTURE_META_KEY)?.payload_json,
+      ).resolvers,
+    };
+    let postureUpdated = false;
     for (const resolver of DNS_RESOLVER_PROBES) {
       if (result.fetchCount >= MAX_NETWORK_FETCHES_PER_TICK) break;
       result.fetchCount += 1;
@@ -813,9 +1075,12 @@ export async function fetchDueCanadianNetworkHealth(
             });
           } else {
             lastStatus = res.status;
-            result.dnsUpdates.push(
-              parseDohWireResponse(resolver, res.bytes, res.status, res.latencyMs, nowMs),
-            );
+            const row = parseDohWireResponse(resolver, res.bytes, res.status, res.latencyMs, nowMs);
+            result.dnsUpdates.push(row);
+            if (row.status !== "unknown") {
+              postureResolvers[resolver.key] = parseDohWireDnssecAlgorithms(res.bytes);
+              postureUpdated = true;
+            }
           }
         } else {
           const res = await fetchQuarantined(resolver.endpoint_url, hosts, {
@@ -825,9 +1090,12 @@ export async function fetchDueCanadianNetworkHealth(
             maxBytes: 32_768,
           });
           lastStatus = res.status;
-          result.dnsUpdates.push(
-            parseDohJsonResponse(resolver, res.body, res.status, res.latencyMs, nowMs),
-          );
+          const row = parseDohJsonResponse(resolver, res.body, res.status, res.latencyMs, nowMs);
+          result.dnsUpdates.push(row);
+          if (row.status !== "unknown") {
+            postureResolvers[resolver.key] = parseDohJsonDnssecAlgorithms(res.body);
+            postureUpdated = true;
+          }
         }
       } catch (err) {
         anyFail = true;
@@ -850,6 +1118,17 @@ export async function fetchDueCanadianNetworkHealth(
           checked_at_ms: nowMs,
         });
       }
+    }
+    if (postureUpdated) {
+      const sortedPostureResolvers: Record<string, DnssecResolverPosture> = {};
+      for (const k of Object.keys(postureResolvers).sort()) {
+        sortedPostureResolvers[k] = postureResolvers[k];
+      }
+      result.metaUpdates.push({
+        meta_key: DNS_DNSSEC_POSTURE_META_KEY,
+        payload_json: JSON.stringify({ resolvers: sortedPostureResolvers }),
+        updated_at_ms: nowMs,
+      });
     }
     if (anyFail) result.failedSources.push("net_doh_ca");
     pushSync("net_doh_ca", anyFail && lastStatus >= 200 && lastStatus < 400 ? 207 : lastStatus);

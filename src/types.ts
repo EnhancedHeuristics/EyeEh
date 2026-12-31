@@ -540,6 +540,29 @@ export interface NetworkMetaRow {
   updated_at_ms: number;
 }
 
+export type DnssecPostureStatus =
+  | "pqc_ready"
+  | "cnsa_interim_compliant"
+  | "transitional"
+  | "pre_2028_deprecated"
+  | "unknown";
+
+export interface DnssecAlgorithmInfo {
+  readonly algorithm: number;
+  readonly mnemonic: string;
+  readonly posture: DnssecPostureStatus;
+  readonly rr_types: readonly ("DNSKEY" | "RRSIG")[];
+}
+
+export interface DnssecResolverPosture {
+  readonly algorithms: readonly DnssecAlgorithmInfo[];
+  readonly posture: DnssecPostureStatus;
+}
+
+export interface DnssecPostureMetaSnapshot {
+  readonly resolvers: Readonly<Record<string, DnssecResolverPosture>>;
+}
+
 /* Minimal structural Cloudflare Workers binding interfaces (zero @cloudflare/workers-types dep) */
 
 export interface D1Meta {

@@ -2345,6 +2345,8 @@ export async function reconcileVanishedRadarEvents(
   return sumD1Meta(res);
 }
 
+export const DNS_DNSSEC_POSTURE_META_KEY = "dns_dnssec_posture";
+
 export async function loadNetworkMeta(
   db: D1LikeDatabase,
 ): Promise<D1RowsResult<NetworkMetaRow>> {
