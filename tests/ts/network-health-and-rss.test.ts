@@ -1384,7 +1384,8 @@ describe("DNSSEC algorithm extraction & Dec 2026 PQC/P-384 posture classificatio
     ]);
 
     const res = await fetchDueCanadianNetworkHealth(new Map(), new Map(), now, async (url) => {
-      if (url.includes("cloudflare-dns.com")) {
+      const hostname = new URL(url).hostname;
+      if (hostname === "cloudflare-dns.com") {
         return new Response(
           JSON.stringify({
             Status: 0,
@@ -1394,7 +1395,7 @@ describe("DNSSEC algorithm extraction & Dec 2026 PQC/P-384 posture classificatio
           { status: 200, headers: { "content-type": "application/dns-json" } },
         );
       }
-      if (url.includes("dns.google")) {
+      if (hostname === "dns.google") {
         return new Response(
           JSON.stringify({
             Status: 0,
@@ -1404,7 +1405,7 @@ describe("DNSSEC algorithm extraction & Dec 2026 PQC/P-384 posture classificatio
           { status: 200, headers: { "content-type": "application/dns-json" } },
         );
       }
-      if (url.includes("canadianshield.cira.ca")) {
+      if (hostname === "private.canadianshield.cira.ca") {
         return new Response(wire14, {
           status: 200,
           headers: { "content-type": "application/dns-message" },
