@@ -15,10 +15,15 @@ import {
 import {
   IODA_BASELINE_FREEZE_MAX_MS,
   MAX_NETWORK_FETCHES_PER_TICK,
+  classifyDnssecAlgorithm,
+  classifyDnssecPosture,
   deriveIspStatus,
   fetchDueCanadianNetworkHealth,
   parseDnsWireHeader,
+  parseDnssecPostureMetaSnapshot,
+  parseDohJsonDnssecAlgorithms,
   parseDohJsonResponse,
+  parseDohWireDnssecAlgorithms,
   parseDohWireResponse,
   parseIodaEventsJson,
   parseIodaSignalsJson,
@@ -28,9 +33,10 @@ import {
   parseRipestatAsOverviewJson,
   parseRipestatCountryStatsJson,
   parseRipestatRoutingStatusJson,
+  skipDnsWireName,
 } from "../../src/adapters/network-health.ts";
 import { fetchRadarCaSummary, parseRadarOutageEvents } from "../../src/adapters/radar-ca.ts";
-import { reconcileVanishedRadarEvents } from "../../src/d1-ledger.ts";
+import { DNS_DNSSEC_POSTURE_META_KEY, reconcileVanishedRadarEvents } from "../../src/d1-ledger.ts";
 import { buildNetworkCaJson } from "../../src/artifacts/json.ts";
 import {
   buildBreachesRssXml,
@@ -1223,5 +1229,242 @@ describe("Cycle 3 network-health & breach-feeds regressions", () => {
     assert.equal(parsedNationwide.length, 1);
     assert.equal(parsedNationwide[0].severity, "critical");
     assert.equal(parsedNationwide[0].entity_type, "country");
+  });
+});
+
+function buildTestDnsWireResponse(
+  answers: Array<{ nameBytes: number[]; rrType: number; rdata: number[] }>,
+  options?: { qname?: number[]; flagsHi?: number; flagsLo?: number; qdCount?: number; anCount?: number },
+): Uint8Array<ArrayBuffer> {
+  const qname = options?.qname ?? [2, 0x63, 0x61, 0]; // "ca."
+  const qdCount = options?.qdCount ?? 1;
+  const anCount = options?.anCount ?? answers.length;
+  const out: number[] = [
+    0x12, 0x34,
+    options?.flagsHi ?? 0x81,
+    options?.flagsLo ?? 0xa0,
+    (qdCount >> 8) & 0xff, qdCount & 0xff,
+    (anCount >> 8) & 0xff, anCount & 0xff,
+    0, 0,
+    0, 0,
+    ...qname,
+    0x00, 0x30, // QTYPE = DNSKEY (48)
+    0x00, 0x01, // QCLASS = IN
+  ];
+  for (const ans of answers) {
+    out.push(
+      ...ans.nameBytes,
+      (ans.rrType >> 8) & 0xff, ans.rrType & 0xff,
+      0x00, 0x01, // CLASS = IN
+      0x00, 0x00, 0x01, 0x2c, // TTL = 300
+      (ans.rdata.length >> 8) & 0xff, ans.rdata.length & 0xff,
+      ...ans.rdata,
+    );
+  }
+  return new Uint8Array(out);
+}
+
+describe("DNSSEC algorithm extraction & Dec 2026 PQC/P-384 posture classification (P6b)", () => {
+  it("classifies individual and combined DNSSEC algorithms per Dec 30, 2026 USG/NIST guidance", () => {
+    assert.equal(classifyDnssecAlgorithm(13), "pre_2028_deprecated");
+    assert.equal(classifyDnssecAlgorithm(15), "pre_2028_deprecated");
+    assert.equal(classifyDnssecAlgorithm(5), "pre_2028_deprecated");
+    assert.equal(classifyDnssecAlgorithm(8), "transitional");
+    assert.equal(classifyDnssecAlgorithm(10), "transitional");
+    assert.equal(classifyDnssecAlgorithm(14), "cnsa_interim_compliant");
+    assert.equal(classifyDnssecAlgorithm(16), "cnsa_interim_compliant");
+    assert.equal(classifyDnssecAlgorithm(254), "unknown");
+
+    assert.equal(classifyDnssecPosture([]), "unknown");
+    assert.equal(classifyDnssecPosture([13]), "pre_2028_deprecated");
+    assert.equal(classifyDnssecPosture([15]), "pre_2028_deprecated");
+    assert.equal(classifyDnssecPosture([13, 14]), "pre_2028_deprecated");
+    assert.equal(classifyDnssecPosture([8, 14]), "transitional");
+    assert.equal(classifyDnssecPosture([14]), "cnsa_interim_compliant");
+    assert.equal(classifyDnssecPosture([14, 16]), "cnsa_interim_compliant");
+  });
+
+  it("extracts DNSKEY (type 48 token [2]) and RRSIG (type 46 token [1]) from DoH JSON", () => {
+    const posture = parseDohJsonDnssecAlgorithms(
+      JSON.stringify({
+        Status: 0,
+        AD: true,
+        Answer: [
+          { name: "ca.", type: 48, data: "257 3 13 mdsswUyr3DPW132mOi8V9xESWE8jTo0dxCjjnopKl+GqJxpVXckHAeF+KkxLbxILfDLUT0rAK9iUzy1L53eKGQ==" },
+          { name: "ca.", type: 48, data: "256 3 14 oJMRESz5E4gYzS/q6XDrvU1qMPYIjCWzJaOau8XNEZeqCYKD5ar0IRd8KqXXFJkqmVfRvMGPmM1x8fGAa2XhSA==" },
+          { name: "ca.", type: 46, data: "DNSKEY 13 1 86400 20261231000000 20261215000000 12345 ca. sig==" },
+          { name: "ca.", type: 46, data: "DNSKEY 15 1 86400 20261231000000 20261215000000 12346 ca. sig==" },
+          { name: "ca.", type: 48, data: "bad" },
+          { name: "ca.", type: 46, data: "DNSKEY notanumber" },
+        ],
+      }),
+    );
+    assert.equal(posture.posture, "pre_2028_deprecated");
+    assert.deepEqual(posture.algorithms, [
+      { algorithm: 13, mnemonic: "ECDSAP256SHA256", posture: "pre_2028_deprecated", rr_types: ["DNSKEY", "RRSIG"] },
+      { algorithm: 14, mnemonic: "ECDSAP384SHA384", posture: "cnsa_interim_compliant", rr_types: ["DNSKEY"] },
+      { algorithm: 15, mnemonic: "ED25519", posture: "pre_2028_deprecated", rr_types: ["RRSIG"] },
+    ]);
+
+    const p384Only = parseDohJsonDnssecAlgorithms(
+      JSON.stringify({
+        Status: 0,
+        AD: true,
+        Answer: [
+          { name: "ca.", type: 48, data: "257 3 14 base64key==" },
+          { name: "ca.", type: 46, data: "DNSKEY 14 1 3600 20261231000000 20261215000000 9999 ca. sig==" },
+          { name: "ca.", type: 48, data: "256 3 16 ed448key==" },
+        ],
+      }),
+    );
+    assert.equal(p384Only.posture, "cnsa_interim_compliant");
+    assert.equal(p384Only.algorithms.length, 2);
+    assert.deepEqual(parseDohJsonDnssecAlgorithms("{malformed"), { algorithms: [], posture: "unknown" });
+  });
+
+  it("extracts DNSKEY (RDATA[3]) and RRSIG (RDATA[2]) from DoH wireformat with pointer compression and rejects malformed bounds", () => {
+    const dnskeyAlg13Rdata = [0x01, 0x01, 0x03, 13, 0xaa, 0xbb, 0xcc, 0xdd];
+    const dnskeyAlg14Rdata = [0x01, 0x00, 0x03, 14, 0x11, 0x22, 0x33, 0x44];
+    const rrsigAlg16Rdata = [
+      0x00, 0x30, // type covered = DNSKEY
+      16, // algorithm = 16 (ED448)
+      1, // labels
+      0x00, 0x00, 0x0e, 0x10, // orig ttl
+      0x69, 0x54, 0x00, 0x00, // sig exp
+      0x69, 0x40, 0x00, 0x00, // sig inc
+      0x30, 0x39, // key tag
+      0x02, 0x63, 0x61, 0x00, // signer name "ca."
+      0xde, 0xad, 0xbe, 0xef, // sig
+    ];
+    // Answer 1 uses RFC 1035 compression pointer 0xC0 0x0C pointing back to QNAME at offset 12.
+    const wire = buildTestDnsWireResponse([
+      { nameBytes: [0xc0, 0x0c], rrType: 48, rdata: dnskeyAlg13Rdata },
+      { nameBytes: [0xc0, 0x0c], rrType: 48, rdata: dnskeyAlg14Rdata },
+      { nameBytes: [2, 0x63, 0x61, 0], rrType: 46, rdata: rrsigAlg16Rdata },
+    ]);
+    const parsedWire = parseDohWireDnssecAlgorithms(wire);
+    assert.equal(parsedWire.posture, "pre_2028_deprecated");
+    assert.deepEqual(parsedWire.algorithms, [
+      { algorithm: 13, mnemonic: "ECDSAP256SHA256", posture: "pre_2028_deprecated", rr_types: ["DNSKEY"] },
+      { algorithm: 14, mnemonic: "ECDSAP384SHA384", posture: "cnsa_interim_compliant", rr_types: ["DNSKEY"] },
+      { algorithm: 16, mnemonic: "ED448", posture: "cnsa_interim_compliant", rr_types: ["RRSIG"] },
+    ]);
+
+    const wireP384 = buildTestDnsWireResponse([
+      { nameBytes: [0xc0, 0x0c], rrType: 48, rdata: dnskeyAlg14Rdata },
+    ]);
+    assert.equal(parseDohWireDnssecAlgorithms(wireP384).posture, "cnsa_interim_compliant");
+
+    // Malformed / boundary checks for skipDnsWireName & wire parser
+    assert.equal(skipDnsWireName(new Uint8Array([0xc0]), 0), null); // truncated pointer
+    assert.equal(skipDnsWireName(new Uint8Array([0xc0, 0xff]), 0), null); // out-of-bounds pointer
+    assert.equal(skipDnsWireName(new Uint8Array([0xc0, 0x00]), 0), null); // self-referential pointer
+    assert.equal(skipDnsWireName(new Uint8Array([0x40, 0x00]), 0), null); // reserved label type
+    assert.equal(skipDnsWireName(new Uint8Array([10, 0x61, 0x62]), 0), null); // truncated label
+
+    // Short RDLENGTH (< 4 for DNSKEY, < 18 for RRSIG) and overrun RDLENGTH do not throw
+    const shortAndOverrun = buildTestDnsWireResponse([
+      { nameBytes: [0xc0, 0x0c], rrType: 48, rdata: [0x01, 0x01, 0x03] },
+      { nameBytes: [0xc0, 0x0c], rrType: 46, rdata: [0x00, 0x30, 14, 1] },
+    ]);
+    assert.deepEqual(parseDohWireDnssecAlgorithms(shortAndOverrun), { algorithms: [], posture: "unknown" });
+
+    const truncatedWire = wire.slice(0, wire.length - 3);
+    // First 2 RRs are intact before the truncated 3rd RR
+    assert.equal(parseDohWireDnssecAlgorithms(truncatedWire).algorithms.length, 2);
+  });
+
+  it("persists dns_dnssec_posture in network_meta within <=4 fetches and projects it onto buildNetworkCaJson", async () => {
+    const now = Date.parse("2026-12-31T12:00:00.000Z");
+    const wire14 = buildTestDnsWireResponse([
+      { nameBytes: [0xc0, 0x0c], rrType: 48, rdata: [0x01, 0x01, 0x03, 14, 0x01, 0x02] },
+    ]);
+    const wire13 = buildTestDnsWireResponse([
+      { nameBytes: [0xc0, 0x0c], rrType: 48, rdata: [0x01, 0x01, 0x03, 13, 0x01, 0x02] },
+    ]);
+
+    const res = await fetchDueCanadianNetworkHealth(new Map(), new Map(), now, async (url) => {
+      if (url.includes("cloudflare-dns.com")) {
+        return new Response(
+          JSON.stringify({
+            Status: 0,
+            AD: true,
+            Answer: [{ name: "ca.", type: 48, data: "257 3 13 key==" }],
+          }),
+          { status: 200, headers: { "content-type": "application/dns-json" } },
+        );
+      }
+      if (url.includes("dns.google")) {
+        return new Response(
+          JSON.stringify({
+            Status: 0,
+            AD: true,
+            Answer: [{ name: "ca.", type: 48, data: "257 3 14 key==" }],
+          }),
+          { status: 200, headers: { "content-type": "application/dns-json" } },
+        );
+      }
+      if (url.includes("canadianshield.cira.ca")) {
+        return new Response(wire14, {
+          status: 200,
+          headers: { "content-type": "application/dns-message" },
+        });
+      }
+      return new Response(wire13, {
+        status: 200,
+        headers: { "content-type": "application/dns-message" },
+      });
+    });
+
+    assert.equal(res.fetchCount, MAX_NETWORK_FETCHES_PER_TICK);
+    const postureMeta = res.metaUpdates.find((m) => m.meta_key === DNS_DNSSEC_POSTURE_META_KEY);
+    assert.ok(postureMeta);
+    const parsedMeta = parseDnssecPostureMetaSnapshot(postureMeta.payload_json);
+    assert.equal(parsedMeta.resolvers.cf_1111?.posture, "pre_2028_deprecated");
+    assert.equal(parsedMeta.resolvers.google_8888?.posture, "cnsa_interim_compliant");
+    assert.equal(parsedMeta.resolvers.cira_shield?.posture, "cnsa_interim_compliant");
+    assert.equal(parsedMeta.resolvers.quad9_9999?.posture, "pre_2028_deprecated");
+
+    const netJson = buildNetworkCaJson({
+      isps: [],
+      dns: res.dnsUpdates,
+      events: [],
+      meta: [postureMeta],
+      generatedAtMs: now,
+    }) as {
+      summary: {
+        dns_pqc_ready: number;
+        dns_cnsa_interim: number;
+        dns_transitional: number;
+        dns_pre_2028_deprecated: number;
+      };
+      dns_resolvers: Array<{
+        key: string;
+        dnssec_posture: string | null;
+        dnssec_algorithms: Array<{ algorithm: number; mnemonic: string }> | null;
+      }>;
+    };
+
+    assert.equal(netJson.summary.dns_pqc_ready, 0);
+    assert.equal(netJson.summary.dns_cnsa_interim, 2);
+    assert.equal(netJson.summary.dns_transitional, 0);
+    assert.equal(netJson.summary.dns_pre_2028_deprecated, 2);
+    const ciraOut = netJson.dns_resolvers.find((d) => d.key === "cira_shield");
+    assert.equal(ciraOut?.dnssec_posture, "cnsa_interim_compliant");
+    assert.equal(ciraOut?.dnssec_algorithms?.[0]?.algorithm, 14);
+    assert.equal(ciraOut?.dnssec_algorithms?.[0]?.mnemonic, "ECDSAP384SHA384");
+
+    // Backward-compatible null fields when posture metadata is absent
+    const withoutPosture = buildNetworkCaJson({
+      isps: [],
+      dns: [],
+      events: [],
+      meta: [],
+      generatedAtMs: now,
+    }) as {
+      dns_resolvers: Array<{ dnssec_posture: unknown; dnssec_algorithms: unknown }>;
+    };
+    assert.equal(withoutPosture.dns_resolvers[0].dnssec_posture, null);
+    assert.equal(withoutPosture.dns_resolvers[0].dnssec_algorithms, null);
   });
 });
