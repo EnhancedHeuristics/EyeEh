@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "snapshot_date": "2026-12-29",
+  "snapshot_date": "2026-12-31",
   "summary": {
-    "total_entities": 3386,
+    "total_entities": 3326,
     "published_entities": 600,
-    "impacted_entities": 118,
-    "total_impacts": 163,
+    "impacted_entities": 58,
+    "total_impacts": 117,
     "by_source": {
       "boc_rpaa": 2415,
       "cra_charities": 159,
@@ -14,9 +14,9 @@
       "kb_registries": 52,
       "osfi_frfi": 328,
       "qc_rena": 250,
-      "ransomfeed": 83,
+      "ransomfeed": 22,
       "ransomlook_leaks": 17,
-      "ransomware_live": 6,
+      "ransomware_live": 7,
       "sec_edgar_ca": 4
     },
     "by_sector": {
@@ -25,7 +25,7 @@
       "financial-services": 2783,
       "healthcare": 103,
       "logistics-supply-chain": 5,
-      "other": 106,
+      "other": 46,
       "public-sector": 250,
       "retail-hospitality": 4,
       "saas-digital-commerce": 4,
@@ -53,9 +53,29 @@
       "verification_url": "https://www.cloudflarestatus.com/",
       "impact_score": 100,
       "breach_count": 0,
-      "advisory_count": 15,
+      "advisory_count": 17,
       "litigation_count": 0,
       "impacts": [
+        {
+          "id": "imp_ent-svc-cloudflare-357f0c011_d76429033a96",
+          "type": "service_advisory",
+          "source": "vendor_advisory",
+          "title": "Network Interconnect issues in Phoenix",
+          "severity": "degraded",
+          "verification": "resolved",
+          "occurred_at": "2026-12-30",
+          "url": "https://www.cloudflarestatus.com/incidents/0cff0oosv7m5"
+        },
+        {
+          "id": "imp_ent-svc-cloudflare-357f0c011_7e7df1a7c351",
+          "type": "service_advisory",
+          "source": "vendor_advisory",
+          "title": "Errors on some R2 custom domains",
+          "severity": "degraded",
+          "verification": "resolved",
+          "occurred_at": "2026-12-30",
+          "url": "https://www.cloudflarestatus.com/incidents/0f4y1p51axmn"
+        },
         {
           "id": "imp_ent-svc-cloudflare-357f0c011_46e18e36aa23",
           "type": "service_advisory",
@@ -155,26 +175,6 @@
           "verification": "resolved",
           "occurred_at": "2026-12-19",
           "url": "https://www.cloudflarestatus.com/incidents/1se6byabmz0c"
-        },
-        {
-          "id": "imp_ent-svc-cloudflare-357f0c011_48d88d17c677",
-          "type": "service_advisory",
-          "source": "vendor_advisory",
-          "title": "Network Performance Issues in São Paulo, Brazil",
-          "severity": "degraded",
-          "verification": "resolved",
-          "occurred_at": "2026-12-19",
-          "url": "https://www.cloudflarestatus.com/incidents/1se6byabmz0c"
-        },
-        {
-          "id": "imp_ent-svc-cloudflare-357f0c011_71af9498b381",
-          "type": "service_advisory",
-          "source": "platform_probe",
-          "title": "Incorrect geo location for some Cloudflare WARP users",
-          "severity": "degraded",
-          "verification": "resolved",
-          "occurred_at": "2026-12-18",
-          "url": "https://www.cloudflarestatus.com/incidents/qknwl1v68721"
         }
       ]
     },
@@ -422,76 +422,479 @@
       ]
     },
     {
-      "id": "ent_svc-bell_05003f8ec2cd",
-      "name": "Bell Canada",
-      "legal_name": "Bell Canada",
-      "type": "vendor_operator",
-      "sector": "financial-services",
+      "id": "ent_breach-ardaghfinancial-com_9ccb1916a278",
+      "name": "Ardagh Financial",
+      "legal_name": "Ardagh Financial",
+      "type": "breach_impacted",
+      "sector": "other",
       "jurisdiction": "CA",
       "jurisdictions": [
-        "AB",
-        "BC",
-        "CA",
-        "MB",
-        "NB",
-        "NL",
-        "NS",
-        "ON",
-        "PE",
-        "QC",
-        "SK"
+        "CA"
       ],
-      "domain": "bell.ca",
-      "asns": [
-        577,
-        855
-      ],
-      "registry_source": "eyeeh_services",
-      "registry_id": "bell",
+      "domain": "ardaghfinancial.com",
+      "asns": [],
+      "registry_source": "ransomfeed",
+      "registry_id": null,
       "standing": "active",
-      "verification_url": "https://support.bell.ca/outage-check",
-      "impact_score": 52,
+      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41256",
+      "impact_score": 44,
       "breach_count": 2,
-      "advisory_count": 1,
+      "advisory_count": 0,
       "litigation_count": 0,
       "impacts": [
         {
-          "id": "imp_ent-svc-bell-05003f8ec2cd-be_1fd3bb812ba1",
-          "type": "service_advisory",
-          "source": "platform_probe",
-          "title": "Bell Canada direct platform probe recovering",
-          "severity": "major_outage",
-          "verification": "resolved",
-          "occurred_at": "2026-12-24",
-          "url": "https://support.bell.ca/outage-check"
+          "id": "imp_ent-breach-ardaghfinancial-c_17b6b1b7c3e2",
+          "type": "ransomware_claim",
+          "source": "ransomware_live",
+          "title": "Ardagh Financial (claimed by N0n)",
+          "severity": "critical",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-23",
+          "url": "https://www.ransomware.live/id/QXJkYWdoIEZpbmFuY2lhbEBOMG4="
         },
         {
-          "id": "imp_ent-svc-bell-05003f8ec2cd-rl_f8a76561294a",
-          "type": "breach",
-          "source": "ransomlook_leaks",
-          "title": "bell.ca — indexed data leak",
-          "severity": "high",
-          "verification": "data_leak",
-          "occurred_at": "2026-12-21",
-          "url": "https://www.ransomlook.io/leaks"
-        },
-        {
-          "id": "imp_ent-svc-bell-05003f8ec2cd-rf_265367e56ef3",
+          "id": "imp_ent-breach-ardaghfinancial-c_1197ec27e5af",
           "type": "ransomware_claim",
           "source": "ransomfeed",
-          "title": "Bell Canada (claimed by the cabal)",
+          "title": "Ardagh Financial (claimed by n0n)",
+          "severity": "critical",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-23",
+          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41256"
+        }
+      ]
+    },
+    {
+      "id": "ent_breach-canadianfruit-com_952392154f03",
+      "name": "Canadian Fruit & Produce",
+      "legal_name": "Canadian Fruit & Produce",
+      "type": "breach_impacted",
+      "sector": "other",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": "canadianfruit.com",
+      "asns": [],
+      "registry_source": "ransomfeed",
+      "registry_id": null,
+      "standing": "active",
+      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41310",
+      "impact_score": 44,
+      "breach_count": 2,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": [
+        {
+          "id": "imp_ent-breach-canadianfruit-com_7f0bd435a734",
+          "type": "ransomware_claim",
+          "source": "ransomware_live",
+          "title": "Canadian Fruit & Produce (claimed by qilin)",
           "severity": "high",
           "verification": "ransomware_claim",
-          "occurred_at": "2026-12-04",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39754"
+          "occurred_at": "2026-12-24",
+          "url": "https://www.ransomware.live/id/Q2FuYWRpYW4gRnJ1aXQgJiBQcm9kdWNlQHFpbGlu"
+        },
+        {
+          "id": "imp_ent-breach-canadianfruit-com_3e81d80e4a31",
+          "type": "ransomware_claim",
+          "source": "ransomfeed",
+          "title": "Canadian Fruit & Produce (claimed by qilin)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-24",
+          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41310"
+        }
+      ]
+    },
+    {
+      "id": "ent_breach-carstar-ca_09f645aa65aa",
+      "name": "CARSTAR",
+      "legal_name": "CARSTAR",
+      "type": "breach_impacted",
+      "sector": "other",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": "carstar.ca",
+      "asns": [],
+      "registry_source": "ransomfeed",
+      "registry_id": null,
+      "standing": "active",
+      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41270",
+      "impact_score": 44,
+      "breach_count": 2,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": [
+        {
+          "id": "imp_ent-breach-carstar-ca-09f645_f5c3c2f52c16",
+          "type": "ransomware_claim",
+          "source": "ransomfeed",
+          "title": "CARSTAR (claimed by play)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-23",
+          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41270"
+        },
+        {
+          "id": "imp_ent-breach-carstar-ca-09f645_494726bcf0b3",
+          "type": "ransomware_claim",
+          "source": "ransomware_live",
+          "title": "CARSTAR (claimed by play)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-23",
+          "url": "https://www.ransomware.live/id/Q0FSU1RBUkBwbGF5"
         }
       ],
-      "sec_cik": "0000718940",
-      "tickers": [
-        "BCAEF",
-        "BCE",
-        "BCEFF",
-        "BECEF"
+      "dnssec_signed": false
+    },
+    {
+      "id": "ent_breach-waterloo-ca_c8e255d56235",
+      "name": "City of Waterloo",
+      "legal_name": "City of Waterloo",
+      "type": "breach_impacted",
+      "sector": "other",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": "waterloo.ca",
+      "asns": [],
+      "registry_source": "ransomfeed",
+      "registry_id": null,
+      "standing": "active",
+      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41530",
+      "impact_score": 44,
+      "breach_count": 2,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": [
+        {
+          "id": "imp_ent-breach-waterloo-ca-c8e25_5119dcc603c7",
+          "type": "ransomware_claim",
+          "source": "ransomfeed",
+          "title": "City of Waterloo (claimed by wasp)",
+          "severity": "critical",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-28",
+          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41530"
+        },
+        {
+          "id": "imp_ent-breach-waterloo-ca-c8e25_5f1751e26e82",
+          "type": "ransomware_claim",
+          "source": "ransomware_live",
+          "title": "City of Waterloo (claimed by Wasp)",
+          "severity": "critical",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-25",
+          "url": "https://www.ransomware.live/id/Q2l0eSBvZiBXYXRlcmxvb0BXYXNw"
+        }
+      ],
+      "dnssec_signed": false
+    },
+    {
+      "id": "ent_breach-fowler-financial-com_32152e7b2ac9",
+      "name": "Fowler Financial Group",
+      "legal_name": "Fowler Financial Group",
+      "type": "breach_impacted",
+      "sector": "other",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": "fowler-financial.com",
+      "asns": [],
+      "registry_source": "ransomfeed",
+      "registry_id": null,
+      "standing": "active",
+      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41251",
+      "impact_score": 44,
+      "breach_count": 2,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": [
+        {
+          "id": "imp_ent-breach-fowler-financial-_f5862f1c0e29",
+          "type": "ransomware_claim",
+          "source": "ransomfeed",
+          "title": "Fowler Financial Group (claimed by n0n)",
+          "severity": "critical",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-23",
+          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41251"
+        },
+        {
+          "id": "imp_ent-breach-fowler-financial-_5597f31731af",
+          "type": "ransomware_claim",
+          "source": "ransomware_live",
+          "title": "Fowler Financial Group (claimed by N0n)",
+          "severity": "critical",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-23",
+          "url": "https://www.ransomware.live/id/Rm93bGVyIEZpbmFuY2lhbCBHcm91cEBOMG4="
+        }
+      ]
+    },
+    {
+      "id": "ent_breach-ivandafish-net_55ed5291d5a4",
+      "name": "Ivandafish",
+      "legal_name": "Ivandafish",
+      "type": "breach_impacted",
+      "sector": "other",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": "ivandafish.net",
+      "asns": [],
+      "registry_source": "ransomfeed",
+      "registry_id": null,
+      "standing": "active",
+      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41267",
+      "impact_score": 44,
+      "breach_count": 2,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": [
+        {
+          "id": "imp_ent-breach-ivandafish-net-55_8c1a8ae83a97",
+          "type": "ransomware_claim",
+          "source": "ransomware_live",
+          "title": "Ivandafish (claimed by play)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-23",
+          "url": "https://www.ransomware.live/id/SXZhbmRhZmlzaEBwbGF5"
+        },
+        {
+          "id": "imp_ent-breach-ivandafish-net-55_7ed264d78ede",
+          "type": "ransomware_claim",
+          "source": "ransomfeed",
+          "title": "Ivandafish (claimed by play)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-23",
+          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41267"
+        }
+      ]
+    },
+    {
+      "id": "ent_breach-levitt-safety-com_138e5719eef6",
+      "name": "Levitt-Safety",
+      "legal_name": "Levitt-Safety",
+      "type": "breach_impacted",
+      "sector": "other",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": "levitt-safety.com",
+      "asns": [],
+      "registry_source": "ransomfeed",
+      "registry_id": null,
+      "standing": "active",
+      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40929",
+      "impact_score": 44,
+      "breach_count": 2,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": [
+        {
+          "id": "imp_ent-breach-levitt-safety-com_f042b39765d0",
+          "type": "ransomware_claim",
+          "source": "ransomware_live",
+          "title": "Levitt-Safety (claimed by Rhysida)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-18",
+          "url": "https://www.ransomware.live/id/TGV2aXR0LVNhZmV0eUByaHlzaWRh"
+        },
+        {
+          "id": "imp_ent-breach-levitt-safety-com_84c4241ce5af",
+          "type": "ransomware_claim",
+          "source": "ransomfeed",
+          "title": "Levitt-Safety (claimed by rhysida)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-18",
+          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40929"
+        }
+      ]
+    },
+    {
+      "id": "ent_breach-mfrc-org_450314becb0d",
+      "name": "mfrc.org",
+      "legal_name": "mfrc.org",
+      "type": "breach_impacted",
+      "sector": "other",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": "mfrc.org",
+      "asns": [],
+      "registry_source": "ransomfeed",
+      "registry_id": null,
+      "standing": "active",
+      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41388",
+      "impact_score": 44,
+      "breach_count": 2,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": [
+        {
+          "id": "imp_ent-breach-mfrc-org-450314be_54025bbf2089",
+          "type": "ransomware_claim",
+          "source": "ransomfeed",
+          "title": "mfrc.org (claimed by safepay)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-26",
+          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41388"
+        },
+        {
+          "id": "imp_ent-breach-mfrc-org-450314be_da97d638e0da",
+          "type": "ransomware_claim",
+          "source": "ransomware_live",
+          "title": "mfrc.org (claimed by safepay)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-22",
+          "url": "https://www.ransomware.live/id/bWZyYy5vcmdAc2FmZXBheQ=="
+        }
+      ]
+    },
+    {
+      "id": "ent_breach-stoneridgeinsurance-c_f1c93214faa8",
+      "name": "stoneridgeinsurance.ca",
+      "legal_name": "stoneridgeinsurance.ca",
+      "type": "breach_impacted",
+      "sector": "other",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": "stoneridgeinsurance.ca",
+      "asns": [],
+      "registry_source": "ransomfeed",
+      "registry_id": null,
+      "standing": "active",
+      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41561",
+      "impact_score": 44,
+      "breach_count": 2,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": [
+        {
+          "id": "imp_ent-breach-stoneridgeinsuran_be574794aaa2",
+          "type": "ransomware_claim",
+          "source": "ransomfeed",
+          "title": "stoneridgeinsurance.ca (claimed by BrainCipher)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-28",
+          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41561"
+        },
+        {
+          "id": "imp_ent-breach-stoneridgeinsuran_4e15f3d93d46",
+          "type": "ransomware_claim",
+          "source": "ransomware_live",
+          "title": "stoneridgeinsurance.ca (claimed by BrainCipher)",
+          "severity": "critical",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-28",
+          "url": "https://www.ransomware.live/id/c3RvbmVyaWRnZWluc3VyYW5jZS5jYUBCcmFpbkNpcGhlcg=="
+        }
+      ],
+      "dnssec_signed": false
+    },
+    {
+      "id": "ent_breach-theatrefrancais-com_71658421475d",
+      "name": "Théâtre français de Toronto",
+      "legal_name": "Théâtre français de Toronto",
+      "type": "breach_impacted",
+      "sector": "other",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": "theatrefrancais.com",
+      "asns": [],
+      "registry_source": "ransomfeed",
+      "registry_id": null,
+      "standing": "active",
+      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40874",
+      "impact_score": 44,
+      "breach_count": 2,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": [
+        {
+          "id": "imp_ent-breach-theatrefrancais-c_dc8c94605b7b",
+          "type": "ransomware_claim",
+          "source": "ransomware_live",
+          "title": "Théâtre français de Toronto (claimed by Wallstreet)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-18",
+          "url": "https://www.ransomware.live/id/VGjDqcOidHJlIGZyYW7Dp2FpcyBkZSBUb3JvbnRvQFdhbGxzdHJlZXQ"
+        },
+        {
+          "id": "imp_ent-breach-theatrefrancais-c_11e0b7d3ab8e",
+          "type": "ransomware_claim",
+          "source": "ransomfeed",
+          "title": "Théâtre français de Toronto (claimed by wallstreet)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-18",
+          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40874"
+        }
+      ]
+    },
+    {
+      "id": "ent_breach-wcb-mb-ca_b4a2ad302787",
+      "name": "Workers Compensation Board of Manitoba",
+      "legal_name": "Workers Compensation Board of Manitoba",
+      "type": "breach_impacted",
+      "sector": "other",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": "wcb.mb.ca",
+      "asns": [],
+      "registry_source": "ransomfeed",
+      "registry_id": null,
+      "standing": "active",
+      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41537",
+      "impact_score": 44,
+      "breach_count": 2,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": [
+        {
+          "id": "imp_ent-breach-wcb-mb-ca-b4a2ad3_60b9814afd00",
+          "type": "ransomware_claim",
+          "source": "ransomfeed",
+          "title": "Workers Compensation Board of Manitoba (claimed by wasp)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-28",
+          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41537"
+        },
+        {
+          "id": "imp_ent-breach-wcb-mb-ca-b4a2ad3_51eeba51e7d8",
+          "type": "ransomware_claim",
+          "source": "ransomware_live",
+          "title": "Workers Compensation Board of Manitoba (claimed by Wasp)",
+          "severity": "critical",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-27",
+          "url": "https://www.ransomware.live/id/V29ya2VycyBDb21wZW5zYXRpb24gQm9hcmQgb2YgTWFuaXRvYmFAV2FzcA=="
+        }
       ],
       "dnssec_signed": false
     },
@@ -571,6 +974,135 @@
       ]
     },
     {
+      "id": "ent_svc-github_103e8a002659",
+      "name": "GitHub",
+      "legal_name": "GitHub",
+      "type": "vendor_operator",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": "github.com",
+      "asns": [
+        36459
+      ],
+      "registry_source": "eyeeh_services",
+      "registry_id": "github",
+      "standing": "active",
+      "verification_url": "https://www.githubstatus.com/",
+      "impact_score": 32,
+      "breach_count": 0,
+      "advisory_count": 4,
+      "litigation_count": 0,
+      "impacts": [
+        {
+          "id": "imp_ent-svc-github-103e8a002659-_e3e37ec51109",
+          "type": "service_advisory",
+          "source": "vendor_advisory",
+          "title": "Run start delays for Actions runners",
+          "severity": "degraded",
+          "verification": "resolved",
+          "occurred_at": "2026-12-30",
+          "url": "https://www.githubstatus.com/"
+        },
+        {
+          "id": "imp_ent-svc-github-103e8a002659-_014918b31864",
+          "type": "service_advisory",
+          "source": "vendor_advisory",
+          "title": "Delays in Actions runner group updates",
+          "severity": "degraded",
+          "verification": "resolved",
+          "occurred_at": "2026-12-30",
+          "url": "https://www.githubstatus.com/"
+        },
+        {
+          "id": "imp_ent-svc-github-103e8a002659-_080da4751ffd",
+          "type": "service_advisory",
+          "source": "vendor_advisory",
+          "title": "Missing Code Scanning/Quality runs on some PRs",
+          "severity": "major_outage",
+          "verification": "resolved",
+          "occurred_at": "2026-12-22",
+          "url": "https://www.githubstatus.com/"
+        },
+        {
+          "id": "imp_ent-svc-github-103e8a002659-_ffe5e446e2f1",
+          "type": "service_advisory",
+          "source": "platform_probe",
+          "title": "GitHub direct platform probe failing",
+          "severity": "major_outage",
+          "verification": "resolved",
+          "occurred_at": "2026-12-20",
+          "url": "https://www.githubstatus.com/"
+        }
+      ]
+    },
+    {
+      "id": "ent_svc-bell_05003f8ec2cd",
+      "name": "Bell Canada",
+      "legal_name": "Bell Canada",
+      "type": "vendor_operator",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "AB",
+        "BC",
+        "CA",
+        "MB",
+        "NB",
+        "NL",
+        "NS",
+        "ON",
+        "PE",
+        "QC",
+        "SK"
+      ],
+      "domain": "bell.ca",
+      "asns": [
+        577,
+        855
+      ],
+      "registry_source": "eyeeh_services",
+      "registry_id": "bell",
+      "standing": "active",
+      "verification_url": "https://support.bell.ca/outage-check",
+      "impact_score": 30,
+      "breach_count": 1,
+      "advisory_count": 1,
+      "litigation_count": 0,
+      "impacts": [
+        {
+          "id": "imp_ent-svc-bell-05003f8ec2cd-be_1fd3bb812ba1",
+          "type": "service_advisory",
+          "source": "platform_probe",
+          "title": "Bell Canada direct platform probe recovering",
+          "severity": "major_outage",
+          "verification": "resolved",
+          "occurred_at": "2026-12-24",
+          "url": "https://support.bell.ca/outage-check"
+        },
+        {
+          "id": "imp_ent-svc-bell-05003f8ec2cd-rl_f8a76561294a",
+          "type": "breach",
+          "source": "ransomlook_leaks",
+          "title": "bell.ca — indexed data leak",
+          "severity": "high",
+          "verification": "data_leak",
+          "occurred_at": "2026-12-21",
+          "url": "https://www.ransomlook.io/leaks"
+        }
+      ],
+      "sec_cik": "0000718940",
+      "tickers": [
+        "BCAEF",
+        "BCE",
+        "BCEFF",
+        "BECEF"
+      ],
+      "dnssec_signed": false
+    },
+    {
       "id": "ent_svc-zoom_90b37c54448e",
       "name": "Zoom",
       "legal_name": "Zoom",
@@ -627,47 +1159,6 @@
       ]
     },
     {
-      "id": "ent_svc-shopify_e11e11a7dc67",
-      "name": "Shopify",
-      "legal_name": "Shopify",
-      "type": "vendor_operator",
-      "sector": "financial-services",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA",
-        "ON"
-      ],
-      "domain": "shopify.com",
-      "asns": [
-        62679,
-        396982
-      ],
-      "registry_source": "eyeeh_services",
-      "registry_id": "shopify",
-      "standing": "active",
-      "verification_url": "https://www.shopifystatus.com/",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-svc-shopify-e11e11a7dc67_2c39e43659d9",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Shopify (claimed by n0n)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-17",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40649"
-        }
-      ],
-      "sec_cik": "0001594805",
-      "tickers": [
-        "SHOP"
-      ]
-    },
-    {
       "id": "ent_breach-20b-ca_f756ad2b8af7",
       "name": "20b.ca",
       "legal_name": "20b.ca",
@@ -697,39 +1188,6 @@
           "verification": "data_leak",
           "occurred_at": "2026-12-21",
           "url": "https://www.ransomlook.io/leaks"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-460realty-com_6f2dec151a85",
-      "name": "460 Realty",
-      "legal_name": "460 Realty",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "460realty.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40304",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-460realty-com-6f2_bf80ca4ee8ae",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "460 Realty (claimed by anubis)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-12",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40304"
         }
       ]
     },
@@ -767,105 +1225,6 @@
       ]
     },
     {
-      "id": "ent_breach-abfmfg-com_209c6b9df14d",
-      "name": "ABF Custom Manufacturing Ltd.",
-      "legal_name": "ABF Custom Manufacturing Ltd.",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "abfmfg.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40232",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-abfmfg-com-209c6b_520c404f562d",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "ABF Custom Manufacturing Ltd. (claimed by rhysida)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-11",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40232"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-accuratefasteners-com_957375e4fb6d",
-      "name": "ACCURATE FASTENERS LTD",
-      "legal_name": "ACCURATE FASTENERS LTD",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "accuratefasteners.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39919",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-accuratefasteners_52152f28953f",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "ACCURATE FASTENERS LTD (claimed by ransomhouse)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-07",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39919"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-aldogroup-com_38d9f172ac25",
-      "name": "ALDO Group Inc.",
-      "legal_name": "ALDO Group Inc.",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "aldogroup.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40669",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-aldogroup-com-38d_2d5edc2d7d72",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "ALDO Group Inc. (claimed by n0n)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-17",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40669"
-        }
-      ]
-    },
-    {
       "id": "ent_breach-anb-ca_aa99e03140da",
       "name": "anb.ca",
       "legal_name": "anb.ca",
@@ -895,40 +1254,6 @@
           "verification": "data_leak",
           "occurred_at": "2026-12-21",
           "url": "https://www.ransomlook.io/leaks"
-        }
-      ],
-      "dnssec_signed": false
-    },
-    {
-      "id": "ent_breach-ardaghfinancial-com_9ccb1916a278",
-      "name": "Ardagh Financial",
-      "legal_name": "Ardagh Financial",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "ardaghfinancial.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41256",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-ardaghfinancial-c_1197ec27e5af",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Ardagh Financial (claimed by n0n)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-23",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41256"
         }
       ]
     },
@@ -966,39 +1291,6 @@
       ]
     },
     {
-      "id": "ent_breach-atlantisfinancialgrou_a82a8650ffd8",
-      "name": "Atlantis Financial",
-      "legal_name": "Atlantis Financial",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "atlantisfinancialgroupinc.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39279",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-atlantisfinancial_c66af1cc1b5e",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Atlantis Financial (claimed by n0n)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-11-25",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39279"
-        }
-      ]
-    },
-    {
       "id": "ent_breach-avmax-com_7b273163f41d",
       "name": "Avmax Group",
       "legal_name": "Avmax Group",
@@ -1028,204 +1320,6 @@
           "verification": "ransomware_claim",
           "occurred_at": "2026-12-22",
           "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41122"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-axis-bc-ca_a382647013c8",
-      "name": "axis.bc.ca",
-      "legal_name": "axis.bc.ca",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "axis.bc.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39949",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-axis-bc-ca-a38264_d1f1dc751dec",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "axis.bc.ca (claimed by BrainCipher)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-08",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39949"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-brinefinancial-com_487ed82046ac",
-      "name": "Brinet Financial",
-      "legal_name": "Brinet Financial",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "brinefinancial.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39511",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-brinefinancial-co_83ea71da814b",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Brinet Financial (claimed by n0n)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-02",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39511"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-canadianfruit-com_952392154f03",
-      "name": "Canadian Fruit & Produce",
-      "legal_name": "Canadian Fruit & Produce",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "canadianfruit.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41310",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-canadianfruit-com_3e81d80e4a31",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Canadian Fruit & Produce (claimed by qilin)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-24",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41310"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-cmccanada-org_8d993ebae06b",
-      "name": "Canadian Music Centre",
-      "legal_name": "Canadian Music Centre",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "cmccanada.org",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39438",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-cmccanada-org-8d9_c4fbb31dbf02",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Canadian Music Centre (claimed by play)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-01",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39438"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-canadiantire-ca_a475e738eba8",
-      "name": "Canadian Tire",
-      "legal_name": "Canadian Tire",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "canadiantire.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40648",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-canadiantire-ca-a_95007acc3574",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Canadian Tire (claimed by n0n)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-17",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40648"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-cansure-com_319cfabc9f12",
-      "name": "Cansure",
-      "legal_name": "Cansure",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "cansure.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39368",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-cansure-com-319cf_d6c7d4d2d853",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Cansure (claimed by beast)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-11-29",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39368"
         }
       ]
     },
@@ -1263,172 +1357,6 @@
       ]
     },
     {
-      "id": "ent_breach-carstar-ca_09f645aa65aa",
-      "name": "CARSTAR",
-      "legal_name": "CARSTAR",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "carstar.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41270",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-carstar-ca-09f645_f5c3c2f52c16",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "CARSTAR (claimed by play)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-23",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41270"
-        }
-      ],
-      "dnssec_signed": false
-    },
-    {
-      "id": "ent_breach-certificateretrievals_59c6a711eaa1",
-      "name": "Certificate Retrieval System | Nexent Innovations",
-      "legal_name": "Certificate Retrieval System | Nexent Innovations",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "certificateretrievalsystem.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39810",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-certificateretrie_7cca8e1f9d3a",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Certificate Retrieval System | Nexent Innovations (claimed by spirals)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-05",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39810"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-cgmh-on-ca_84f061c11961",
-      "name": "cgmh.on.ca",
-      "legal_name": "cgmh.on.ca",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "cgmh.on.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39969",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-cgmh-on-ca-84f061_4a7b4a3ccad7",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "cgmh.on.ca (claimed by BrainCipher)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-08",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39969"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-chs-ca_dce3bb0d0ff0",
-      "name": "chs.ca",
-      "legal_name": "chs.ca",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "chs.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39959",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-chs-ca-dce3bb0d0f_ccd700840fdf",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "chs.ca (claimed by BrainCipher)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-08",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39959"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-circuittech-com_07915b3fcf53",
-      "name": "Circuit Tech Inc",
-      "legal_name": "Circuit Tech Inc",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "circuittech.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40263",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-circuittech-com-0_82271aaeb9ac",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Circuit Tech Inc (claimed by shard)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-12",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40263"
-        }
-      ]
-    },
-    {
       "id": "ent_breach-citim-org_7435478f474c",
       "name": "CITIM (Clef pour l'intégration au travail des immigrants)",
       "legal_name": "CITIM (Clef pour l'intégration au travail des immigrants)",
@@ -1462,135 +1390,35 @@
       ]
     },
     {
-      "id": "ent_breach-waterloo-ca_c8e255d56235",
-      "name": "City of Waterloo",
-      "legal_name": "City of Waterloo",
+      "id": "ent_breach-company-430_494dc6a96824",
+      "name": "Company #430",
+      "legal_name": "Company #430",
       "type": "breach_impacted",
       "sector": "other",
       "jurisdiction": "CA",
       "jurisdictions": [
         "CA"
       ],
-      "domain": "waterloo.ca",
+      "domain": null,
       "asns": [],
-      "registry_source": "ransomfeed",
+      "registry_source": "ransomware_live",
       "registry_id": null,
       "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41530",
+      "verification_url": "https://www.ransomware.live/id/Q29tcGFueSAjNDMwQE4wbg==",
       "impact_score": 22,
       "breach_count": 1,
       "advisory_count": 0,
       "litigation_count": 0,
       "impacts": [
         {
-          "id": "imp_ent-breach-waterloo-ca-c8e25_5119dcc603c7",
+          "id": "imp_ent-breach-company-430-494dc_043171a62c09",
           "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "City of Waterloo (claimed by wasp)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-28",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41530"
-        }
-      ],
-      "dnssec_signed": false
-    },
-    {
-      "id": "ent_breach-clearpathwealth-net_c1bf1c40f6e4",
-      "name": "ClearPath Wealth Management",
-      "legal_name": "ClearPath Wealth Management",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "clearpathwealth.net",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39277",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-clearpathwealth-n_e6d1a2af9791",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "ClearPath Wealth Management (claimed by n0n)",
+          "source": "ransomware_live",
+          "title": "Company #430 (claimed by N0n)",
           "severity": "high",
           "verification": "ransomware_claim",
-          "occurred_at": "2026-11-25",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39277"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-connective-ca_b2adf34f16ef",
-      "name": "Connective.ca",
-      "legal_name": "Connective.ca",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "connective.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39841",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-connective-ca-b2a_cd94a07440ef",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Connective.ca (claimed by 2027 dataleaks)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-06",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39841"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-crystalclaire-com_213e9c570179",
-      "name": "Crystal Claire Cosmetics",
-      "legal_name": "Crystal Claire Cosmetics",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "crystalclaire.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39745",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-crystalclaire-com_65ed824a4b47",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Crystal Claire Cosmetics (claimed by securotrop)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-04",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39745"
+          "occurred_at": "2026-12-29",
+          "url": "https://www.ransomware.live/id/Q29tcGFueSAjNDMwQE4wbg=="
         }
       ]
     },
@@ -1657,40 +1485,6 @@
           "verification": "data_leak",
           "occurred_at": "2026-12-21",
           "url": "https://www.ransomlook.io/leaks"
-        }
-      ],
-      "dnssec_signed": false
-    },
-    {
-      "id": "ent_breach-decor-rest-com_9b80e6b3c80d",
-      "name": "Decor-rest Furniture",
-      "legal_name": "Decor-rest Furniture",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "decor-rest.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39355",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-decor-rest-com-9b_abc3436d83b9",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Decor-rest Furniture (claimed by qilin)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-11-28",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39355"
         }
       ]
     },
@@ -1761,39 +1555,6 @@
       ]
     },
     {
-      "id": "ent_breach-yeseco-com_36a7ddafde30",
-      "name": "e2e FoodPack",
-      "legal_name": "e2e FoodPack",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "yeseco.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39571",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-yeseco-com-36a7dd_74a9d95b22d0",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "e2e FoodPack (claimed by n0n)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-02",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39571"
-        }
-      ]
-    },
-    {
       "id": "ent_breach-eastcoasttrail-ca_2f07591800a5",
       "name": "eastcoasttrail.ca",
       "legal_name": "eastcoasttrail.ca",
@@ -1827,303 +1588,6 @@
       ]
     },
     {
-      "id": "ent_breach-emterra-ca_1eecd2a4c0ff",
-      "name": "Emterra Group",
-      "legal_name": "Emterra Group",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "emterra.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40100",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-emterra-ca-1eecd2_2a192e785721",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Emterra Group (claimed by thegentlemen)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-09",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40100"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-everymind-ca_1f6e5ed7e1ec",
-      "name": "everymind.ca",
-      "legal_name": "everymind.ca",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "everymind.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39962",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-everymind-ca-1f6e_a7bdb8507443",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "everymind.ca (claimed by BrainCipher)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-08",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39962"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-familydaycare-com_5f539701daf4",
-      "name": "familydaycare.com",
-      "legal_name": "familydaycare.com",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "familydaycare.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39418",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-familydaycare-com_3196f7ca0504",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "familydaycare.com (claimed by incransom)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-01",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39418"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-financial-advisory-pr_4876dd2d0f3c",
-      "name": "Financial advisory practice (Manulife Wealth dealer representative)",
-      "legal_name": "Financial advisory practice (Manulife Wealth dealer representative)",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": null,
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39295",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-financial-advisor_40a54256732d",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Financial advisory practice (Manulife Wealth dealer representative) (claimed by pixelleaks)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-11-26",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39295"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-financial-services-in_e319981713bc",
-      "name": "Financial services (independent financial advisory)",
-      "legal_name": "Financial services (independent financial advisory)",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": null,
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39297",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-financial-service_ff522cf9f203",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Financial services (independent financial advisory) (claimed by pixelleaks)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-11-26",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39297"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-fowler-financial-com_32152e7b2ac9",
-      "name": "Fowler Financial Group",
-      "legal_name": "Fowler Financial Group",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "fowler-financial.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41251",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-fowler-financial-_f5862f1c0e29",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Fowler Financial Group (claimed by n0n)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-23",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41251"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-generationswealth-com_d3ee4c24a513",
-      "name": "Generations Wealth",
-      "legal_name": "Generations Wealth",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "generationswealth.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39273",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-generationswealth_08587a7d158c",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Generations Wealth (claimed by n0n)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-11-25",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39273"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-grandviewkids-ca_404a2ab709aa",
-      "name": "grandviewkids.ca",
-      "legal_name": "grandviewkids.ca",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "grandviewkids.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39968",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-grandviewkids-ca-_4a6c774cbcda",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "grandviewkids.ca (claimed by BrainCipher)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-08",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39968"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-inf-systems-com_46ce90b6a280",
-      "name": "Infinite Investment Systems",
-      "legal_name": "Infinite Investment Systems",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "inf-systems.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39902",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-inf-systems-com-4_f35273cde752",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Infinite Investment Systems (claimed by thegentlemen)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-07",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39902"
-        }
-      ]
-    },
-    {
       "id": "ent_breach-instacart_b900d35fc5ee",
       "name": "Instacart",
       "legal_name": "Instacart",
@@ -2153,138 +1617,6 @@
           "verification": "ransomware_claim",
           "occurred_at": "2026-12-25",
           "url": "https://www.ransomware.live/id/SW5zdGFjYXJ0QGVtcGVyYWRvcg=="
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-ivandafish-net_55ed5291d5a4",
-      "name": "Ivandafish",
-      "legal_name": "Ivandafish",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "ivandafish.net",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41267",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-ivandafish-net-55_7ed264d78ede",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Ivandafish (claimed by play)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-23",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41267"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-jettly-com_1b81aee02eb4",
-      "name": "jettly.com",
-      "legal_name": "jettly.com",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "jettly.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39670",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-jettly-com-1b81ae_66eb9e8c5fc3",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "jettly.com (claimed by kotik)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-04",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39670"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-keyesfinancial-ca_3910fc0e2487",
-      "name": "Keyes Financial Strategies Inc.",
-      "legal_name": "Keyes Financial Strategies Inc.",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "keyesfinancial.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39321",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-keyesfinancial-ca_d39019fc3c50",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Keyes Financial Strategies Inc. (claimed by pixelleaks)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-11-27",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39321"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-kidsability-ca_a7be17f3524e",
-      "name": "kidsability.ca",
-      "legal_name": "kidsability.ca",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "kidsability.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39963",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-kidsability-ca-a7_d054b035f134",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "kidsability.ca (claimed by BrainCipher)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-08",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39963"
         }
       ]
     },
@@ -2388,39 +1720,6 @@
       ]
     },
     {
-      "id": "ent_breach-levitt-safety-com_138e5719eef6",
-      "name": "Levitt-Safety",
-      "legal_name": "Levitt-Safety",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "levitt-safety.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40929",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-levitt-safety-com_84c4241ce5af",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Levitt-Safety (claimed by rhysida)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-18",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40929"
-        }
-      ]
-    },
-    {
       "id": "ent_breach-londonrunner-ca_5dcc4bbd5ca0",
       "name": "londonrunner.ca",
       "legal_name": "londonrunner.ca",
@@ -2486,39 +1785,6 @@
         }
       ],
       "dnssec_signed": false
-    },
-    {
-      "id": "ent_breach-madrone-ca_b09e0510f51d",
-      "name": "Madrone Environmental Services",
-      "legal_name": "Madrone Environmental Services",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "madrone.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40260",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-madrone-ca-b09e05_19595d819cd9",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Madrone Environmental Services (claimed by shard)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-12",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40260"
-        }
-      ]
     },
     {
       "id": "ent_breach-mantiscanada-com_c594fe0d0f38",
@@ -2587,138 +1853,6 @@
       ]
     },
     {
-      "id": "ent_breach-mertingroup-com_1b480284901a",
-      "name": "Mertin Financial",
-      "legal_name": "Mertin Financial",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "mertingroup.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39501",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-mertingroup-com-1_f60680c4e2b6",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Mertin Financial (claimed by n0n)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-02",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39501"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-mfrc-org_450314becb0d",
-      "name": "mfrc.org",
-      "legal_name": "mfrc.org",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "mfrc.org",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41388",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-mfrc-org-450314be_54025bbf2089",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "mfrc.org (claimed by safepay)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-26",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41388"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-mhcfinancial-ca_964041320957",
-      "name": "MHC Financial Inc",
-      "legal_name": "MHC Financial Inc",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "mhcfinancial.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39323",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-mhcfinancial-ca-9_7d140369eb70",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "MHC Financial Inc (claimed by pixelleaks)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-11-27",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39323"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-mikadomtl-com_7c7de98d505c",
-      "name": "mikadomtl.com",
-      "legal_name": "mikadomtl.com",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "mikadomtl.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40601",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-mikadomtl-com-7c7_2f27d9e6a5dc",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "mikadomtl.com (claimed by memory hole)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-16",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40601"
-        }
-      ]
-    },
-    {
       "id": "ent_breach-modernbeauty-com_d4cb9c420d0a",
       "name": "Modern Beauty Supplies",
       "legal_name": "Modern Beauty Supplies",
@@ -2752,72 +1886,6 @@
       ]
     },
     {
-      "id": "ent_breach-mofax-ca_9d29fb53b4b4",
-      "name": "Mofax",
-      "legal_name": "Mofax",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "mofax.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40333",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-mofax-ca-9d29fb53_d6f00ece7f0b",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Mofax (claimed by qilin)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-13",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40333"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-montelleintimates-com_376bdb8a3bc9",
-      "name": "Montelle Intimates",
-      "legal_name": "Montelle Intimates",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "montelleintimates.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39636",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-montelleintimates_8749ef325477",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Montelle Intimates (claimed by akira)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-03",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39636"
-        }
-      ]
-    },
-    {
       "id": "ent_breach-motosharleydavidson-c_93edef93d73c",
       "name": "motosharleydavidson.ca",
       "legal_name": "motosharleydavidson.ca",
@@ -2847,270 +1915,6 @@
           "verification": "data_leak",
           "occurred_at": "2026-12-21",
           "url": "https://www.ransomlook.io/leaks"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-multotec-com_f4622b1c2815",
-      "name": "Multotec",
-      "legal_name": "Multotec",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "multotec.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39352",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-multotec-com-f462_92a7ee38f532",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Multotec (claimed by rhysida)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-11-28",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39352"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-nationaldental-com_db36a5e351b3",
-      "name": "National Dental",
-      "legal_name": "National Dental",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "nationaldental.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40658",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-nationaldental-co_32f1197a1d1e",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "National Dental (claimed by n0n)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-17",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40658"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-netxinc-com_85aa903e1c75",
-      "name": "NetX Inc.",
-      "legal_name": "NetX Inc.",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "netxinc.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39330",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-netxinc-com-85aa9_645bca9cd1f8",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "NetX Inc. (claimed by majinahanashi)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-11-27",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39330"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-nshealth-ca_6cfbe8c66a72",
-      "name": "nshealth.ca",
-      "legal_name": "nshealth.ca",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "nshealth.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40440",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-nshealth-ca-6cfbe_e538f5584fe3",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "nshealth.ca (claimed by BrainCipher)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-15",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40440"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-phoenixbussolutions-c_5590b1db0c1f",
-      "name": "Phoenix Business Solutions",
-      "legal_name": "Phoenix Business Solutions",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "phoenixbussolutions.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39633",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-phoenixbussolutio_4d9c2f4b38f9",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Phoenix Business Solutions (claimed by akira)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-03",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39633"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-polytechtalent-com_fb888864ad32",
-      "name": "Poly Tech Talent",
-      "legal_name": "Poly Tech Talent",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "polytechtalent.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39592",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-polytechtalent-co_288aff863720",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Poly Tech Talent (claimed by qilin)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-02",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39592"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-prairielube-ca_65c5cf71a560",
-      "name": "prairielube.ca",
-      "legal_name": "prairielube.ca",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "prairielube.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39616",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-prairielube-ca-65_3a4452bdfc53",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "prairielube.ca (claimed by Aoqin)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-03",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39616"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-printersplus-net_8d5b5518b539",
-      "name": "PrintersPlus",
-      "legal_name": "PrintersPlus",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "printersplus.net",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39601",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-printersplus-net-_c62310dce992",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "PrintersPlus (claimed by Aoqin)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-02",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39601"
         }
       ]
     },
@@ -3181,72 +1985,6 @@
       ]
     },
     {
-      "id": "ent_breach-qch-on-ca_1bb65c6305db",
-      "name": "Queensway Carleton Hospital",
-      "legal_name": "Queensway Carleton Hospital",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "qch.on.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39433",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-qch-on-ca-1bb65c6_f4a04d3e60d6",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Queensway Carleton Hospital (claimed by thegentlemen)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-01",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39433"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-rimc-ca_766e744e67ac",
-      "name": "Radiologie et Imagerie médicale de la Capitale",
-      "legal_name": "Radiologie et Imagerie médicale de la Capitale",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "rimc.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39980",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-rimc-ca-766e744e6_e47556f85cde",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Radiologie et Imagerie médicale de la Capitale (claimed by incransom)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-09",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39980"
-        }
-      ]
-    },
-    {
       "id": "ent_breach-radiologiemailloux-co_43fc73fc0c61",
       "name": "Radiologie Mailloux",
       "legal_name": "Radiologie Mailloux",
@@ -3280,39 +2018,6 @@
       ]
     },
     {
-      "id": "ent_breach-rbi-com_f9f9fd8b2157",
-      "name": "Restaurant Brands International, Inc.",
-      "legal_name": "Restaurant Brands International, Inc.",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "rbi.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39285",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-rbi-com-f9f9fd8b2_a17a8db49f1b",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Restaurant Brands International, Inc. (claimed by inception)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-11-25",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39285"
-        }
-      ]
-    },
-    {
       "id": "ent_breach-rocky-view-county_2331808d019b",
       "name": "Rocky View County",
       "legal_name": "Rocky View County",
@@ -3342,39 +2047,6 @@
           "verification": "ransomware_claim",
           "occurred_at": "2026-12-20",
           "url": "https://www.ransomware.live/id/Um9ja3kgVmlldyBDb3VudHlAQmFycmFjdWRh"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-signalcraft-com_1bfb08a49cb0",
-      "name": "Signal Craft Technologies",
-      "legal_name": "Signal Craft Technologies",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "signalcraft.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40756",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-signalcraft-com-1_78ea767400ac",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Signal Craft Technologies (claimed by qilin)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-17",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40756"
         }
       ]
     },
@@ -3413,172 +2085,6 @@
       "dnssec_signed": false
     },
     {
-      "id": "ent_breach-stantec-com_4941ac30d1a9",
-      "name": "StanTech",
-      "legal_name": "StanTech",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "stantec.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40509",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-stantec-com-4941a_bf57a299be72",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "StanTech (claimed by genesis)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-16",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40509"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-alberta-ca_4e9adc93e9bd",
-      "name": "State of Alberta (Canada)",
-      "legal_name": "State of Alberta (Canada)",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "alberta.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40294",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-alberta-ca-4e9adc_ecb533d85bb3",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "State of Alberta (Canada) (claimed by azur group)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-12",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40294"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-stoneridgeinsurance-c_f1c93214faa8",
-      "name": "stoneridgeinsurance.ca",
-      "legal_name": "stoneridgeinsurance.ca",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "stoneridgeinsurance.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41561",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-stoneridgeinsuran_be574794aaa2",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "stoneridgeinsurance.ca (claimed by BrainCipher)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-28",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41561"
-        }
-      ],
-      "dnssec_signed": false
-    },
-    {
-      "id": "ent_breach-stridestoronto-ca_f802eb697f85",
-      "name": "stridestoronto.ca",
-      "legal_name": "stridestoronto.ca",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "stridestoronto.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39953",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-stridestoronto-ca_c88040da9f31",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "stridestoronto.ca (claimed by BrainCipher)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-08",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39953"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-ttp-ca_1df2df755413",
-      "name": "Thomas Technology Partners",
-      "legal_name": "Thomas Technology Partners",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "ttp.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39863",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-ttp-ca-1df2df7554_96f95e7d51e8",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Thomas Technology Partners (claimed by n0n)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-07",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39863"
-        }
-      ]
-    },
-    {
       "id": "ent_breach-1000islandsplayhouse-_24beb47c0852",
       "name": "Thousand Islands Playhouse",
       "legal_name": "Thousand Islands Playhouse",
@@ -3612,72 +2118,6 @@
       ]
     },
     {
-      "id": "ent_breach-theatrefrancais-com_71658421475d",
-      "name": "Théâtre français de Toronto",
-      "legal_name": "Théâtre français de Toronto",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "theatrefrancais.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40874",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-theatrefrancais-c_11e0b7d3ab8e",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Théâtre français de Toronto (claimed by wallstreet)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-18",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40874"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-torontomu-ca_6eccc18b3136",
-      "name": "Toronto Metropolitan University",
-      "legal_name": "Toronto Metropolitan University",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "torontomu.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39600",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-torontomu-ca-6ecc_52f074aa059e",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Toronto Metropolitan University (claimed by Aoqin)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-02",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39600"
-        }
-      ]
-    },
-    {
       "id": "ent_breach-trevali-com_2fd902fa10df",
       "name": "Trevali",
       "legal_name": "Trevali",
@@ -3707,105 +2147,6 @@
           "verification": "ransomware_claim",
           "occurred_at": "2026-12-22",
           "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41106"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-trilliumpc-com_a64304960f6a",
-      "name": "Trillium PC",
-      "legal_name": "Trillium PC",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "trilliumpc.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40113",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-trilliumpc-com-a6_d125843206f2",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Trillium PC (claimed by genesis)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-10",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40113"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-udorenner-ca_32df103bf3ef",
-      "name": "Udo Renner & Associates",
-      "legal_name": "Udo Renner & Associates",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "udorenner.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39862",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-udorenner-ca-32df_c479d40dabc9",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Udo Renner & Associates (claimed by n0n)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-07",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39862"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-velocitytrade-com_1d6024a72855",
-      "name": "Velocity Trade",
-      "legal_name": "Velocity Trade",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "velocitytrade.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39838",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-velocitytrade-com_e1beba3f95d2",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Velocity Trade (claimed by 2027 dataleaks)",
-          "severity": "critical",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-06",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39838"
         }
       ]
     },
@@ -3910,139 +2251,6 @@
       ]
     },
     {
-      "id": "ent_breach-wcb-ns-ca_9dfb4c4097bc",
-      "name": "wcb.ns.ca",
-      "legal_name": "wcb.ns.ca",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "wcb.ns.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39965",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-wcb-ns-ca-9dfb4c4_0168f84beba5",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "wcb.ns.ca (claimed by BrainCipher)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-08",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39965"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-westernscale-ca_4007a78ea194",
-      "name": "Western Scale",
-      "legal_name": "Western Scale",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "westernscale.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40326",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-westernscale-ca-4_3bd71be28352",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Western Scale (claimed by play)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-13",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40326"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-wilsondisplay-com_76abd1ba709e",
-      "name": "Wilson J A Display",
-      "legal_name": "Wilson J A Display",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "wilsondisplay.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39619",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-wilsondisplay-com_155286729f15",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Wilson J A Display (claimed by qilin)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-03",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39619"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-wcb-mb-ca_b4a2ad302787",
-      "name": "Workers Compensation Board of Manitoba",
-      "legal_name": "Workers Compensation Board of Manitoba",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "wcb.mb.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41537",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-wcb-mb-ca-b4a2ad3_60b9814afd00",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Workers Compensation Board of Manitoba (claimed by wasp)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-28",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41537"
-        }
-      ],
-      "dnssec_signed": false
-    },
-    {
       "id": "ent_breach-wscc-mb-ca_29b461c2ea39",
       "name": "wscc.mb.ca",
       "legal_name": "wscc.mb.ca",
@@ -4073,73 +2281,8 @@
           "occurred_at": "2026-12-21",
           "url": "https://www.ransomlook.io/leaks"
         }
-      ]
-    },
-    {
-      "id": "ent_breach-yourcfo-ca_0052fcb6af3b",
-      "name": "Your CFO Advisory Group",
-      "legal_name": "Your CFO Advisory Group",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
       ],
-      "domain": "yourcfo.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39502",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-yourcfo-ca-0052fc_19463df7e1b3",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Your CFO Advisory Group (claimed by n0n)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-02",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=39502"
-        }
-      ]
-    },
-    {
-      "id": "ent_breach-yp-ca_c810d41970f6",
-      "name": "yp.ca",
-      "legal_name": "yp.ca",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "yp.ca",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40446",
-      "impact_score": 22,
-      "breach_count": 1,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-yp-ca-c810d41970f_6c57eb701f56",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "yp.ca (claimed by BrainCipher)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-15",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40446"
-        }
-      ]
+      "dnssec_signed": false
     },
     {
       "id": "ent_breach-yvesrocher-ca_4531b3694102",
@@ -4172,7 +2315,8 @@
           "occurred_at": "2026-12-21",
           "url": "https://www.ransomlook.io/leaks"
         }
-      ]
+      ],
+      "dnssec_signed": false
     },
     {
       "id": "ent_rpaa-google_c811e510b3d9",
@@ -4274,47 +2418,37 @@
       ]
     },
     {
-      "id": "ent_svc-github_103e8a002659",
-      "name": "GitHub",
-      "legal_name": "GitHub",
+      "id": "ent_svc-slack_6c471833c18e",
+      "name": "Slack",
+      "legal_name": "Slack",
       "type": "vendor_operator",
       "sector": "financial-services",
       "jurisdiction": "CA",
       "jurisdictions": [
         "CA"
       ],
-      "domain": "github.com",
+      "domain": "slack.com",
       "asns": [
-        36459
+        16509
       ],
       "registry_source": "eyeeh_services",
-      "registry_id": "github",
+      "registry_id": "slack",
       "standing": "active",
-      "verification_url": "https://www.githubstatus.com/",
-      "impact_score": 16,
+      "verification_url": "https://slack-status.com/",
+      "impact_score": 8,
       "breach_count": 0,
-      "advisory_count": 2,
+      "advisory_count": 1,
       "litigation_count": 0,
       "impacts": [
         {
-          "id": "imp_ent-svc-github-103e8a002659-_080da4751ffd",
+          "id": "imp_ent-svc-slack-6c471833c18e-s_08fff21d3aa3",
           "type": "service_advisory",
           "source": "vendor_advisory",
-          "title": "Missing Code Scanning/Quality runs on some PRs",
-          "severity": "major_outage",
+          "title": "Some users seeing outdated information in Slack",
+          "severity": "degraded",
           "verification": "resolved",
-          "occurred_at": "2026-12-22",
-          "url": "https://www.githubstatus.com/"
-        },
-        {
-          "id": "imp_ent-svc-github-103e8a002659-_ffe5e446e2f1",
-          "type": "service_advisory",
-          "source": "platform_probe",
-          "title": "GitHub direct platform probe failing",
-          "severity": "major_outage",
-          "verification": "resolved",
-          "occurred_at": "2026-12-20",
-          "url": "https://www.githubstatus.com/"
+          "occurred_at": "2026-12-29",
+          "url": "https://slack-status.com/2026-12/87c8bc26cc93e861"
         }
       ]
     },
@@ -5588,28 +3722,34 @@
       "arin_handle": "SHAW"
     },
     {
-      "id": "ent_svc-slack_6c471833c18e",
-      "name": "Slack",
-      "legal_name": "Slack",
+      "id": "ent_svc-shopify_e11e11a7dc67",
+      "name": "Shopify",
+      "legal_name": "Shopify",
       "type": "vendor_operator",
       "sector": "financial-services",
       "jurisdiction": "CA",
       "jurisdictions": [
-        "CA"
+        "CA",
+        "ON"
       ],
-      "domain": "slack.com",
+      "domain": "shopify.com",
       "asns": [
-        16509
+        62679,
+        396982
       ],
       "registry_source": "eyeeh_services",
-      "registry_id": "slack",
+      "registry_id": "shopify",
       "standing": "active",
-      "verification_url": "https://slack-status.com/",
+      "verification_url": "https://www.shopifystatus.com/",
       "impact_score": 0,
       "breach_count": 0,
       "advisory_count": 0,
       "litigation_count": 0,
-      "impacts": []
+      "impacts": [],
+      "sec_cik": "0001594805",
+      "tickers": [
+        "SHOP"
+      ]
     },
     {
       "id": "ent_asn-14593_442b7148e249",
@@ -6018,7 +4158,8 @@
       "breach_count": 0,
       "advisory_count": 0,
       "litigation_count": 0,
-      "impacts": []
+      "impacts": [],
+      "arin_handle": "BARR-XPLR-ASN"
     },
     {
       "id": "ent_asn-15290_3432d4fea81b",
@@ -6049,7 +4190,8 @@
       "breach_count": 0,
       "advisory_count": 0,
       "litigation_count": 0,
-      "impacts": []
+      "impacts": [],
+      "arin_handle": "ZAYO-CAN-15290"
     },
     {
       "id": "ent_rpaa-1-chain-finance_d8e6cbbbb8f7",
@@ -15269,6 +13411,1331 @@
       "id": "ent_rpaa-buyeasy-technology_27c3223c7368",
       "name": "BUYEASY TECHNOLOGY CO., LTD.",
       "legal_name": "BUYEASY TECHNOLOGY CO., LTD.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-bytex_fedd3268b15c",
+      "name": "ByteX",
+      "legal_name": "BYTEX FINANCIAL LTD.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-bz-payment-solution_e13610c0925c",
+      "name": "BZ PAYMENT SOLUTION INC.",
+      "legal_name": "BZ PAYMENT SOLUTION INC.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "in_review",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-c-a-m_4cee6da99cdf",
+      "name": "C.A.M.",
+      "legal_name": "SERVICES DE COURRIER POUR LES CARAIBES LTEE",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-c2c-solutions_105316f3d1ec",
+      "name": "C2C SOLUTIONS CORP.",
+      "legal_name": "C2C SOLUTIONS CORP.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cabbagino-payments_362327fb36c6",
+      "name": "Cabbagino Payments LTD",
+      "legal_name": "Cabbagino Payments LTD",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cabex-group_38211112b8ec",
+      "name": "CABEX GROUP",
+      "legal_name": "MONEYIN GLOBAL INC",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cad-digital_418954eee076",
+      "name": "CAD Digital",
+      "legal_name": "CAD Digital Inc.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cado-financial-services_a802ac877ba7",
+      "name": "CADO FINANCIAL SERVICES LTD",
+      "legal_name": "CADO FINANCIAL SERVICES LTD",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cadremit_0cda78cb5482",
+      "name": "CadRemit",
+      "legal_name": "StudentPay Inc.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-caf-finance_3b234d9cb7d8",
+      "name": "CAF Finance Ltd.",
+      "legal_name": "CAF Finance Ltd.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_osfi-caisse-populaire-acadie_ae6020d779c3",
+      "name": "Caisse populaire acadienne ltée (UNI)",
+      "legal_name": "Caisse populaire acadienne ltée (UNI)",
+      "type": "regulated_fi",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "osfi_frfi",
+      "registry_id": "Domestic Banks",
+      "standing": "active",
+      "verification_url": "https://www.osfi-bsif.gc.ca/en/supervision/financial-institutions/who-we-regulate",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_osfi-caixa-economica-montepi_86d6036d79ce",
+      "name": "Caixa Economica Montepio Geral",
+      "legal_name": "Caixa Economica Montepio Geral",
+      "type": "regulated_fi",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "osfi_frfi",
+      "registry_id": "Foreign Bank Representative Offices",
+      "standing": "active",
+      "verification_url": "https://www.osfi-bsif.gc.ca/en/supervision/financial-institutions/who-we-regulate",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_osfi-caixa-geral-de-dep-sito_c2aaa50d9d01",
+      "name": "Caixa Geral de Depósitos, S.A.",
+      "legal_name": "Caixa Geral de Depósitos, S.A.",
+      "type": "regulated_fi",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "osfi_frfi",
+      "registry_id": "Foreign Bank Representative Offices",
+      "standing": "active",
+      "verification_url": "https://www.osfi-bsif.gc.ca/en/supervision/financial-institutions/who-we-regulate",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_osfi-caixabank-s-a_834f7a324be5",
+      "name": "CaixaBank, S.A.",
+      "legal_name": "CaixaBank, S.A.",
+      "type": "regulated_fi",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "osfi_frfi",
+      "registry_id": "Foreign Bank Representative Offices",
+      "standing": "active",
+      "verification_url": "https://www.osfi-bsif.gc.ca/en/supervision/financial-institutions/who-we-regulate",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cajero-labs_67e2f2a8e673",
+      "name": "Cajero Labs Ltd",
+      "legal_name": "Cajero Labs Ltd",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cake-capital_22c81beaf3d5",
+      "name": "CAKE CAPITAL INC",
+      "legal_name": "CAKE CAPITAL INC",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-calgary-foreign-exchang_57dd4cdbe751",
+      "name": "Calgary Foreign Exchange Ltd.",
+      "legal_name": "Calgary Foreign Exchange Ltd.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-calypso-pay_8cb62d103181",
+      "name": "CALYPSO PAY LTD",
+      "legal_name": "CALYPSO PAY LTD",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "in_review",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-camis_f94f965c6523",
+      "name": "Camis Inc.",
+      "legal_name": "Camis Inc.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-can-act-payment-service_74f29473eb86",
+      "name": "Can-Act Payment Services LP",
+      "legal_name": "CanAct Payment Services LP",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-changjiang-management_48a0c49ca34b",
+      "name": "CANADA CHANGJIANG MANAGEMENT LTD",
+      "legal_name": "CANADA CHANGJIANG MANAGMENT LTD",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_osfi-guaranty-mortgage-insur_4370dc306475",
+      "name": "Canada Guaranty Mortgage Insurance Company",
+      "legal_name": "Canada Guaranty Mortgage Insurance Company",
+      "type": "regulated_fi",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "osfi_frfi",
+      "registry_id": "Canadian Mortgage Insurers",
+      "standing": "active",
+      "verification_url": "https://www.osfi-bsif.gc.ca/en/supervision/financial-institutions/who-we-regulate",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_reg-canada-life-assurance-co_cb91e4aa738f",
+      "name": "Canada Life Assurance Company",
+      "legal_name": "Great-West Lifeco Inc.",
+      "type": "approved_operator",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "kb_registries",
+      "registry_id": "OSFI Regulated Life Insurer",
+      "standing": "approved",
+      "verification_url": "https://www.osfi-bsif.gc.ca/en/supervision/who-we-regulate",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_osfi-life-insurance-of_e7621cb0a042",
+      "name": "Canada Life Insurance Company of Canada (The)",
+      "legal_name": "Canada Life Insurance Company of Canada (The)",
+      "type": "regulated_fi",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "osfi_frfi",
+      "registry_id": "Canadian Life Insurance Companies",
+      "standing": "active",
+      "verification_url": "https://www.osfi-bsif.gc.ca/en/supervision/financial-institutions/who-we-regulate",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_osfi-trust_55e329007267",
+      "name": "Canada Trust Company (The)",
+      "legal_name": "Canada Trust Company (The)",
+      "type": "regulated_fi",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "osfi_frfi",
+      "registry_id": "Trust Companies",
+      "standing": "active",
+      "verification_url": "https://www.osfi-bsif.gc.ca/en/supervision/financial-institutions/who-we-regulate",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-xchange_24a2ad83fc11",
+      "name": "Canada Xchange",
+      "legal_name": "Canada Xchange Group Inc.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "in_review",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-capital-commodities_38ec3f31efa7",
+      "name": "Canadian Capital Commodities Ltd",
+      "legal_name": "Canadian Capital Commodities Ltd",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_reg-canadian-national-railwa_a2b95dc2af5e",
+      "name": "Canadian National Railway (CN)",
+      "legal_name": "Canadian National Railway Company",
+      "type": "approved_operator",
+      "sector": "logistics-supply-chain",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA",
+        "QC"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "kb_registries",
+      "registry_id": "CTA Certificate of Fitness (Rail)",
+      "standing": "approved",
+      "verification_url": "https://otc-cta.gc.ca/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": [],
+      "sec_cik": "0000016868",
+      "tickers": [
+        "CNI"
+      ]
+    },
+    {
+      "id": "ent_reg-canadian-pacific-kansas-_684e2aa44832",
+      "name": "Canadian Pacific Kansas City (CPKC)",
+      "legal_name": "CPKC Limited",
+      "type": "approved_operator",
+      "sector": "logistics-supply-chain",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "kb_registries",
+      "registry_id": "CTA Certificate of Fitness (Rail)",
+      "standing": "approved",
+      "verification_url": "https://otc-cta.gc.ca/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_osfi-premier-general-insuran_dd73770eaaac",
+      "name": "Canadian Premier General Insurance Company",
+      "legal_name": "Canadian Premier General Insurance Company",
+      "type": "regulated_fi",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "osfi_frfi",
+      "registry_id": "Canadian Property & Casualty Insurance Companies",
+      "standing": "active",
+      "verification_url": "https://www.osfi-bsif.gc.ca/en/supervision/financial-institutions/who-we-regulate",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_osfi-premier-life-insurance_6a13d8a4b4f5",
+      "name": "Canadian Premier Life Insurance Company",
+      "legal_name": "Canadian Premier Life Insurance Company",
+      "type": "regulated_fi",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "osfi_frfi",
+      "registry_id": "Canadian Life Insurance Companies",
+      "standing": "active",
+      "verification_url": "https://www.osfi-bsif.gc.ca/en/supervision/financial-institutions/who-we-regulate",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_osfi-tire-bank_f830333cdd0f",
+      "name": "Canadian Tire Bank",
+      "legal_name": "Canadian Tire Bank",
+      "type": "regulated_fi",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "osfi_frfi",
+      "registry_id": "Domestic Banks",
+      "standing": "active",
+      "verification_url": "https://www.osfi-bsif.gc.ca/en/supervision/financial-institutions/who-we-regulate",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-union_54d1e08c5d32",
+      "name": "CANADIAN UNION",
+      "legal_name": "Metro Links Inc",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_osfi-western-trust_5a48b13b4567",
+      "name": "Canadian Western Trust Company",
+      "legal_name": "Canadian Western Trust Company",
+      "type": "regulated_fi",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "osfi_frfi",
+      "registry_id": "Trust Companies",
+      "standing": "active",
+      "verification_url": "https://www.osfi-bsif.gc.ca/en/supervision/financial-institutions/who-we-regulate",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-canam-currency-exchange_f1d5e3db1b5e",
+      "name": "CanAm Currency Exchange",
+      "legal_name": "CanAm Bullion Inc.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-canta-global-services_ef81f61cc188",
+      "name": "CANTA GLOBAL SERVICES INC",
+      "legal_name": "CANTA GLOBAL SERVICES INC",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cantaloupe_e9d8b31ab61f",
+      "name": "Cantaloupe, Inc.",
+      "legal_name": "Cantaloupe, Inc.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-capi_d8142aa8da72",
+      "name": "Capi",
+      "legal_name": "CAPI MONEY CANADA LTD.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "in_review",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_osfi-capital-one-bank-branch_0c77fe16f7a6",
+      "name": "Capital One Bank (Canada Branch)",
+      "legal_name": "Capital One, National Association",
+      "type": "regulated_fi",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "osfi_frfi",
+      "registry_id": "Foreign Bank Branches - Full Service",
+      "standing": "active",
+      "verification_url": "https://www.osfi-bsif.gc.ca/en/supervision/financial-institutions/who-we-regulate",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-capitolio_9bdc1136f404",
+      "name": "Capitolio Inc",
+      "legal_name": "Capitolio Inc",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-card-compliant_ece509398af8",
+      "name": "Card Compliant, LLC",
+      "legal_name": "Card Compliant, LLC",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cardaq-cards-cn_01a64d894b37",
+      "name": "CARDAQ CARDS CN LIMITED",
+      "legal_name": "CARDAQ CARDS CN LIMITED",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cardata-consultants_ee0dfc05189e",
+      "name": "Cardata Consultants Inc.",
+      "legal_name": "Cardata Consultants Inc.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cardfly-payments_5011a37e53ca",
+      "name": "CARDFLY PAYMENTS LTD",
+      "legal_name": "CARDFLY PAYMENTS LTD",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cardiful_6fd8ad9f0177",
+      "name": "Cardiful",
+      "legal_name": "PAYPULSE INTERNATIONAL LTD.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cardnpay_1b35ea638c0c",
+      "name": "Cardnpay Limited",
+      "legal_name": "Cardnpay Limited",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cardserv-finance_c901e6241db2",
+      "name": "CARDSERV FINANCE LTD.",
+      "legal_name": "CARDSERV FINANCE LTD.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cardstream-payment-syst_ef368282864c",
+      "name": "CARDSTREAM PAYMENT SYSTEMS LTD",
+      "legal_name": "CARDSTREAM PAYMENT SYSTEMS LTD",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-carmaf-international-fx_f4f50fa35fcf",
+      "name": "Carmaf International FX Incorporated",
+      "legal_name": "Carmaf International FX Incorporated",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-carta_83e9152b4eb7",
+      "name": "Carta",
+      "legal_name": "Carta Solutions Processing Services Corp.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-casa_dd7dc54d4ebf",
+      "name": "Casa Company",
+      "legal_name": "The Casa Company, Inc.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cash-africa-finance_a549aae8f2ab",
+      "name": "CASH AFRICA FINANCE INC",
+      "legal_name": "CASH AFRICA FINANCE INC",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cash-point_232dbb1407fc",
+      "name": "Cash Point Inc",
+      "legal_name": "Cash Point Inc",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "in_review",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cashet-entertainment_12f4bb6b9b32",
+      "name": "Cashet Entertainment, LLC",
+      "legal_name": "Cashet Entertainment, LLC",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cashkush_65b720afa355",
+      "name": "Cashkush Inc",
+      "legal_name": "Cashkush Inc",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cashmere-solutions_441d85fc20b8",
+      "name": "CASHMERE SOLUTIONS LIMITED",
+      "legal_name": "CASHMERE SOLUTIONS LIMITED",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cashmobile_291847b8fc29",
+      "name": "CashMobile",
+      "legal_name": "CashMobile Payments Canada Inc.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cashonrails-infrastruct_edea9eb2f7b8",
+      "name": "Cashonrails Infrastructure Limited",
+      "legal_name": "Cashonrails Infrastructure Limited",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cashpark_36677ac231dc",
+      "name": "CASHPARK INC.",
+      "legal_name": "CASHPARK INC.",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cashtella_69b0a05e66f7",
+      "name": "CASHTELLA",
+      "legal_name": "MATRAQ INTEGRATED LIMITED",
       "type": "rpaa_psp",
       "sector": "financial-services",
       "jurisdiction": "CA",
