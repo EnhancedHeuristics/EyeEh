@@ -12,7 +12,7 @@
   "dependencies": {},
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "cf": "^1.1.0",
+    "cf": "^1.4.0",
     "typescript": "^7.1.2",
     "wrangler": "^4.173.1"
   },
