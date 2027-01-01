@@ -57,7 +57,7 @@ jobs:
             echo "::notice::Skipping Cloudflare Pages deploy (CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID not configured)."
             exit 0
           fi
-          npx wrangler pages deploy site \
+          ./node_modules/.bin/wrangler pages deploy site \
             --project-name=eyeeh \
             --branch=main \
             --commit-hash="${GITHUB_SHA}" \

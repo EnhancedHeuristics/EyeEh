@@ -1425,7 +1425,7 @@ class TestRepoInvariants(unittest.TestCase):
             self.assertIn("/region-unavailable/", str(ctx.exception))
 
         for bad_ref in (
-            "TitanHold-" + "Intel",
+            "Titan" + "Hold-Intel",
             "guap-" + "ai",
             "/home/" + "ubuntu/repos",
         ):

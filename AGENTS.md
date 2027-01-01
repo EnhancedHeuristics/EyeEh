@@ -29,7 +29,7 @@ Every contributor, maintainer, and automated agent working on **EyeEh** (`https:
      - `/v1/history-24h.json`, `/v1/history-90d.json`, `/v1/incidents.json`, `/v1/catalog.json`, `/v1/breaches.json`, `/breaches.xml`, `/v1/network-ca.json`, `/network.xml`, & `/badges/*.svg`: `"public, max-age=300, stale-while-revalidate=900, stale-if-error=86400"`
    - Exact 44-path allowlist in `ceh_waf_1` blocks unknown paths at WAF Phase 1 with `0` R2 Class B reads (11 static artifacts incl. `/rss.xml`, `/breaches.xml`, `/v1/network-ca.json`, `/network.xml` + 33 `/badges/<slug>.svg`).
    - `eyeeh-breach-intake` (`intake.eyeeh.ca`) enforces its own daily `intake_quota_ledger` circuit breaker (`submissions <= 250/day`, `d1_writes <= 2,500/day`) so public write traffic cannot impact shared-account Free-tier limits.
-   - `\$1` Cloudflare account budget alert serves as the R2 overage backstop.
+   - `$1` Cloudflare account budget alert serves as the R2 overage backstop.
 
 5. **`E5` — Coalesced D1 & Delta-Gated R2 Shared-Account Circuit Breakers:**
    - No raw per-poll rows. Coalesce into `service_state`, `hourly_rollups`, `state_transitions`, `incidents`, and `daily_rollups`.
@@ -63,7 +63,7 @@ Every contributor, maintainer, and automated agent working on **EyeEh** (`https:
 
 10. **`E10` — IP, Trademark, ToS & Contact Policy:**
    - Direct `platform_probe` endpoints only (never externally hosted status pages or bare marketing homepages), retaining `official_status_url` as visitor links. All `33` catalog services use `platform_probe` (`32` direct probes + `rogers` monitored via RIPEstat/IODA BGP telemetry); any `401`/`403` liveness probe MUST verify structured vendor `Content-Type` or body markers so generic CDN WAF HTML `403`s fail cleanly, while any `official_link_only` fallback entry is never probed or shown as an outage. `429` rate limits back off and are not outages; zero Downdetector scraping; no redistributed vendor logos; explicit non-affiliation disclaimer.
-    - Public contact: `+1 (437) 332-1211` (Telegram `TitanHoldCA` / Signal) and `security@enhancedheuristics.ca` only.
+    - Public contact: `+1 (437) 332-1211` (Signal / Telegram) and `security@enhancedheuristics.ca` only.
 
 11. **`E11` — Zero Raw IDs, SHA-256 Git & Supply-Chain Hygiene:**
     - `cloudflare.config.ts` + placeholder `wrangler.jsonc` (`<D1_DATABASE_ID>`).

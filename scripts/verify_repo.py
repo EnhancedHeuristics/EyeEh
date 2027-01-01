@@ -408,12 +408,12 @@ STALE_TERM_2 = "azurecomcdn." + "azureedge.net"
 STALE_TERMS = (STALE_TERM_1, STALE_TERM_2)
 FORBIDDEN_PRIVATE_RE = re.compile(
     r"(?:"
-    + r"titanhold" + r"-intel"
+    + r"\btitan" + r"hold\b"
+    + r"|\btitan" + r"holdca\b"
+    + r"|eyeeh-titan" + r"hold"
     + r"|guap" + r"-ai"
     + r"|neon_execution_" + r"handoff"
-    + r"|titanhold-cloudflare-" + r"agy"
     + r"|antigravity-" + r"cloudflare"
-    + r"|agy-" + r"ssh\.titanhold\.ca"
     + r"|/home/" + r"ubuntu\b"
     + r"|c:\\users\\" + r"andre\b"
     + r")",

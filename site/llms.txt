@@ -72,7 +72,7 @@
 - EyeEh GovData Repository: https://github.com/EnhancedHeuristics/EyeEh-GovData
 - Privacy Policy (Website & Android App): https://eyeeh.ca/privacy/
 - Security Policy: https://github.com/EnhancedHeuristics/EyeEh/blob/main/SECURITY.md
-- Contact: security@enhancedheuristics.ca | +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)
+- Contact: security@enhancedheuristics.ca | +1 (437) 332-1211 (Signal / Telegram)
 
 ## Notes
 

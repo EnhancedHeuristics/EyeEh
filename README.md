@@ -3,7 +3,7 @@
 > [!WARNING]
 > **Status: Alpha — Active Development, Not Ready for Public Use.** `EyeEh` is in an early Alpha stage and under active development; APIs, interfaces, and formats may change without notice and it is not yet ready for production or public use. Beta builds are planned for Q1 2027.
 
-**EyeEh** (`https://eyeeh.ca`) is a zero-cost (`\$0/month` on Cloudflare Free tier) public status platform monitoring **33 essential web services**, **10 Canadian industry sector editions**, **all 13 Canadian provinces and territories**, and **40 Canadian ISP & infrastructure ASNs** — directly probing publicly documented platform/API/OIDC/gateway endpoints (never externally hosted status pages or marketing homepages), retaining official vendor status links for visitors, and publishing ASN, BGP prefix, IP-range feed, authoritative DNS, and TLS target metadata.
+**EyeEh** (`https://eyeeh.ca`) is a zero-cost (`$0/month` on Cloudflare Free tier) public status platform monitoring **33 essential web services**, **10 Canadian industry sector editions**, **all 13 Canadian provinces and territories**, and **40 Canadian ISP & infrastructure ASNs** — directly probing publicly documented platform/API/OIDC/gateway endpoints (never externally hosted status pages or marketing homepages), retaining official vendor status links for visitors, and publishing ASN, BGP prefix, IP-range feed, authoritative DNS, and TLS target metadata.
 
 > [!NOTE]
 > **Schema v4 Accuracy Engine, 10 Canadian Sector Editions, Knowledgebase, Intelligence, Atlas & Breach Intake:** Service catalog (`schema_version: 4`), private D1 schemas (`eyeeh-db` migrations `0001`–`0013` with Tier B D1 write compaction, ISP dirty-guard, AI quota guard, 14-source Canadian breach news/OPC feeds & covering breach index; `eyeeh-entities` migrations `0001`–`0003`; `eyeeh-breach-intake` migrations `0001`–`0004`), private R2 bucket (`eyeeh-snapshots`, `44` allowlisted paths), sharded `eyeeh-poller` Worker (`src/`) with multi-signal confidence scoring, EWMA latency baseline & Vantage Hold (`src/accuracy/*`), Workers AI (`@cf/ibm-granite/granite-4.0-h-micro`, `<= 25 calls/day`), pure-static Zero-XSS dashboard + 10 Canadian sector editions + Regulated-Industry Knowledgebase (`/knowledge/`, 7 playbooks + `/knowledge/registries/` + `/knowledge/funding/`) + Entity Impact & Legal Litigation Intelligence (`/intelligence/`) + Physical Digital Infrastructure Atlas (`/atlas/`) + Custom BYOS Studio (`site/`), Canadian breaches tracker (`/v1/breaches.json`), and isolated Public Breach Tip Intake (`workers/breach-intake/`, `intake.eyeeh.ca` + `/breaches/report/`).
@@ -87,6 +87,10 @@ npm run generate:edition -- --sector financial-services --include-sector-byos-pr
 
 - **Privacy Policy:** [https://eyeeh.ca/privacy/](https://eyeeh.ca/privacy/) (bilingual EN/FR, covers `eyeeh.ca`, `data.eyeeh.ca`, `intake.eyeeh.ca`, and the companion Android app)
 - **Android App:** [EnhancedHeuristics/EyeEh-Android](https://github.com/EnhancedHeuristics/EyeEh-Android) (`ca.eyeeh.app`)
-- **EyeEh GovData Companion:** [govdata.eyeeh.ca](https://govdata.eyeeh.ca) ([EnhancedHeuristics/EyeEh-GovData](https://github.com/EnhancedHeuristics/EyeEh-GovData)) — `\$0/month` pure-static explorer and SHA-256-verified mirror of official Canadian federal, provincial, territorial, and municipal open government data (`govdata-api.eyeeh.ca`)
+- **EyeEh GovData Companion:** [govdata.eyeeh.ca](https://govdata.eyeeh.ca) ([EnhancedHeuristics/EyeEh-GovData](https://github.com/EnhancedHeuristics/EyeEh-GovData)) — `$0/month` pure-static explorer and SHA-256-verified mirror of official Canadian federal, provincial, territorial, and municipal open government data (`govdata-api.eyeeh.ca`)
 - **Security Advisories:** [GitHub Private Vulnerability Reporting](https://github.com/EnhancedHeuristics/EyeEh/security/advisories/new) or `security@enhancedheuristics.ca` (see [SECURITY.md](SECURITY.md))
-- **Direct Messaging:** `+1 (437) 332-1211` via Telegram ([`TitanHoldCA`](https://t.me/TitanHoldCA)) or Signal
+- **Direct Messaging:** `+1 (437) 332-1211` (Signal / Telegram)
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE) — Copyright 2026-2027 Andrew D. Paolucci / EnhancedHeuristics.ca. See [`NOTICE`](NOTICE).

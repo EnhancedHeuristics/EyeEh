@@ -1,6 +1,6 @@
 # EyeEh Public Breach Intake (`intake.eyeeh.ca`)
 
-Standalone Cloudflare Worker + Stateless Streamable HTTP MCP server providing a zero-cost (`\$0/month` on Cloudflare Free tier) public intake queue for potential Canadian breach tips, modeled directly on `TitanHold/agent-intake`.
+Standalone Cloudflare Worker + Stateless Streamable HTTP MCP server providing a zero-cost (`$0/month` on Cloudflare Free tier) public intake queue for potential Canadian breach tips.
 
 ## Architecture Guarantees
 
@@ -64,4 +64,4 @@ python3 scripts/triage_breach_tips.py delete <tip-or-corroboration-receipt-id>
 ## Security Contact
 
 - Email: `security@enhancedheuristics.ca`
-- Direct Messaging: `+1 (437) 332-1211` (Telegram `TitanHoldCA` / Signal)
+- Direct Messaging: `+1 (437) 332-1211` (Signal / Telegram)

@@ -99,7 +99,7 @@ export function buildAtomFeedXml(input: AtomFeedInput): string {
     `  <link rel="self" type="application/atom+xml" href="${escapeXml10(`${dataOrigin}/feed.xml`)}"/>`,
     `  <link rel="alternate" type="text/html" href="${escapeXml10(`${siteOrigin}/`)}"/>`,
     "  <author>",
-    "    <name>EyeEh (TitanHold)</name>",
+    "    <name>EyeEh (Enhanced Heuristics)</name>",
     "  </author>",
   ];
 

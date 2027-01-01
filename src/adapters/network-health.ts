@@ -46,7 +46,7 @@ import type {
 
 export const MAX_NETWORK_FETCHES_PER_TICK = 4;
 
-const SOURCE_APP = "eyeeh-titanhold";
+const SOURCE_APP = "eyeeh-enhancedheuristics";
 const CADENCE_DOH_MS = 15 * 60_000;
 const CADENCE_IODA_MS = 45 * 60_000;
 const CADENCE_ATLAS_MS = 60 * 60_000;

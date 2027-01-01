@@ -301,7 +301,7 @@ def render_page(repo_root: Path | None = None) -> str:
           <span aria-hidden="true">&middot;</span>
           <a href="mailto:security@enhancedheuristics.ca">security@enhancedheuristics.ca</a>
           <span aria-hidden="true">&middot;</span>
-          <span>+1 (437) 332-1211 (<a href="https://t.me/TitanHoldCA" rel="noopener noreferrer">Telegram TitanHoldCA</a> / Signal)</span>
+          <span>+1 (437) 332-1211 (Signal / Telegram)</span>
           <span aria-hidden="true">&middot;</span>
           <a href="https://github.com/EnhancedHeuristics/EyeEh" rel="noopener noreferrer">GitHub Repository</a>
           <span aria-hidden="true">&middot;</span>
@@ -309,7 +309,7 @@ def render_page(repo_root: Path | None = None) -> str:
           <span aria-hidden="true">&middot;</span>
           <a href="https://github.com/EnhancedHeuristics/EyeEh/blob/main/SECURITY.md" rel="noopener noreferrer">Security Policy</a>
           <span aria-hidden="true">&middot;</span>
-          <span>Apache-2.0 License &copy; 2026 Andrew Paolucci</span>
+          <span>Apache-2.0 License &copy; 2026-2027 Andrew D. Paolucci / EnhancedHeuristics.ca</span>
         </p>
       </div>
     </div>

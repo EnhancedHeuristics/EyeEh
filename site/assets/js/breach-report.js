@@ -205,8 +205,8 @@
       ". Retirez les valeurs sensibles avant de copier."
     ],
     status_copied_fallback: [
-      "Sanitized summary copied. Send directly to security@enhancedheuristics.ca or +1 (437) 332-1211 (Telegram TitanHoldCA / Signal).",
-      "R\u00e9sum\u00e9 \u00e9pur\u00e9 copi\u00e9. Envoyez-le \u00e0 security@enhancedheuristics.ca ou au +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)."
+      "Sanitized summary copied. Send directly to security@enhancedheuristics.ca or +1 (437) 332-1211 (Signal / Telegram).",
+      "R\u00e9sum\u00e9 \u00e9pur\u00e9 copi\u00e9. Envoyez-le \u00e0 security@enhancedheuristics.ca ou au +1 (437) 332-1211 (Signal / Telegram)."
     ],
     status_clipboard_fail: ["Clipboard unavailable. Select text manually.", "Presse-papiers indisponible. Copiez le texte manuellement."],
     status_clipboard_unsupported: ["Clipboard unavailable in this browser.", "Presse-papiers non pris en charge par ce navigateur."],
@@ -255,8 +255,8 @@
       "Le service de signalement est temporairement inaccessible. "
     ],
     status_unreachable_body: [
-      "Click \"Copy Sanitized Summary\" above and send directly to security@enhancedheuristics.ca or +1 (437) 332-1211 (Telegram TitanHoldCA / Signal).",
-      "Cliquez sur \u00ab Copier le r\u00e9sum\u00e9 \u00e9pur\u00e9 \u00bb ci-dessus et envoyez-le \u00e0 security@enhancedheuristics.ca ou au +1 (437) 332-1211 (Telegram TitanHoldCA / Signal)."
+      "Click \"Copy Sanitized Summary\" above and send directly to security@enhancedheuristics.ca or +1 (437) 332-1211 (Signal / Telegram).",
+      "Cliquez sur \u00ab Copier le r\u00e9sum\u00e9 \u00e9pur\u00e9 \u00bb ci-dessus et envoyez-le \u00e0 security@enhancedheuristics.ca ou au +1 (437) 332-1211 (Signal / Telegram)."
     ],
     status_bad_json_resp: [
       "Unexpected response from intake service (non-JSON gateway error).",
