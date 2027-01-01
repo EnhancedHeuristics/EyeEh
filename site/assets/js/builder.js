@@ -3378,7 +3378,7 @@
       poll_status: "Actualisation auto toutes les ~2 min (pause si l'onglet est masqu\u00e9).",
       btn_pause_refresh: "Mettre en pause",
       footer_non_affiliation_label: "Non-affiliation :",
-      footer_non_affiliation_body: "EyeEh est un agr\u00e9gateur ind\u00e9pendant exploit\u00e9 par TitanHold, sans affiliation ni parrainage d'aucun fournisseur surveill\u00e9. Les marques appartiennent \u00e0 leurs titulaires respectifs.",
+      footer_non_affiliation_body: "EyeEh est un agr\u00e9gateur ind\u00e9pendant exploit\u00e9 par Enhanced Heuristics, sans affiliation ni parrainage d'aucun fournisseur surveill\u00e9. Les marques appartiennent \u00e0 leurs titulaires respectifs.",
       footer_privacy_label: "Confidentialit\u00e9 :",
       footer_privacy_body: "Ce tableau de bord utilise Cloudflare Web Analytics sans t\u00e9moins. Aucun t\u00e9moin de suivi ni donn\u00e9e personnelle n'est recueilli. Vos brouillons restent locaux.",
       opt_dens_compact: "Cartes compactes",
