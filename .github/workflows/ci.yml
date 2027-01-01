@@ -36,6 +36,9 @@ jobs:
       - name: Install dev dependencies
         run: npm ci --ignore-scripts
 
+      - name: Audit npm dependencies
+        run: npm audit --audit-level=moderate
+
       - name: Verify generated editions and repository invariants
         run: |
           python3 scripts/build_sector_editions.py --check

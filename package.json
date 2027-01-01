@@ -16,6 +16,9 @@
     "typescript": "^7.1.2",
     "wrangler": "^4.173.1"
   },
+  "overrides": {
+    "ws": ">=8.23.4"
+  },
   "scripts": {
     "verify": "python3 scripts/verify_repo.py",
     "test": "python3 -m unittest discover -s tests -v",
