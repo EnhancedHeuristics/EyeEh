@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "snapshot_date": "2026-12-31",
+  "snapshot_date": "2027-01-02",
   "summary": {
-    "total_entities": 3326,
+    "total_entities": 3325,
     "published_entities": 600,
-    "impacted_entities": 58,
-    "total_impacts": 117,
+    "impacted_entities": 57,
+    "total_impacts": 118,
     "by_source": {
       "boc_rpaa": 2415,
       "cra_charities": 159,
@@ -14,7 +14,7 @@
       "kb_registries": 52,
       "osfi_frfi": 328,
       "qc_rena": 250,
-      "ransomfeed": 22,
+      "ransomfeed": 21,
       "ransomlook_leaks": 17,
       "ransomware_live": 7,
       "sec_edgar_ca": 4
@@ -25,7 +25,7 @@
       "financial-services": 2783,
       "healthcare": 103,
       "logistics-supply-chain": 5,
-      "other": 46,
+      "other": 45,
       "public-sector": 250,
       "retail-hospitality": 4,
       "saas-digital-commerce": 4,
@@ -53,9 +53,19 @@
       "verification_url": "https://www.cloudflarestatus.com/",
       "impact_score": 100,
       "breach_count": 0,
-      "advisory_count": 17,
+      "advisory_count": 18,
       "litigation_count": 0,
       "impacts": [
+        {
+          "id": "imp_ent-svc-cloudflare-357f0c011_fff08e8da3c5",
+          "type": "service_advisory",
+          "source": "vendor_advisory",
+          "title": "Elevated R2 Latency",
+          "severity": "degraded",
+          "verification": "resolved",
+          "occurred_at": "2027-01-01",
+          "url": "https://www.cloudflarestatus.com/incidents/j3evxpmhjttq"
+        },
         {
           "id": "imp_ent-svc-cloudflare-357f0c011_d76429033a96",
           "type": "service_advisory",
@@ -165,16 +175,6 @@
           "verification": "resolved",
           "occurred_at": "2026-12-21",
           "url": "https://www.cloudflarestatus.com/incidents/afbqfnpw4xve"
-        },
-        {
-          "id": "imp_ent-svc-cloudflare-357f0c011_88f64d189177",
-          "type": "service_advisory",
-          "source": "platform_probe",
-          "title": "Network Performance Issues in São Paulo, Brazil",
-          "severity": "degraded",
-          "verification": "resolved",
-          "occurred_at": "2026-12-19",
-          "url": "https://www.cloudflarestatus.com/incidents/1se6byabmz0c"
         }
       ]
     },
@@ -344,11 +344,21 @@
       "registry_id": "rogers",
       "standing": "active",
       "verification_url": "https://www.rogers.com/support/outage",
-      "impact_score": 56,
-      "breach_count": 0,
+      "impact_score": 78,
+      "breach_count": 1,
       "advisory_count": 7,
       "litigation_count": 0,
       "impacts": [
+        {
+          "id": "imp_ent-svc-rogers-e1ccb11531f0-_5756f4a9a45b",
+          "type": "ransomware_claim",
+          "source": "ransomfeed",
+          "title": "rogers (claimed by blackledger)",
+          "severity": "high",
+          "verification": "ransomware_claim",
+          "occurred_at": "2026-12-31",
+          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=41656"
+        },
         {
           "id": "imp_ent-svc-rogers-e1ccb11531f0-_ebaee4100898",
           "type": "service_advisory",
@@ -812,49 +822,6 @@
       "dnssec_signed": false
     },
     {
-      "id": "ent_breach-theatrefrancais-com_71658421475d",
-      "name": "Théâtre français de Toronto",
-      "legal_name": "Théâtre français de Toronto",
-      "type": "breach_impacted",
-      "sector": "other",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "theatrefrancais.com",
-      "asns": [],
-      "registry_source": "ransomfeed",
-      "registry_id": null,
-      "standing": "active",
-      "verification_url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40874",
-      "impact_score": 44,
-      "breach_count": 2,
-      "advisory_count": 0,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-breach-theatrefrancais-c_dc8c94605b7b",
-          "type": "ransomware_claim",
-          "source": "ransomware_live",
-          "title": "Théâtre français de Toronto (claimed by Wallstreet)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-18",
-          "url": "https://www.ransomware.live/id/VGjDqcOidHJlIGZyYW7Dp2FpcyBkZSBUb3JvbnRvQFdhbGxzdHJlZXQ"
-        },
-        {
-          "id": "imp_ent-breach-theatrefrancais-c_11e0b7d3ab8e",
-          "type": "ransomware_claim",
-          "source": "ransomfeed",
-          "title": "Théâtre français de Toronto (claimed by wallstreet)",
-          "severity": "high",
-          "verification": "ransomware_claim",
-          "occurred_at": "2026-12-18",
-          "url": "https://www.ransomfeed.it/index.php?page=post_details&id_post=40874"
-        }
-      ]
-    },
-    {
       "id": "ent_breach-wcb-mb-ca_b4a2ad302787",
       "name": "Workers Compensation Board of Manitoba",
       "legal_name": "Workers Compensation Board of Manitoba",
@@ -1039,6 +1006,72 @@
       ]
     },
     {
+      "id": "ent_svc-zoom_90b37c54448e",
+      "name": "Zoom",
+      "legal_name": "Zoom",
+      "type": "vendor_operator",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": "zoom.us",
+      "asns": [
+        30103,
+        209242
+      ],
+      "registry_source": "eyeeh_services",
+      "registry_id": "zoom",
+      "standing": "active",
+      "verification_url": "https://www.zoomstatus.com/",
+      "impact_score": 32,
+      "breach_count": 0,
+      "advisory_count": 4,
+      "litigation_count": 0,
+      "impacts": [
+        {
+          "id": "imp_ent-svc-zoom-90b37c54448e-zo_d54709e8873d",
+          "type": "service_advisory",
+          "source": "vendor_advisory",
+          "title": "Service Degradation Affecting Zoom Phone and Zoom Contact Center Inbound calls in India",
+          "severity": "degraded",
+          "verification": "resolved",
+          "occurred_at": "2027-01-01",
+          "url": "https://www.zoomstatus.com/"
+        },
+        {
+          "id": "imp_ent-svc-zoom-90b37c54448e-zo_5b9929b41bfa",
+          "type": "service_advisory",
+          "source": "vendor_advisory",
+          "title": "Service Degradation Affecting Zoom Android clients downloaded through Intune.",
+          "severity": "degraded",
+          "verification": "resolved",
+          "occurred_at": "2026-12-28",
+          "url": "https://www.zoomstatus.com/"
+        },
+        {
+          "id": "imp_ent-svc-zoom-90b37c54448e-zo_83dc9f688385",
+          "type": "service_advisory",
+          "source": "vendor_advisory",
+          "title": "Service Degradation Affecting ZoomMate in US Region",
+          "severity": "degraded",
+          "verification": "resolved",
+          "occurred_at": "2026-12-22",
+          "url": "https://www.zoomstatus.com/"
+        },
+        {
+          "id": "imp_ent-svc-zoom-90b37c54448e-zo_1980ff51aed9",
+          "type": "service_advisory",
+          "source": "vendor_advisory",
+          "title": "Service Degradation Affecting Zoom Canvas in US Region",
+          "severity": "degraded",
+          "verification": "resolved",
+          "occurred_at": "2026-12-21",
+          "url": "https://www.zoomstatus.com/"
+        }
+      ]
+    },
+    {
       "id": "ent_svc-bell_05003f8ec2cd",
       "name": "Bell Canada",
       "legal_name": "Bell Canada",
@@ -1101,62 +1134,6 @@
         "BECEF"
       ],
       "dnssec_signed": false
-    },
-    {
-      "id": "ent_svc-zoom_90b37c54448e",
-      "name": "Zoom",
-      "legal_name": "Zoom",
-      "type": "vendor_operator",
-      "sector": "financial-services",
-      "jurisdiction": "CA",
-      "jurisdictions": [
-        "CA"
-      ],
-      "domain": "zoom.us",
-      "asns": [
-        30103,
-        209242
-      ],
-      "registry_source": "eyeeh_services",
-      "registry_id": "zoom",
-      "standing": "active",
-      "verification_url": "https://www.zoomstatus.com/",
-      "impact_score": 24,
-      "breach_count": 0,
-      "advisory_count": 3,
-      "litigation_count": 0,
-      "impacts": [
-        {
-          "id": "imp_ent-svc-zoom-90b37c54448e-zo_5b9929b41bfa",
-          "type": "service_advisory",
-          "source": "vendor_advisory",
-          "title": "Service Degradation Affecting Zoom Android clients downloaded through Intune.",
-          "severity": "degraded",
-          "verification": "resolved",
-          "occurred_at": "2026-12-28",
-          "url": "https://www.zoomstatus.com/"
-        },
-        {
-          "id": "imp_ent-svc-zoom-90b37c54448e-zo_83dc9f688385",
-          "type": "service_advisory",
-          "source": "vendor_advisory",
-          "title": "Service Degradation Affecting ZoomMate in US Region",
-          "severity": "degraded",
-          "verification": "resolved",
-          "occurred_at": "2026-12-22",
-          "url": "https://www.zoomstatus.com/"
-        },
-        {
-          "id": "imp_ent-svc-zoom-90b37c54448e-zo_1980ff51aed9",
-          "type": "service_advisory",
-          "source": "vendor_advisory",
-          "title": "Service Degradation Affecting Zoom Canvas in US Region",
-          "severity": "degraded",
-          "verification": "resolved",
-          "occurred_at": "2026-12-21",
-          "url": "https://www.zoomstatus.com/"
-        }
-      ]
     },
     {
       "id": "ent_breach-20b-ca_f756ad2b8af7",
@@ -14736,6 +14713,28 @@
       "id": "ent_rpaa-cashtella_69b0a05e66f7",
       "name": "CASHTELLA",
       "legal_name": "MATRAQ INTEGRATED LIMITED",
+      "type": "rpaa_psp",
+      "sector": "financial-services",
+      "jurisdiction": "CA",
+      "jurisdictions": [
+        "CA"
+      ],
+      "domain": null,
+      "asns": [],
+      "registry_source": "boc_rpaa",
+      "registry_id": null,
+      "standing": "registered",
+      "verification_url": "https://www.bankofcanada.ca/core-functions/retail-payments-supervision/psp-registry/",
+      "impact_score": 0,
+      "breach_count": 0,
+      "advisory_count": 0,
+      "litigation_count": 0,
+      "impacts": []
+    },
+    {
+      "id": "ent_rpaa-cashwave_717dea379dd9",
+      "name": "Cashwave",
+      "legal_name": "Mansoor Brothers Enterprises Inc.",
       "type": "rpaa_psp",
       "sector": "financial-services",
       "jurisdiction": "CA",
